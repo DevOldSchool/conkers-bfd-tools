@@ -22,3 +22,21 @@ For a release executable use `npm run desktop`. For a native package use `npm ru
 - [Optional Recomp observations](conker-studio/integrations/recomp/README.md) describes a developer-only hook for observed event branches.
 
 RTZ texture packs are the supported deployment format. Scene transforms, mesh changes and audio edits are portable project previews. Studio leaves the ROM and selected source packs untouched. A compatible Recomp is optional for isolated playtesting.
+
+## Builds and releases
+
+[Desktop builds and draft release](.github/workflows/desktop.yml) tests and packages Studio on pull requests, pushes to `main` and `codex/cross-platform-support`, version tags and manual runs. It needs no ROM or private asset repository. Download the `package-*` artifacts from the Actions run within three days.
+
+| Platform | x64 and ARM64 downloads |
+| --- | --- |
+| macOS | ZIP containing the ad hoc signed app |
+| Windows | NSIS installer with offline WebView2 installation |
+| Linux | Debian package built on Ubuntu 24.04 |
+
+To prepare a release, set the same numeric version in `conker-studio/src-tauri/tauri.conf.json` and `conker-studio/src-tauri/Cargo.toml`, and update the package version in `Cargo.lock`. Merge the reviewed changes into `main`.
+
+- For a build without a release, choose **Run workflow** and leave **Create a draft** unchecked.
+- To draft before tagging, run the workflow on **main** and check **Create a draft**.
+- To draft from a tag instead, push a matching tag such as `v0.1.0` at the reviewed commit. A mismatched version fails the run.
+
+Choose one draft method per version. After all six builds pass, the workflow attaches the packages, a tracked source archive and `SHA256SUMS.txt` to a draft with generated notes. It refuses to replace an existing draft or release. Review the notes, verify the checksums and test installation before publishing manually. CI does not sign Windows installers or notarize the macOS app.

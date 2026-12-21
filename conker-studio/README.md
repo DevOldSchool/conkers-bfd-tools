@@ -76,7 +76,7 @@ Windows and Linux targets are experimental. Packaging can download build tools a
 
 Models and Scenes use WebGL 2. On Linux, Studio checks the renderer before importing a source. If the initial context fails, Studio restarts once with Mesa software rendering for that process. A window may briefly reopen. An existing `LIBGL_ALWAYS_SOFTWARE` setting takes precedence. For a VM that consistently needs software rendering, launch with `LIBGL_ALWAYS_SOFTWARE=1 conker-studio` to skip the retry. Software rendering can be slower. If WebGL 2 is still unavailable, the main model viewport uses the CPU renderer and Scenes remains unavailable.
 
-The workflow runs asset-free tests and packages each host without publishing installers. Before claiming runtime support, install the package on that OS and check file dialogs, WebGL rendering, audio, project save and recovery, export, and a second launch with a warm cache. Use disposable projects and locally supplied inputs.
+The workflow runs asset-free tests and stages [packages for review](../README.md#builds-and-releases). Before claiming runtime support, install the package on that OS and check file dialogs, WebGL rendering, audio, project save and recovery, export, and a second launch with a warm cache. Use disposable projects and locally supplied inputs.
 
 ## Finding animations
 
