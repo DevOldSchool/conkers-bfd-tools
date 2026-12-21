@@ -13,6 +13,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tree:
+    name: No ROM data or personal information
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Optional: names that must not appear, one regular expression a line. Secrets are not given to
+      # pull requests from forks, so there the check runs without them.
+      - name: Load private patterns
+        env:
+          PATTERNS: ${{ secrets.PRIVATE_PATTERNS }}
+        run: |
+          if [ -n "$PATTERNS" ]; then
+            printf '%s\n' "$PATTERNS" > "$RUNNER_TEMP/private-patterns"
+            echo "CONKER_PRIVATE_PATTERNS=$RUNNER_TEMP/private-patterns" >> "$GITHUB_ENV"
+          fi
+
+      - name: Check files and commit messages
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            range="$PUSH_BEFORE..$GITHUB_SHA"
+          else
+            range="$GITHUB_SHA~1..$GITHUB_SHA"
+          fi
+          python3 .github/scripts/check_tree.py --commits "$range"
+
   checks:
     name: Studio checks
     runs-on: ubuntu-24.04

@@ -25,7 +25,7 @@ RTZ texture packs are the supported deployment format. Scene transforms, mesh ch
 
 ## Builds and releases
 
-[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. One Ubuntu job checks formatting, types, compilation, tests and lockfiles. Pushing a feature branch without an open PR does not start a build.
+[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. One Ubuntu job checks formatting, types, compilation, tests and lockfiles; another fails on ROM data, oversized files, home folder paths and email addresses in the files or commit messages. Report security problems as [SECURITY.md](SECURITY.md) describes. Pushing a feature branch without an open PR does not start a build.
 
 [Release](.github/workflows/release.yml) runs only on version tags and manual dispatch. It builds six desktop packages and a source archive. Download the `package-*` artifacts from the Actions run within three days. Neither workflow needs a ROM or a private asset repository.
 
