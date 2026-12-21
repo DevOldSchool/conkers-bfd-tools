@@ -1,0 +1,14 @@
+.workspace-tabs .studio-button,
+.project-button {
+  max-width: 225px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.project-button .studio-icon {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 6px;
+}

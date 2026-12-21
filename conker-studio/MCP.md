@@ -1,0 +1,111 @@
+# Conker Studio MCP
+
+One local stdio server covers Models, Textures, Audio, Scenes and Mod Builder. It starts the same Rust reader used by the desktop app. It works with the desktop closed. Nothing listens on a network port.
+
+## Start read-only
+
+From this directory, install dependencies with `npm ci` and build the native release reader with `npm run desktop`. Use Node.js 24 or later. Configure a stdio client to run Node directly with absolute paths. A client that uses an `mcpServers` object can use this example.
+
+```json
+{
+  "mcpServers": {
+    "conker-studio": {
+      "command": "node",
+      "args": [
+        "/path/to/conkers-bfd-tools/conker-studio/mcp/server.ts",
+        "--rom", "/private/input/conker_us.z64",
+        "--pack", "/private/input/textures.rtz"
+      ]
+    }
+  }
+}
+```
+
+Omit the pack to work with original assets. Additional `--layer` arguments can name RT64 v5 packs. Missing optional inputs produce warnings. Pack order is saved by content fingerprint in a project. A missing pack falls through to the next enabled match. Without a project, later layers have higher priority.
+
+The client controls paths and permissions when it starts the process. Tools cannot ask for new directories. The native reader can populate its local cache even during read-only inspection. The server emits MCP messages on stdout. It does not require a running game, Blender or a desktop window.
+
+| Launch option | What it allows |
+| --- | --- |
+| `--project /path/demo.cstudio` | Open one existing project. With write permission, create one at an unused path or save verified edits. |
+| `--input /path/in` | Read named replacement files, comparison GLBs and archives for verification. |
+| `--output /path/out` | Set an existing destination directory for enabled file operations. |
+| `--write` | Preview, commit, roll back, undo, redo and save project changes. |
+| `--export` | Write GLB, PNG and PCM16 WAV exports. |
+| `--build` | Write a verified RTZ build. It never installs the archive. |
+| `--connect /path/to/socket` | Join the explicitly authorised desktop project on Unix. Use this instead of a project path. |
+| `--control` | Navigate and frame an asset in the selected attached window. |
+| `--capture` | Capture a model or scene viewport. Also requires export permission and an output directory. |
+
+Use simple file names such as `blade.png` within the configured folders. Nested paths, symlinks as destination files, mismatched extensions and writes inside active source packs are rejected. Existing exports require an explicit `overwrite: true`. Keep the ROM, packs, projects, socket name and exported assets private.
+
+## Inspect a source
+
+1. Call `tools/list` to see input schemas and scope annotations. Call `studio_status` with `{}` to inspect available permissions and coverage without loading a ROM.
+2. Call `catalog_open` with `{}`. Reuse its returned `source` in every subsequent call. Examine `warnings`, `categories` and `packs`. Use the returned IDs, even when labels change.
+3. Try `asset_search` with `{"source":"<source>","kind":"texture","query":"1693","limit":40,"offset":0}`. Page in catalogue order, up to 100 rows per request. `asset_inspect` and `texture_layers` take the source and the selected `id`. Use `asset_references` with `direction` set to `incoming` to distinguish the two consumers. `reference_walk` follows multiple hops with a depth limit. Respect coverage, repetition and continuation fields.
+4. Search `kind` `route` with query `route:01-0000-00 anim_0312`. Pass the exact returned route ID to `event_commands`. Its sound edge leads to `sound:1598`. Logical route 313 reaches `sound:1599`. Two routes using the same motion can have different events. Scene, script and actor command rows represent stored instructions. A candidate edge does not prove that the game executed it.
+5. Use `scene_records` with a scene number and optional kind and position bounds. Add both project ID and revision to include edits. Inspect `placement:1:0` and `placement:1:1` individually to see different transforms for a shared model.
+
+For `model_pose` or `model_export` use an asset such as `model:01-0000-00`. Pose frames start at zero at 30 fps. Export takes an explicit `routes` array. An empty array gives the bind pose. `model_compare` checks an input GLB against the source mesh and rig. `texture_export` requires `orientation` of `preview` for upright pixels or `pack` for RT64 row order. Use `Original`, `HD` or `Project` explicitly for model and texture exports. `audio_export` accepts Original or Project and an optional half-open sample range. It preserves sample rate and channel count. Project exports require the expected project ID and revision.
+
+For dialogue, inspect a stream such as `stream:19`. Its `playbacks` array separates script events and includes inferred subtitle pages in source samples. Speakers remain unknown. Incoming references include conditional program calls with their script in `via`. Script ticks, sequence seconds and animation frames use separate clocks. WAV exports report clipped subtitle offsets for external captions or the first matched native track. Use `sequence:1` for a single-pass stereo instrument preview. Silent sequences have no WAV export. The optional `mix` field on `audio_export` selects `Full mix`, `Instrumental` or `Vocals` on vocal sequences. Sequence 66 defaults to the continuous listening reconstruction. Its `vocalCues` use absolute sample offsets on the reconstructed timeline. Full mix and Vocals include estimated `subtitles` on that timeline with range-relative `trimmed` offsets. Each cue identifies its stream and either a script page or a descriptive caption. Instrumental has no captions. Direct stream triggers remain separate outgoing references in the original clock. The preview uses source streams and ignores individual stream overrides.
+
+## Make one reversible change
+
+Call `project_open` with the source, or use `project_create` with the source and a name for an unused configured file. Keep the resulting `project.id` and `project.revision`. The following is an example `changes_preview` argument for a newly created project.
+
+```json
+{
+  "source": "<source>",
+  "project": "<project.id>",
+  "revision": 0,
+  "changes": [
+    {"op": "transform", "target": "placement:1:0", "fields": {"position": [30, 30, 30]}}
+  ]
+}
+```
+
+- Inspect the affected IDs and validation results. Preview is all-or-nothing and holds one token in memory. A new preview replaces that token.
+- Pass the same source, project and revision to `changes_finish`, plus `token` and `action` of `commit` or `rollback`. A commit makes one undo group. Rollback leaves the project untouched. Update the expected revision after every accepted change.
+- Use `project_history` with `direction` of `undo` or `redo`. `project_save` atomically writes the checked revision and keeps session history. `project_close` refuses pending headless edits without explicit discard. Close or disconnect a live client without closing the desktop project.
+- `changes_preview` also accepts `replace` for PNGs, `mesh` for compatible GLBs, `audio` for PCM replacements, trims, loops or optional caption tracks, `remove` for overrides, `packs` for priority and `profile` for named configurations. Check the tool schema for each variant. Use the RT64 hash from the chosen asset if a texture has multiple keys.
+- `project_validate` reports pending IDs, missing layers, preview-only edits and configuration problems. An editor preview can be valid even when a configuration cannot be built.
+
+## Build and verify
+
+Stage a compatible PNG, then call `build_preview` with the current source, project, revision and `configuration` such as `Release`. Check its input list, keys, version and errors. `build_package` adds a destination `file` such as `review.rtz`. It checks the generated archive before publication. `build_verify` reads an existing file from the input folder and compares the complete build to its revision and configuration. Saving a project and building a package are independent. Only RT64 texture packs are deployable. See the [editor guide](STUDIO.md) for preview support and the optional isolated playtest.
+
+## Attach to a desktop
+
+Open the project in the main window and choose **MCP**. Grant only the required capabilities and copy the private `--connect` argument into the local launcher. Use the same ROM and matching packs. Both the launcher and the desktop must allow a privileged operation. Switching projects, revoking access or quitting ends the grant.
+
+Call `catalog_open`, then `project_open`. Choose one returned window label for `view_selection`, `view_focus` or `view_capture`. Include the project context. For focus and capture supply the exact `id` and `space` from the requested workspace. Models is 0, Textures 1, Audio 2 and Scenes 3. Captures of visible model and scene viewports include camera and layer information. Keep the window visible until drawing finishes. Attached changes use the same recovery file and undo history as manual edits.
+
+## Notifications and failure handling
+
+Subscribe to the MCP resource `conker://studio/session`. An update tells the client to reread the resource. It includes a sequence, project summary, affected IDs, current job and, when connected, the observed desktop state. It is a snapshot. After disconnecting, open the current context again before writing. An old token cannot be replayed against a newer revision.
+
+Tools return JSON in `structuredContent` and a text fallback. On failure check `isError`, then `error.code`, `field`, `message` and any `currentRevision`. Refresh a changed source or project on `SOURCE_MISMATCH` or `STALE`. Retry `BUSY` after the existing operation ends. Resolve `RECOVERY` in the desktop app. Honour `DENIED` and `UNSUPPORTED`. Send a progress token for longer tasks. Cancellation before publication preserves an existing output. A save that has entered atomic publication is allowed to finish.
+
+## Local verification
+
+```sh
+npm test
+npm run desktop
+TEST_ROM=/path/to/game.z64 TEST_PACK=/path/to/pack.rtz node tests/mcp.ts
+```
+
+The stdio test uses disposable project files. Omit `TEST_PACK` to skip the two-pack cases. Set `TEST_ROOT` to a private existing scratch directory to retain generated files for comparison. The [original viewer guide](README.md) covers the full model and clip tests.
+
+For the release UI integration test, run `npx playwright install chromium` or set `TEST_CHROMIUM` to an existing Chromium executable. With the same source environment variables run `node tests/desktop.ts`. Set `TEST_CHROMIUM` to select a browser executable. The test loads the built interface and real reader, intercepts requests locally and substitutes in-memory dialogs and destinations. Native multi-window behaviour, OS dialogs and runtime playtests require separate desktop checks.
+
+Run `node tests/displays.ts` with the same environment and a headless Chromium build supporting virtual screen changes. It drives the five workspace shortcuts, a keyboard divider, a saved layout and a pinned inspector across removal of a virtual monitor. Its IPC adapter sends the window geometry to the editor’s Rust sizing routine. It never changes the host display settings.
+
+## Maintaining the server
+
+`mcp/server.ts` connects the stdio transport and registers the feature groups in `mcp/tools/`. Each group returns its registered tools so TypeScript can derive `ToolResults` from the handlers. Keep the public tool names and response fields stable.
+
+Use `toolRegistry.ts` for shared permission checks, write serialization, cancellation, notifications and error responses. `projectSession.ts` tracks the project revision, file hash and staged preview for one server instance. Desktop requests use the existing explicit connection.
+
+Run `npm test` to check tool discovery and default permissions without game data. Run `node tests/mcp.ts` with the local test inputs for the native integration checks.

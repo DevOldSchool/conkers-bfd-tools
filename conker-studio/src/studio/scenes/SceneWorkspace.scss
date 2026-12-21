@@ -1,0 +1,13 @@
+.scene-viewport {
+  min-height: 140px;
+  flex: 1;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.scene-event-log {
+  max-height: 26%;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}

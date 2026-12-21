@@ -1,0 +1,128 @@
+import { clamp } from "../rendering/cameraProjection.ts";
+import { reviewState } from "../reviews/reviewState.ts";
+import { viewerClip, viewerModel, viewerState } from "../state/viewerState.ts";
+import {
+  $,
+  $$,
+  accessibleLabel,
+  pressedAttribute,
+  viewerButton,
+} from "../ui/viewerControls.ts";
+import { jointName } from "./SkeletonInspector.ts";
+import { animationInspection, channelNames } from "./animationInspection.ts";
+import { curveScale, localCurve } from "./skeletonMath.ts";
+
+function transformCurves() {
+  const a = animationInspection;
+  a.curve = null;
+  if (!viewerState.clip || !viewerModel().joints.length || viewerState.focus)
+    return "";
+  const { values, keyed } = localCurve(
+    viewerModel(),
+    viewerState.clip,
+    a.joint,
+    a.path,
+  );
+  const names = "XYZW".slice(0, values[0].length).split("");
+  const axes = names.map((_, i) => i).filter((i) => !a.hidden.has(i));
+  const scale = curveScale(values, axes);
+  a.curve = { values, scale };
+  const end = Math.max(1, values.length - 1);
+  const [first, last] = reviewState.loop || [0, values.length - 1];
+  const paths = axes
+    .map((i) => {
+      const points = values.length === 1 ? [values[0], values[0]] : values;
+      return `<polyline class="component${i}" vector-effect="non-scaling-stroke" points="${points
+        .map((v, f) => f + "," + scale.y(v[i]).toFixed(3))
+        .join(" ")}"/>`;
+    })
+    .join("");
+  const digits = clamp(
+    2 - Math.floor(Math.log10(scale.ticks[0] - scale.ticks[1])),
+    0,
+    6,
+  );
+  const label =
+    jointName(a.joint) +
+    " · Local " +
+    a.path +
+    (a.path === "rotation" ? " quaternion" : "");
+  const controls = names
+    .map(
+      (name, i) =>
+        `<button class="component${i}" data-do="curveAxis:${i}" ${pressedAttribute(axes.includes(i))} ${accessibleLabel("Show " + name + " component")}
+      ${axes.length === 1 && axes.includes(i) ? "disabled" : ""}>${name}<span class="axisValue"></span></button>`,
+    )
+    .join("");
+  return `<section class="curves" aria-label="Local transform curves">
+    <div class="curveControls">
+      <strong title="${label}">${jointName(a.joint)}</strong>
+      <select aria-label="Local transform" title="${label}" id="curvePath">
+        ${Object.entries(channelNames)
+          .map(
+            ([key, name]) =>
+              `<option value="${key}" ${key === a.path ? "selected" : ""}>${name}</option>`,
+          )
+          .join("")}
+      </select>
+      <div class="components" role="group" aria-label="Visible components">${controls}</div>
+    </div>
+    <div class="curveRow">
+      <div class="curveTicks" aria-hidden="true">${scale.ticks.map((v) => "<span>" + v.toFixed(digits) + "</span>").join("")}</div>
+      <div class="curvePlot" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="1" aria-valuemax="${values.length}">
+        <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 ${end} 100">${paths}</svg>
+        ${
+          viewerState.loop && reviewState.loop
+            ? `<span class="rangeShade" style="right:${100 - (100 * first) / end}%"></span>
+          <span class="rangeShade" style="left:${(100 * last) / end}%"></span>`
+            : ""
+        }
+        <div class="curveHead">${axes.map((i) => `<i class="component${i}" data-axis="${i}"></i>`).join("")}</div>
+        ${keyed ? "" : "<small>Bind value · No track</small>"}
+      </div>
+      <div class="curveBounds">
+        ${viewerButton("loopIn", "", "Set loop start to current frame ([)", "", "", "Start " + (first + 1))}
+        ${viewerButton("loopOut", "", "Set loop end to current frame (])", "", "", "End " + (last + 1))}
+        ${viewerButton("allFrames", "reset", "Reset loop to full clip", "", reviewState.loop ? "" : "disabled", "Full")}
+      </div>
+    </div>
+  </section>`;
+}
+
+function updateCurves() {
+  const data = animationInspection.curve,
+    plot = $(".curvePlot");
+  if (!data || !plot) return;
+  const value = data.values[viewerState.frame];
+  const head = $(".curveHead", plot);
+  head.style.left =
+    (100 * viewerState.frame) / Math.max(1, viewerClip().frames - 1) + "%";
+  for (const dot of head.children as HTMLCollectionOf<HTMLElement>)
+    dot.style.top = data.scale.y(value[+dot.dataset.axis!]) + "%";
+  const results = $$(".components .axisValue");
+  const text = value.map((v, i) => {
+    const n = Math.abs(v) < 0.0005 ? "0.000" : v.toFixed(3);
+    results[i].textContent = n.length <= 7 ? n : v.toPrecision(5);
+    results[i].title = String(v);
+    return "XYZW"[i] + " " + n;
+  });
+  plot.setAttribute("aria-valuenow", String(viewerState.frame + 1));
+  plot.setAttribute(
+    "aria-valuetext",
+    "Frame " + (viewerState.frame + 1) + ", " + text.join(", "),
+  );
+}
+
+function updateCurvePanel() {
+  const old = $(".curves");
+  if (!old) return;
+  const focus = document.activeElement;
+  const button = focus instanceof HTMLElement ? focus.dataset.do : undefined;
+  old.outerHTML = transformCurves();
+  updateCurves();
+  if (focus?.id === "curvePath")
+    $("#curvePath")?.focus({ preventScroll: true });
+  else if (button) $(`[data-do="${button}"]`)?.focus({ preventScroll: true });
+}
+
+export { updateCurvePanel, transformCurves, updateCurves };

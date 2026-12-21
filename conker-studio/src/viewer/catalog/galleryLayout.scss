@@ -1,0 +1,38 @@
+.browse {
+  .rowCopy {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr auto;
+    align-items: start;
+    column-gap: 4px;
+
+    strong,
+    .variant {
+      grid-column: 1/-1;
+    }
+
+    :is(.code, .coverageTag) {
+      grid-row: 3;
+      align-self: end;
+      padding-top: 5px;
+    }
+  }
+
+  .coverageTag {
+    font-size: 11.5px;
+  }
+
+  .rowCopy {
+    &:has(.original) .coverageTag,
+    &:has(.none) .coverageTag {
+      grid-column: 1/-1;
+      grid-row: 4;
+      text-align: left;
+      padding-top: 0;
+    }
+
+    .code {
+      font-size: 11.5px;
+    }
+  }
+}

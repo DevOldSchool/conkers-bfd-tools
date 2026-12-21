@@ -1,0 +1,10 @@
+.placement-drop-zone {
+  padding: 10px;
+  border: 1px dashed var(--accentDim);
+  border-radius: 6px;
+  position: sticky;
+  top: 38px;
+  background: var(--panel);
+  z-index: 1;
+  color: var(--accent);
+}

@@ -1,0 +1,411 @@
+@container catalog (width < 278px) {
+  .catalogHead {
+    padding-inline: 11px;
+
+    .filterTabs {
+      gap: 3px;
+
+      button {
+        padding-inline: 4px;
+        font-size: 12px;
+      }
+    }
+  }
+
+  .asset {
+    .row {
+      padding-inline: 7px 27px;
+      gap: 7px;
+    }
+
+    .star {
+      right: 0;
+    }
+
+    .thumb {
+      width: 40px;
+      height: 42px;
+    }
+
+    .rowCopy strong {
+      font-size: 13px;
+    }
+  }
+
+  .catalogFoot {
+    padding-inline: 12px;
+  }
+
+  .filterGroup {
+    gap: 3px;
+  }
+
+  .clearCoverage {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+}
+
+@container catalog (width < 242px) {
+  .catalogHead .filterTabs {
+    button {
+      padding-inline: 3px;
+      gap: 3px;
+    }
+
+    svg {
+      display: none;
+    }
+  }
+
+  .catalogHead {
+    padding-inline: 9px;
+
+    .line {
+      padding-left: 0;
+      gap: 3px;
+    }
+
+    h2 {
+      font-size: 15px;
+      gap: 6px;
+    }
+
+    .line:has(.clearCoverage) h2 .count {
+      display: none;
+    }
+  }
+
+  .catalogFoot {
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  .results {
+    padding-inline: 7px;
+  }
+
+  .rowCopy .code {
+    font-size: 11px;
+  }
+
+  .catalogHead .bankFilterButton {
+    min-width: 30px;
+    padding-inline: 4px;
+  }
+}
+
+@container catalog (width > 383px) {
+  .asset {
+    .thumb {
+      width: 62px;
+      height: 62px;
+    }
+
+    .row {
+      padding-right: 46px;
+      gap: 14px;
+    }
+
+    .star {
+      right: 10px;
+    }
+  }
+
+  .rowCopy strong {
+    font-size: 15px;
+  }
+}
+
+@container catalog (min-width:288px) and (max-width:405px) {
+  .browse .catalogHead {
+    .filterGroup button {
+      padding-inline: 8px;
+    }
+
+    .coverageFilterButton .viewerIcon:first-child,
+    .bankFilterButton span {
+      display: none;
+    }
+
+    .bankFilterButton {
+      min-width: 34px;
+      padding: 0;
+    }
+  }
+}
+
+@container inspector (width < 289px) {
+  .settings {
+    padding-inline: 13px;
+
+    .segment button {
+      font-size: 12px;
+      padding-inline: 3px;
+    }
+  }
+
+  .inspectNav {
+    padding-inline: 8px;
+  }
+
+  .inspectSwitch button,
+  .inspectSwitch button[aria-pressed="true"] {
+    font-size: 13px;
+  }
+
+  .setting .labelRow {
+    font-size: 13px;
+  }
+
+  .labelRow small {
+    font-size: 11px;
+  }
+
+  .partRow,
+  .partLayer .partRow {
+    gap: 7px;
+  }
+
+  .partLayer {
+    .partNumber {
+      display: none;
+    }
+
+    .partRow {
+      .sample {
+        width: 28px;
+        height: 28px;
+      }
+
+      small {
+        font-size: 11.5px;
+      }
+    }
+  }
+
+  .selectionTools {
+    padding-inline: 12px;
+
+    .visibilityModes button {
+      font-size: 12.5px;
+    }
+  }
+
+  .partList {
+    padding-inline: 7px;
+  }
+}
+
+@container inspector (width < 340px) {
+  .mapBody {
+    padding-inline: 13px;
+  }
+
+  .mapToolbar {
+    gap: 1px;
+
+    button {
+      padding: 0 6px;
+      gap: 4px;
+    }
+
+    > div {
+      gap: 0;
+    }
+  }
+
+  .mapBody .orient {
+    gap: 4px;
+  }
+
+  .orient {
+    .toggle {
+      font-size: 12px;
+      gap: 4px;
+    }
+
+    .labeled {
+      font-size: 12px;
+      padding-inline: 8px;
+    }
+  }
+
+  .mapBody {
+    .line {
+      .link {
+        font-size: 12px;
+      }
+
+      h3 {
+        font-size: 13px;
+      }
+    }
+
+    .trialRow button {
+      padding-inline: 8px;
+      font-size: 12px;
+    }
+  }
+}
+
+@container inspector (width > 401px) {
+  .mapView {
+    height: clamp(214px, 53cqi, 375px);
+  }
+
+  .partRow .sample,
+  .partLayer .partRow .sample {
+    width: 42px;
+    height: 42px;
+  }
+
+  .partLayer .partRow {
+    gap: 15px;
+  }
+}
+
+@container stage (min-width:485px) and (max-width:625px) {
+  .stageTop {
+    padding-inline: 15px;
+
+    .modelTitle h1 {
+      font-size: 18px;
+    }
+
+    .projectionButton {
+      font-size: 12px;
+      padding-inline: 9px;
+
+      svg {
+        display: none;
+      }
+    }
+
+    .meta > span:last-child {
+      display: none;
+    }
+  }
+
+  .badgeBox {
+    left: 15px;
+    max-width: calc(100% - 100px);
+
+    .usage span {
+      display: none;
+    }
+
+    .partBadge {
+      gap: 4px;
+    }
+  }
+
+  .filmBar {
+    gap: 5px;
+    padding-inline: 11px;
+
+    .star span,
+    .search > .viewerIcon {
+      display: none;
+    }
+
+    .star {
+      min-width: 34px;
+      padding-inline: 5px;
+    }
+
+    h2 {
+      font-size: 14px;
+      gap: 5px;
+    }
+
+    .search {
+      min-width: 90px;
+      gap: 3px;
+      padding-inline: 7px;
+
+      input {
+        font-size: 12px;
+      }
+    }
+  }
+
+  .timeline {
+    padding-inline: 14px;
+  }
+
+  .transport {
+    gap: 3px;
+
+    .clip {
+      gap: 5px;
+      padding-inline: 9px;
+    }
+
+    .speed {
+      gap: 1px;
+    }
+
+    .clipTools {
+      gap: 0;
+    }
+  }
+
+  .stage .speed .iconButton {
+    width: 32px;
+    min-width: 32px;
+  }
+
+  .dock {
+    gap: 0;
+    padding-inline: 5px;
+
+    button {
+      width: 36px;
+    }
+  }
+}
+
+@container detail (width < 380px) {
+  .detailBody {
+    padding-inline: 14px;
+  }
+
+  .detailActions button {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+
+  .detailBody {
+    .meta > span:last-child {
+      display: none;
+    }
+
+    .modelTitle h1 {
+      font-size: 19px;
+    }
+
+    .detailActions {
+      gap: 7px;
+    }
+  }
+}
+
+@media (max-width: 670px) {
+  #desk.gallery .detail .viewport {
+    max-height: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .panelGrip {
+    &.upright {
+      width: 21px;
+    }
+
+    &.across {
+      height: 20px;
+    }
+  }
+}

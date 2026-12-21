@@ -1,0 +1,9 @@
+.studio-toolbar {
+  flex: none;
+  min-height: 40px;
+  padding: 6px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  overflow: auto;
+  scrollbar-width: thin;
+}

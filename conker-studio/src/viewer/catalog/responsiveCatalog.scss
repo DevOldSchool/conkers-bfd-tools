@@ -1,0 +1,119 @@
+.catalog:not(.browse) .catalogHead {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.catalogHead > * {
+  min-width: 0;
+}
+
+.search input {
+  width: 0;
+  flex: 1 1 0;
+}
+
+.catalog:not(.browse) .filterTabs button {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (min-width: 1251px) and (max-width: 1399px) {
+  .catalog:not(.browse) {
+    .filterTabs {
+      gap: 3px;
+    }
+
+    .filterTabs button {
+      padding-inline: 5px;
+    }
+  }
+}
+
+@media (max-width: 670px) {
+  .browse .catalogHead .line {
+    min-width: 0;
+  }
+}
+
+.badgeBox {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+
+  .usage {
+    gap: 7px;
+    font-size: 13px;
+    padding: 0 11px;
+    min-height: 37px;
+  }
+}
+
+.usage svg {
+  width: 16px;
+}
+
+@media (max-height: 625px) {
+  .badgeBox .usage {
+    min-height: 34px;
+  }
+}
+
+@media (max-width: 620px) {
+  .badgeBox .usage {
+    min-height: 34px;
+    padding-inline: 8px;
+
+    span {
+      display: none;
+    }
+  }
+}
+
+@media (max-width: 430px) {
+  .partBadge > span {
+    display: none;
+  }
+
+  .partBadge {
+    font-size: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .wipeControl {
+    &:before {
+      background: CanvasText;
+    }
+
+    span {
+      border: 2px solid ButtonText;
+    }
+  }
+
+  #scrub {
+    appearance: auto;
+  }
+}
+
+@media (min-width: 1081px) and (max-width: 1160px) {
+  .badgeBox {
+    max-width: calc(100% - 98px);
+    left: 16px;
+
+    .usage {
+      font-size: 12px;
+      padding: 0 8px;
+    }
+  }
+
+  .partBadge {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 740px) and (min-width: 621px) {
+  .badgeBox .usage {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+}

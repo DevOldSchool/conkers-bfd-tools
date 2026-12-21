@@ -1,0 +1,520 @@
+// Desktop-only, user-selected Recomp. There is no program path, argument list
+// or environment supplied by a project, the webview, or an MCP client.
+use super::*;
+use anyhow::{ensure, Context, Result};
+use serde::Serialize;
+use std::{
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
+    process::{Child, Command, Stdio},
+    thread::JoinHandle,
+};
+
+const PROGRAM: &str = "ConkersBadFurDayRecompiled";
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Probe {
+    path: PathBuf,
+    digest: String,
+    isolated: bool,
+    textures: bool,
+    inspect: bool,
+    skip_intro: bool,
+    trace: bool,
+}
+fn probe(path: &Path) -> Result<Probe> {
+    let mut path = path.canonicalize()?;
+    if path.is_dir() && path.extension().is_some_and(|e| e == "app") {
+        path = path.join("Contents/MacOS").join(PROGRAM).canonicalize()?;
+    }
+    ensure!(
+        path.file_stem().is_some_and(|name| name == PROGRAM)
+            && path.is_file()
+            && path.metadata()?.len() <= 256 * 1024 * 1024,
+        "Choose the Conker Recomp executable or application"
+    );
+    let bytes = fs::read(&path)?;
+    // These are compatibility hints used to reject older builds, not proof of
+    // authenticity. The user must select a trusted local executable explicitly.
+    let has = |s: &[u8]| bytes.split(|&b| b == 0).any(|word| word == s);
+    let isolated = has(b"RECOMPLAUNCHER_DATA")
+        && has(b"[conker] RECOMPLAUNCHER_DATA must be an absolute path\n");
+    let textures = has(b"CONKER_TEXTURE_PACKS") && has(b"texture pack ");
+    let inspect = has(b"CONKER_INSPECT") && has(b"[conker] inspect: picked %s\n");
+    let trace = has(b"CONKER_STUDIO_VM") && has(b"[studio-vm1] %u %u %u %u %u\n");
+    Ok(Probe {
+        path,
+        trace,
+        digest: projects::fingerprint(&bytes),
+        isolated,
+        textures,
+        inspect,
+        skip_intro: has(b"CONKER_SKIP_INTRO"),
+    })
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Observation {
+    kind: String,
+    slot: Option<usize>,
+    scene: Option<usize>,
+    hash: Option<String>,
+    model: Option<usize>,
+    position: Option<[f32; 3]>,
+}
+#[derive(Serialize, PartialEq)]
+struct Branch {
+    scene: u32,
+    program: u32,
+    from: u32,
+    to: u32,
+    op: u32,
+}
+impl Branch {
+    fn parse(line: &str) -> Option<Self> {
+        let mut fields = line.strip_prefix("[studio-vm1] ")?.split_whitespace();
+        let mut number = || fields.next()?.parse::<u32>().ok();
+        let branch = Self {
+            scene: number()?,
+            program: number()?,
+            from: number()?,
+            to: number()?,
+            op: number()?,
+        };
+        (fields.next().is_none()
+            && branch.scene < 69
+            && branch.program < 204
+            && matches!(branch.op, 16 | 17)
+            && [branch.from, branch.to]
+                .iter()
+                .all(|n| (32..65536).contains(n) && n % 2 == 0))
+        .then_some(branch)
+    }
+}
+#[derive(Default, Serialize)]
+struct Report {
+    trace_enabled: bool,
+    branches: Vec<Branch>,
+    version: Option<String>,
+    accepted: Option<bool>,
+    picks: Vec<Observation>,
+}
+impl Report {
+    // Retain only typed observations. Never save full console lines, addresses,
+    // filesystem paths or machine information in the project or build manifest.
+    fn line(&mut self, line: &str) {
+        if self.trace_enabled && self.branches.len() < 512 {
+            if let Some(edge) = Branch::parse(line) {
+                if !self.branches.contains(&edge) {
+                    self.branches.push(edge)
+                }
+                return;
+            }
+        }
+        if let Some(version) = line
+            .strip_prefix("[conker] Conker's Bad Fur Day Recompiled ")
+            .and_then(|s| s.split_whitespace().next())
+        {
+            if version.len() < 90
+                && version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+            {
+                self.version = Some(version.into());
+            }
+        }
+        if line.starts_with("[conker] texture pack studio.rtz") {
+            self.accepted = Some(line == "[conker] texture pack studio.rtz");
+        }
+        if let Some(rest) = line.strip_prefix("[conker] inspect: picked ") {
+            let mut words = rest.split_whitespace();
+            let kind = words
+                .next()
+                .filter(|kind| {
+                    matches!(*kind, "ACTOR" | "PROP" | "SPRITE" | "LEVEL" | "ATTACHMENT")
+                })
+                .unwrap_or("OTHER");
+            let slot = words.next().and_then(|n| n.parse().ok());
+            if self.picks.len() >= 16 {
+                self.picks.remove(0);
+            }
+            self.picks.push(Observation {
+                kind: kind.into(),
+                slot,
+                ..Default::default()
+            });
+            return;
+        }
+        if let Some(p) = self.picks.last_mut() {
+            let line = line.trim();
+            if let Some(n) = line
+                .strip_prefix("scene ")
+                .and_then(|s| s.split(',').next())
+            {
+                p.scene = n.parse::<usize>().ok().filter(|n| *n < 69)
+            }
+            if let Some(h) = line.strip_prefix("texture hash ") {
+                if h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    p.hash = Some(h.to_ascii_lowercase())
+                }
+            }
+            if line.starts_with("actor ") || line.starts_with("prop ") {
+                p.model = line
+                    .split_once(": model ")
+                    .and_then(|(_, s)| s.split_whitespace().next()?.parse().ok());
+                let mut args = line
+                    .split_once("position ")
+                    .into_iter()
+                    .flat_map(|(_, s)| s.trim_end_matches(',').split_whitespace())
+                    .take(3)
+                    .filter_map(|s| {
+                        s.trim_end_matches(',')
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|x| x.is_finite())
+                    });
+                if let (Some(x), Some(y), Some(z)) = (args.next(), args.next(), args.next()) {
+                    p.position = Some([x, y, z])
+                }
+            }
+        }
+    }
+}
+
+struct Run {
+    // Keep the profile alive for precisely the lifetime of this child.
+    child: Child,
+    reader: Option<JoinHandle<()>>,
+    profile: tempfile::TempDir,
+    log_offset: u64,
+}
+// Bundled and desktop launches redirect stdout into this file. Limit each
+// read and leave incomplete lines for the next poll. The file is inside this
+// run's fresh profile and goes away with it.
+fn read_log(path: &Path, offset: &mut u64, report: &Mutex<Report>) -> std::io::Result<()> {
+    if path.is_symlink() {
+        return Ok(());
+    }
+    let mut input = fs::File::open(path)?;
+    let size = input.metadata()?.len();
+    if size < *offset {
+        *offset = 0
+    }
+    if size == *offset {
+        return Ok(());
+    }
+    input.seek(SeekFrom::Start(*offset))?;
+    let mut bytes = Vec::new();
+    input.take(2 * 1024 * 1024).read_to_end(&mut bytes)?;
+    let Some(end) = bytes.iter().rposition(|b| *b == b'\n') else {
+        if bytes.len() >= 2 * 1024 * 1024 {
+            *offset += bytes.len() as u64
+        }
+        return Ok(());
+    };
+    let mut r = report.lock().unwrap();
+    for line in String::from_utf8_lossy(&bytes[..=end]).lines() {
+        r.line(line)
+    }
+    *offset += end as u64 + 1;
+    Ok(())
+}
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+}
+#[derive(Default)]
+struct StateData {
+    runtime: Option<Probe>,
+    run: Option<Run>,
+    report: Arc<Mutex<Report>>,
+    exit: Option<String>,
+    package: Option<String>,
+}
+#[derive(Default)]
+pub struct Playtest(Mutex<StateData>);
+impl Playtest {
+    pub fn stop(&self) {
+        let mut s = self.0.lock().unwrap();
+        if s.run.take().is_some() {
+            s.exit = Some("Stopped".into())
+        }
+    }
+    fn snapshot(&self) -> Value {
+        let mut s = self.0.lock().unwrap();
+        let report = s.report.clone();
+        if let Some(run) = s.run.as_mut() {
+            let _ = read_log(
+                &run.profile.path().join("conker-recomp-data/last-run.log"),
+                &mut run.log_offset,
+                &report,
+            );
+        }
+        if let Some(status) = s
+            .run
+            .as_mut()
+            .and_then(|r| r.child.try_wait().ok().flatten())
+        {
+            s.exit = Some(if status.success() {
+                "Exited".into()
+            } else {
+                "Runtime exited with an error".into()
+            });
+            s.run = None;
+        }
+        let data = json!({"running":s.run.is_some(),"exit":s.exit,"package":s.package,"report":*s.report.lock().unwrap()});
+        data
+    }
+}
+
+#[tauri::command]
+pub async fn choose_runtime(
+    window: tauri::Window,
+    state: State<'_, Playtest>,
+) -> Result<Option<Value>, String> {
+    if window.label() != "main" {
+        return Err("Choose Recomp in the main window".into());
+    }
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Choose a trusted Conker Recomp application or executable")
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = file.path().to_owned();
+    let selected = tauri::async_runtime::spawn_blocking(move || probe(&path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let mut s = state.0.lock().unwrap();
+    if s.run.is_some() {
+        return Err("Stop the current test first".into());
+    }
+    let value = json!(selected);
+    s.runtime = Some(selected);
+    s.exit = None;
+    s.package = None;
+    s.report = Default::default();
+    Ok(Some(value))
+}
+#[tauri::command]
+pub fn test_state(state: State<Playtest>) -> Value {
+    state.snapshot()
+}
+#[tauri::command]
+pub fn test_stop(window: tauri::Window, state: State<Playtest>) -> Result<Value, String> {
+    if window.label() != "main" {
+        return Err("Stop in the main window".into());
+    }
+    state.stop();
+    Ok(state.snapshot())
+}
+
+fn start(
+    state: &Playtest,
+    rom: &Path,
+    bytes: &[u8],
+    signature: &str,
+    skip: bool,
+    trace: bool,
+) -> Result<()> {
+    ensure!(
+        bytes.starts_with(b"PK\x03\x04") && bytes.len() < 192 * 1024 * 1024,
+        "Choose a Studio RTZ under 192 MiB"
+    );
+    let selected = state
+        .0
+        .lock()
+        .unwrap()
+        .runtime
+        .clone()
+        .context("Choose a trusted executable first")?;
+    ensure!(
+        selected.isolated && selected.textures,
+        "No compatible isolated texture loader"
+    );
+    ensure!(
+        selected.digest == signature && probe(&selected.path)?.digest == signature,
+        "Runtime changed. Select it again."
+    );
+    ensure!(!trace || selected.trace, "No Studio VM hook in this build");
+    ensure!(
+        !skip || selected.skip_intro,
+        "This build cannot skip the intro"
+    );
+    let profile = tempfile::Builder::new()
+        .prefix("studio-playtest-")
+        .tempdir()?;
+    let dir = profile.path().canonicalize()?;
+    let data = dir.join("conker-recomp-data");
+    let packs = data.join("texture_packs");
+    fs::create_dir_all(&packs)?;
+    // A private verified copy avoids both source writes and races after the picker.
+    fs::write(data.join("conker_us.z64"), native::verified_rom(rom)?)?;
+    projects::atomic(&packs.join("studio.rtz"), bytes, true)?;
+    let mut cmd = Command::new(&selected.path);
+    cmd.current_dir(&dir)
+        .env_clear()
+        .env("RECOMPLAUNCHER_DATA", &dir)
+        .env("HOME", &dir)
+        .env("TMPDIR", &dir)
+        .env("CONKER_DISPLAY", "windowed")
+        .env("CONKER_TEXTURE_PACKS", "1")
+        .env("CONKER_INSPECT", if selected.inspect { "1" } else { "0" })
+        .env("CONKER_STUDIO_VM", if trace { "1" } else { "0" })
+        .env("CONKER_SKIP_INTRO", if skip { "1" } else { "0" })
+        .env("CONKER_AUDIO", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for name in [
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR",
+        "SYSTEMROOT",
+    ] {
+        if let Some(v) = env::var_os(name) {
+            cmd.env(name, v);
+        }
+    }
+    let mut s = state.0.lock().unwrap();
+    ensure!(
+        s.run.is_none() && s.runtime.as_ref().is_some_and(|r| r.digest == signature),
+        "Test in progress or runtime changed"
+    );
+    let mut child = cmd.spawn().context("Could not launch Recomp")?;
+    let output = child.stdout.take().context("Missing runtime output")?;
+    s.report = Arc::new(Mutex::new(Report {
+        trace_enabled: trace,
+        ..Default::default()
+    }));
+    s.exit = None;
+    s.package = Some(projects::fingerprint(bytes));
+    let report = s.report.clone();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            report.lock().unwrap().line(&line);
+        }
+    });
+    s.run = Some(Run {
+        child,
+        reader: Some(reader),
+        profile,
+        log_offset: 0,
+    });
+    Ok(())
+}
+#[tauri::command]
+pub async fn test_start(
+    window: tauri::Window,
+    lib: State<'_, Library>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Value, String> {
+    if window.label() != "main" {
+        return Err("Start in the main window".into());
+    }
+    let rom = lib
+        .0
+        .lock()
+        .unwrap()
+        .rom
+        .clone()
+        .ok_or("Open the source ROM first")?;
+    let signature = request
+        .headers()
+        .get("x-runtime")
+        .and_then(|s| s.to_str().ok())
+        .ok_or("Choose a runtime")?
+        .to_owned();
+    let trace = request.headers().get("x-trace").is_some_and(|v| v == "1");
+    let skip = request.headers().get("x-skip").is_some_and(|v| v == "1");
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No test package".into());
+    };
+    let bytes = bytes.clone();
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Playtest>();
+        start(&state, &rom, &bytes, &signature, skip, trace).map_err(|e| e.to_string())?;
+        Ok(state.snapshot())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn accepts_only_scoped_unique_transitions() {
+        let mut r = Report::default();
+        let line = "[studio-vm1] 29 200 60 118 16";
+        r.line(line);
+        assert!(r.branches.is_empty());
+        r.trace_enabled = true;
+        for input in [
+            line,
+            line,
+            "[studio-vm1] 69 200 60 118 16",
+            "[studio-vm1] 29 200 60 117 16",
+            "[studio-vm1] 29 200 60 118 25",
+            "[studio-vm1] 29 200 60 118 16 trailing",
+        ] {
+            r.line(input)
+        }
+        assert_eq!(r.branches.len(), 1);
+        assert_eq!(r.branches[0].to, 118);
+    }
+    #[test]
+    fn incrementally_reads_bundled_runtime_log() {
+        let temp = tempfile::tempdir().unwrap();
+        let f = temp.path().join("last-run.log");
+        let report = Mutex::new(Report::default());
+        let mut at = 0;
+        let first =
+            "[conker] texture pack studio.rtz\n[conker] inspect: picked PROP 10\n    scene ";
+        fs::write(&f, first).unwrap();
+        read_log(&f, &mut at, &report).unwrap();
+        assert_eq!(report.lock().unwrap().picks[0].scene, None);
+        fs::write(&f, format!("{first}29, tag 1234\n")).unwrap();
+        for _ in 0..2 {
+            read_log(&f, &mut at, &report).unwrap()
+        }
+        let r = report.lock().unwrap();
+        assert_eq!(r.accepted, Some(true));
+        assert_eq!(r.picks.len(), 1);
+        assert_eq!(r.picks[0].scene, Some(29));
+    }
+    #[test]
+    fn parses_only_typed_inspection_data() {
+        let mut r = Report::default();
+        for l in [
+            "[conker] texture pack studio.rtz (not loaded)",
+            "[conker] inspect: picked PROP 10",
+            "    scene 29, tag 5000000A, frame buffer pixel 0, 0",
+            "    texture hash D33F9100435AFF2D",
+            "    prop 10 at 00000000: position -948 56 -76, model data 00000000; record:",
+        ] {
+            r.line(l)
+        }
+        assert_eq!(r.picks[0].scene, Some(29));
+        assert_eq!(r.picks[0].slot, Some(10));
+        assert_eq!(r.picks[0].position, Some([-948., 56., -76.]));
+        assert_eq!(r.picks[0].hash.as_deref(), Some("d33f9100435aff2d"));
+        assert_eq!(r.accepted, Some(false));
+        r.line("[conker] texture pack studio.rtz");
+        assert_eq!(r.accepted, Some(true));
+        r.line("[conker] inspect: picked ACTOR 32 MODEL 114");
+        r.line("    actor 32 at 00000000: model 114 (bank 1 entry), kind 2, position 3.5 1.0 12.0");
+        assert_eq!(r.picks[1].model, Some(114));
+        assert_eq!(r.picks[1].position, Some([3.5, 1., 12.]));
+    }
+}

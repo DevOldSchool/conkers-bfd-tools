@@ -1,0 +1,20 @@
+.status-bar {
+  grid-row: 4;
+  border-top: 1px solid var(--line);
+  min-height: 0;
+  padding: 1px 12px;
+  color: var(--muted);
+  font-size: 12px;
+
+  span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .studio-button {
+    font-size: 12px;
+    padding: 2px 7px;
+    min-height: 24px;
+  }
+}

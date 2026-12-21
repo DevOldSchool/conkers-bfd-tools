@@ -1,0 +1,316 @@
+.compactNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 1660px) {
+  :root {
+    --left: 318px;
+    --right: 342px;
+    --gap: 24px;
+    --field: 44px;
+  }
+
+  .rowCopy strong,
+  .partRow strong {
+    font-size: 15px;
+  }
+
+  .asset .row {
+    padding-block: 12px;
+  }
+
+  .thumb {
+    width: 54px;
+    height: 54px;
+  }
+
+  .partRow {
+    min-height: 66px;
+  }
+
+  .settings {
+    gap: 20px;
+  }
+
+  .browse .results {
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  }
+}
+
+@media (max-height: 820px) {
+  :root {
+    --top: 55px;
+    --gap: 16px;
+  }
+
+  .catalogHead {
+    gap: 8px;
+    padding: 9px 14px 0;
+  }
+
+  .inspector > .line,
+  .detail > .line {
+    padding-block: 9px 5px;
+  }
+
+  .settings {
+    gap: 11px;
+    padding-bottom: 14px;
+  }
+
+  .setting {
+    gap: 6px;
+  }
+
+  .partRow {
+    min-height: 54px;
+    padding: 7px 9px;
+  }
+
+  .timeline {
+    gap: 7px;
+    padding-block: 10px;
+  }
+
+  .scene,
+  .compareField .scene {
+    --padT: 70px;
+    --padB: 64px;
+  }
+
+  .stageTop {
+    padding: 12px 15px 0 18px;
+
+    h1 {
+      font-size: 20px;
+    }
+  }
+
+  .badgeBox {
+    left: 18px;
+    top: 73px;
+  }
+
+  .orientation {
+    top: 60px;
+    right: 9px;
+    transform: scale(0.87);
+  }
+
+  .dock,
+  .comparisonFooter {
+    bottom: 12px;
+  }
+
+  .comparisonLabels {
+    top: 12px;
+  }
+
+  .compareTop {
+    min-height: 54px;
+    padding-block: 6px;
+  }
+
+  .detailBody {
+    padding: 15px 18px 10px;
+  }
+
+  .detail dl {
+    margin-block: 15px;
+    padding-block: 12px;
+  }
+
+  .browse {
+    padding: 6px 12px 0;
+
+    .catalogHead {
+      gap: 11px;
+      padding: 10px 10px 12px;
+    }
+  }
+}
+
+@media (max-width: 1250px) {
+  :root {
+    --gap: 15px;
+    --left: 245px;
+    --right: 258px;
+  }
+
+  .pair {
+    gap: 0;
+  }
+
+  .toggle {
+    gap: 5px;
+    padding-inline: 3px;
+
+    .viewerIcon {
+      width: 15px;
+    }
+  }
+
+  .catalogHead {
+    padding-inline: 12px;
+  }
+
+  .filterTabs {
+    gap: 3px;
+
+    button {
+      font-size: 12.5px;
+      padding: 0 4px;
+    }
+  }
+
+  .asset {
+    .row {
+      gap: 8px;
+      padding-left: 8px;
+      padding-right: 28px;
+    }
+
+    .star {
+      right: 1px;
+    }
+  }
+
+  .thumb {
+    width: 42px;
+    height: 44px;
+  }
+
+  .rowCopy strong {
+    font-size: 13.5px;
+  }
+
+  .stageTop {
+    padding-inline: 16px;
+  }
+
+  .meta {
+    font-size: 12px;
+  }
+
+  .timeline {
+    padding-inline: 16px;
+  }
+
+  .compareTop {
+    gap: 10px;
+    padding-inline: 12px;
+    grid-template-columns: auto auto auto;
+  }
+
+  .browse {
+    .results {
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    }
+
+    .filterTabs button {
+      padding-inline: 9px;
+    }
+  }
+
+  .detail .viewport {
+    margin-inline: 14px;
+  }
+
+  .detailActions button {
+    font-size: 13px;
+  }
+
+  .settings .segment button {
+    font-size: 12.5px;
+    padding-inline: 4px;
+  }
+}
+
+@media (max-width: 1080px) {
+  :root {
+    --top: 56px;
+  }
+
+  .studio:not(.zen .studio) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .utilities {
+    .labeled span,
+    .rule {
+      display: none;
+    }
+
+    .labeled {
+      width: 38px;
+      padding: 0;
+    }
+  }
+
+  #top {
+    padding-inline: 14px;
+
+    nav button {
+      padding-inline: 13px;
+    }
+  }
+
+  .gallery {
+    grid-template-columns: minmax(0, 1fr) 346px;
+  }
+
+  .browse {
+    padding-inline: 8px;
+
+    .catalogHead {
+      grid-template-columns: 1fr;
+      gap: 8px;
+      padding-block: 6px 8px;
+
+      .line {
+        grid-column: 1;
+      }
+    }
+
+    .search {
+      width: 100%;
+    }
+
+    .filterTabs {
+      justify-self: stretch;
+    }
+
+    .results {
+      grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+      gap: 10px;
+    }
+
+    .rowCopy {
+      padding: 10px 11px 13px;
+    }
+  }
+
+  .detailBody {
+    padding-inline: 16px;
+  }
+
+  .locked {
+    font-size: 12px;
+  }
+
+  .comparisonFooter,
+  .comparisonLabels {
+    left: 14px;
+    right: 14px;
+  }
+
+  .moveSets {
+    justify-content: space-evenly;
+  }
+}

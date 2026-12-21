@@ -1,0 +1,459 @@
+use super::*;
+use image::ImageDecoder;
+use std::io::{Cursor, Seek, SeekFrom};
+#[cfg(not(unix))]
+use std::sync::Mutex;
+// Each ZIP worker has its own cursor. Unix positional reads avoid a shared seek.
+// Decompression and image transforms proceed independently.
+#[derive(Clone)]
+struct ArchiveReader<'a> {
+    file: &'a fs::File,
+    at: u64,
+}
+impl Read for ArchiveReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::read_at(self.file, buf, self.at)?;
+        #[cfg(not(unix))]
+        let n = {
+            static LOCK: Mutex<()> = Mutex::new(());
+            let _lock = LOCK.lock().unwrap();
+            let mut f = self.file;
+            f.seek(SeekFrom::Start(self.at))?;
+            f.read(buf)?
+        };
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+impl Seek for ArchiveReader<'_> {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.at = match pos {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::Current(n) => self.at.checked_add_signed(n),
+            SeekFrom::End(n) => self.file.metadata()?.len().checked_add_signed(n),
+        }
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
+
+use zip::ZipArchive;
+const LIMIT: u64 = 67108864;
+fn files(dir: &Path, list: &mut Vec<std::path::PathBuf>) -> Result<()> {
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        let kind = e.file_type()?;
+        if kind.is_dir() {
+            files(&e.path(), list)?
+        } else if kind.is_file()
+            && e.path()
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("png") || s.eq_ignore_ascii_case("json"))
+        {
+            list.push(e.path())
+        }
+    }
+    Ok(())
+}
+enum Source<'a> {
+    Folder(&'a Path),
+    Archive(ZipArchive<ArchiveReader<'a>>, String),
+}
+fn archive_source(file: &fs::File) -> Result<Source<'_>> {
+    let zip = ZipArchive::new(ArchiveReader { file, at: 0 })?;
+    // Packs may have a wrapper directory. Prefer the shortest manifest path.
+    let mut prefix: Option<String> = None;
+    for name in zip.file_names() {
+        let name = name?;
+        let Some(candidate) = name.strip_suffix("rt64.json") else {
+            continue;
+        };
+
+        if (candidate.is_empty() || candidate.ends_with('/'))
+            && prefix
+                .as_ref()
+                .is_none_or(|old| candidate.len() < old.len())
+        {
+            prefix = Some(candidate.to_owned());
+        }
+    }
+
+    let prefix = prefix.ok_or_else(|| anyhow::anyhow!("Missing rt64.json"))?;
+    Ok(Source::Archive(zip, prefix))
+}
+
+impl Source<'_> {
+    fn read(&self, name: &str) -> Result<Vec<u8>> {
+        let mut bytes = vec![];
+        match self {
+            Self::Folder(root) => {
+                let path = root.join(name).canonicalize()?;
+                ensure!(
+                    path.starts_with(root) && path.is_file(),
+                    "Invalid pack path"
+                );
+                fs::File::open(path)?
+                    .take(LIMIT + 1)
+                    .read_to_end(&mut bytes)?;
+            }
+            Self::Archive(zip, prefix) => {
+                let mut zip = zip.clone();
+                let mut entry = zip.by_name(&format!("{prefix}{name}"))?;
+                ensure!(entry.size() <= LIMIT, "Oversized pack image");
+                bytes.reserve_exact(entry.size() as usize + 1);
+                entry.by_ref().take(LIMIT + 1).read_to_end(&mut bytes)?;
+            }
+        }
+        ensure!(bytes.len() as u64 <= LIMIT, "Oversized pack file");
+        Ok(bytes)
+    }
+}
+// Reuse the content digest only on filesystems exposing subsecond Unix
+// change times. ctime also catches edits that restore the old mtime.
+#[cfg(unix)]
+fn identity(meta: &fs::Metadata) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    if !meta.is_file() || meta.ctime_nsec() == 0 {
+        return None;
+    }
+    Some(format!(
+        "{}:{}:{}:{}:{}:{}:{}",
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+        meta.ctime(),
+        meta.ctime_nsec()
+    ))
+}
+#[cfg(not(unix))]
+fn identity(_: &fs::Metadata) -> Option<String> {
+    None
+}
+
+pub struct Prepared {
+    path: std::path::PathBuf,
+    file: Option<fs::File>,
+    key: String,
+    stamp: Option<String>,
+    reused: bool,
+}
+fn remembered(cache: &Path, stamp: &str) -> Option<String> {
+    let (prior, key): (String, String) =
+        serde_json::from_slice(&fs::read(cache.join("archive.json")).ok()?).ok()?;
+    (prior == stamp
+        && key.len() == 64
+        && key.bytes().all(|c| c.is_ascii_hexdigit())
+        && cache.join(&key).join("matches.json").is_file())
+    .then_some(key)
+}
+pub fn prepare(path: &Path, cache: &Path) -> Result<Prepared> {
+    let path = path.canonicalize()?;
+    let mut stamp = None;
+    let mut hash = Sha256::new();
+    let file = if path.is_dir() {
+        let mut list = vec![];
+        files(&path, &mut list)?;
+        list.sort();
+        // Folder identity travels with the files, even after a move or unpack.
+        hash.update(b"folder-v1");
+        let mut buf = vec![0; 1024 * 1024];
+        for p in list {
+            let relative = p
+                .strip_prefix(&path)?
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("Invalid pack filename"))?
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            let mut input = fs::File::open(&p)?;
+            let meta = input.metadata()?;
+            hash.update((relative.len() as u64).to_le_bytes());
+            hash.update(relative.as_bytes());
+            hash.update(meta.len().to_le_bytes());
+            loop {
+                let n = input.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hash.update(&buf[..n]);
+            }
+            ensure!(
+                identity(&input.metadata()?) == identity(&meta),
+                "Pack changed during verification"
+            );
+        }
+        None
+    } else {
+        let mut input = fs::File::open(&path)?;
+        stamp = identity(&input.metadata()?);
+        if let Some(key) = stamp.as_deref().and_then(|id| remembered(cache, id)) {
+            return Ok(Prepared {
+                path,
+                file: Some(input),
+                key,
+                stamp,
+                reused: true,
+            });
+        }
+        let mut buf = vec![0; 1024 * 1024];
+        loop {
+            let n = input.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+        }
+        ensure!(
+            identity(&input.metadata()?) == stamp,
+            "Pack changed during verification"
+        );
+        Some(input)
+    };
+    let key = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(Prepared {
+        path,
+        file,
+        key,
+        stamp,
+        reused: false,
+    })
+}
+pub fn load(
+    prepared: Prepared,
+    base: &Output,
+    cache: &Path,
+    tmp: &Path,
+    progress: &Progress,
+) -> Result<String> {
+    let Prepared {
+        path,
+        file,
+        key,
+        stamp,
+        reused,
+    } = prepared;
+    if reused {
+        progress(60, "Using verified HD cache".into())?;
+        return Ok(key);
+    }
+    let remember = || {
+        if base.ram.is_some() {
+            return;
+        }
+        if let Some(stamp) = &stamp {
+            // Optional hint. A missing or malformed hint just costs a full hash.
+            let temp = tmp.join("archive.json");
+            if save(&temp, (stamp, &key)).is_ok() {
+                let _ = fs::rename(temp, cache.join("archive.json"));
+            }
+        }
+    };
+    if cache.join(&key).join("matches.json").is_file() {
+        remember();
+        return Ok(key);
+    }
+    progress(55, "Checking HD texture pack".into())?;
+    let source = if let Some(file) = &file {
+        archive_source(file)?
+    } else {
+        Source::Folder(&path)
+    };
+    let db: serde_json::Value = serde_json::from_slice(&source.read("rt64.json")?)?;
+    ensure!(
+        db["configuration"]["hashVersion"].as_u64().unwrap_or(5) == 5,
+        "Select an RT64 v5 pack"
+    );
+    let mut lookup = HashMap::new();
+    for (i, row) in db["textures"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("Missing pack textures"))?
+        .iter()
+        .enumerate()
+    {
+        let Some(k) = row["hashes"]["rt64"].as_str() else {
+            continue;
+        };
+        let k = k.to_ascii_lowercase();
+        if k.len() != 16 || !k.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let name = row["path"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{k}.png"));
+        if name.to_ascii_lowercase().ends_with(".png") {
+            let entry = lookup.entry(k).or_insert((i, String::new()));
+            entry.1 = name;
+        }
+    }
+    let mapping: BTreeMap<String, Vec<String>> =
+        serde_json::from_slice(&base.read("imageHashes.json")?)?;
+    let out = tmp.join("hd");
+    fs::create_dir(&out)?;
+    let target = Output {
+        dir: &out,
+        ram: base.ram,
+        prefix: "hd/",
+    };
+    let mut selected = BTreeMap::new();
+    let mut matches = BTreeMap::new();
+    let mut items = mapping.iter().collect::<Vec<_>>();
+    // Keep neighboring reads near each other in the archive, preserving
+    // manifest priority within each image and sorted output indexes.
+    if let Source::Archive(zip, prefix) = &source {
+        items.sort_by_cached_key(|(_, keys)| {
+            keys.iter()
+                .filter_map(|k| lookup.get(k))
+                .max_by_key(|(i, _)| *i)
+                .and_then(|(_, path)| zip.index_for_name(&format!("{prefix}{path}")))
+                .unwrap_or(usize::MAX)
+        });
+    }
+    for (i, chunk) in items.chunks(1024).enumerate() {
+        progress(
+            62 + i * 1024 * 35 / items.len(),
+            format!("Matching HD textures · {} of {}", i * 1024, items.len()),
+        )?;
+        let results = chunk
+            .par_iter()
+            .map(|&(name, keys)| -> Result<_> {
+                ensure!(
+                    Path::new(name).file_name() == Some(name.as_ref()) && name.ends_with(".png"),
+                    "Invalid image name"
+                );
+                let candidates: Vec<_> = keys.iter().filter(|k| lookup.contains_key(*k)).collect();
+                let mut order = candidates.clone();
+                order.sort_by_key(|k| lookup[*k].0);
+                for k in order.into_iter().rev() {
+                    let Ok(data) = source.read(&lookup[k].1) else {
+                        continue;
+                    };
+                    let Ok(decoder) = image::ImageReader::with_format(
+                        Cursor::new(&data),
+                        image::ImageFormat::Png,
+                    )
+                    .into_decoder() else {
+                        continue;
+                    };
+                    let (w, h) = decoder.dimensions();
+                    if w as u64 * h as u64 > 16777216 {
+                        continue;
+                    }
+                    let Ok(img) = image::DynamicImage::from_decoder(decoder) else {
+                        continue;
+                    };
+                    let mut rgba = img.into_rgba8();
+                    image::imageops::flip_vertical_in_place(&mut rgba);
+                    png(&target, name, w as usize, h as usize, &rgba)?;
+                    return Ok(Some((name, k, candidates)));
+                }
+                Ok(None)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (name, k, keys) in results.into_iter().flatten() {
+            selected.insert(name, k);
+            matches.insert(name, keys);
+        }
+    }
+    ensure!(!selected.is_empty(), "No matching RT64 v5 PNG replacements");
+    target.json("selected.json", selected)?;
+    target.json("matches.json", matches)?;
+    if let Some(file) = file {
+        ensure!(
+            identity(&file.metadata()?) == stamp,
+            "Pack changed during import"
+        );
+    }
+    fs::rename(out, cache.join(&key))?;
+    remember();
+    Ok(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn archive_selects_the_shortest_manifest_path() -> Result<()> {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        for paths in [
+            &["other-rt64.json"][..],
+            &["outer/inner/rt64.json", "outer/rt64.json"],
+            &["outer/rt64.json", "rt64.json"],
+        ] {
+            let mut writer = zip::ZipWriter::new(tempfile::tempfile()?);
+            for path in paths {
+                writer.start_file(*path, SimpleFileOptions::default())?;
+                writer.write_all(path.as_bytes())?;
+            }
+
+            let file = writer.finish()?;
+            if paths.len() == 1 {
+                assert!(archive_source(&file).is_err());
+            } else {
+                assert_eq!(
+                    archive_source(&file)?.read("rt64.json")?,
+                    paths[1].as_bytes()
+                );
+            }
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn archive_digest_detects_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let pack = dir.join("pack.rtz");
+        fs::write(&pack, b"first").unwrap();
+        let original = prepare(&pack, dir).unwrap();
+        assert!(!original.reused);
+        let folder = dir.join(&original.key);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("matches.json"), b"{}").unwrap();
+        let hint = dir.join("archive.json");
+        if let Some(stamp) = original.stamp.as_ref() {
+            save(&hint, (stamp, &original.key)).unwrap();
+            assert!(prepare(&pack, dir).unwrap().reused);
+            save(&hint, (stamp, "../outside")).unwrap();
+            assert!(!prepare(&pack, dir).unwrap().reused);
+            save(&hint, (stamp, &original.key)).unwrap();
+        }
+        let modified = pack.metadata().unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&pack, b"other").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&pack)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let changed = prepare(&pack, dir).unwrap();
+        assert!(!changed.reused);
+        assert_ne!(changed.key, original.key);
+        fs::write(hint, b"bad").unwrap();
+        assert_eq!(prepare(&pack, dir).unwrap().key, changed.key);
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    #[test]
+    fn moved_folder_preserves_identity_and_changes_are_detected() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let a = root.path().join("one");
+        let b = root.path().join("two");
+        fs::create_dir(&a)?;
+        fs::write(a.join("sample.png"), [1, 2, 3])?;
+        let key = prepare(&a, root.path())?.key;
+        fs::rename(&a, &b)?;
+        assert_eq!(key, prepare(&b, root.path())?.key);
+        fs::write(b.join("sample.png"), [3, 2, 1])?;
+        assert_ne!(key, prepare(&b, root.path())?.key);
+        Ok(())
+    }
+}

@@ -1,0 +1,226 @@
+/* Keep the axis, range shortcuts and frame input clear of the plot.
+   Seven pixels is the horizontal inset of the existing scrubber thumb. */
+.animation .timeline {
+  --valueColumn: 60px;
+  --rangeColumn: 104px;
+  --axisGap: 12px;
+  gap: 8px;
+  padding: 10px 18px;
+}
+
+.curves {
+  display: grid;
+  gap: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.curveControls,
+.components {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.curveControls {
+  strong {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  select {
+    background: var(--raised);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    padding: 5px 7px;
+    font-size: 13px;
+    height: 32px;
+    min-width: 0;
+  }
+}
+
+.components {
+  margin-left: auto;
+  gap: 6px;
+}
+
+.component0 {
+  --axis: #ff929c;
+}
+
+.component1 {
+  --axis: #96db7c;
+}
+
+.component2 {
+  --axis: #86baff;
+}
+
+.component3 {
+  --axis: #d1a0ff;
+}
+
+[data-theme="light"] .component0 {
+  --axis: #b52043;
+}
+
+[data-theme="light"] .component1 {
+  --axis: #327018;
+}
+
+[data-theme="light"] .component2 {
+  --axis: #1459b0;
+}
+
+[data-theme="light"] .component3 {
+  --axis: #8131b4;
+}
+
+.components {
+  button {
+    gap: 7px;
+    padding: 0 9px;
+    min-height: 30px;
+    border: 1px solid var(--line2);
+    font: bold 12px var(--mono);
+    color: var(--muted);
+    text-decoration: line-through;
+  }
+
+  .axisValue {
+    width: 7ch;
+    text-align: right;
+    color: var(--second);
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  button[aria-pressed="true"] {
+    text-decoration: none;
+    background: var(--raised);
+    border-color: var(--line);
+    color: var(--axis);
+    opacity: 1;
+  }
+}
+
+.curveRow {
+  display: grid;
+  grid-template-columns: var(--valueColumn) minmax(0, 1fr) var(--rangeColumn);
+  gap: var(--axisGap);
+  height: var(--curveHeight, clamp(104px, 14.5vh, 180px));
+}
+
+.curveTicks {
+  display: flex;
+  text-align: right;
+  flex-direction: column;
+  justify-content: space-between;
+  font: 11px/1 var(--mono);
+  color: var(--muted);
+}
+
+.curvePlot {
+  margin: 5px 7px;
+  position: relative;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background:
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px) 0 0 / 100% 25%,
+    linear-gradient(to right, var(--line) 1px, transparent 1px) 0 0 / 10% 100%,
+    var(--rail);
+  box-shadow: inset -1px -1px 0 var(--line);
+
+  > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  polyline {
+    fill: none;
+    stroke: var(--axis);
+    stroke-width: 1.7px;
+    stroke-linejoin: round;
+  }
+
+  small {
+    position: absolute;
+    right: 5px;
+    top: 3px;
+    padding: 2px 6px;
+    font-size: 11px;
+    border-radius: 4px;
+    background: var(--glass);
+    color: var(--muted);
+  }
+}
+
+.rangeShade {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--body) 65%, transparent);
+}
+
+.curveHead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--accent);
+  pointer-events: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: -5px;
+    border: 5px solid transparent;
+    border-top: 7px solid var(--accent);
+  }
+
+  i {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    transform: translate(-57%, -50%);
+    border-radius: 50%;
+    background: var(--axis);
+    box-shadow: 0 0 0 1px var(--body);
+  }
+}
+
+.curveBounds {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+
+  button {
+    min-height: 29px;
+    border: 1px solid var(--line2);
+    font-size: 12px;
+  }
+
+  .viewerIcon {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.animation {
+  .timeline:has(.curves) .trackRow {
+    padding-left: calc(var(--valueColumn) + var(--axisGap));
+    gap: var(--axisGap);
+  }
+
+  .frameBox {
+    width: var(--rangeColumn);
+    justify-content: center;
+  }
+}

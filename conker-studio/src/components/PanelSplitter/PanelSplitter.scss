@@ -1,0 +1,26 @@
+.studio-ui .panel-splitter {
+  position: relative;
+  z-index: 4;
+  background: var(--line);
+  cursor: col-resize;
+  grid-column: 2;
+  grid-row: 1;
+
+  ~ .panel-splitter {
+    grid-column: 4;
+  }
+}
+
+.panel-splitter {
+  &:before {
+    content: "";
+    position: absolute;
+    inset: 0 -4px;
+  }
+
+  &:hover:before,
+  &:focus-visible:before {
+    background: var(--accent);
+    inset: 0 -1px;
+  }
+}

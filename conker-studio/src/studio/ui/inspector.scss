@@ -1,0 +1,29 @@
+.inspector-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+
+  .studio-button {
+    font-size: 11px;
+    padding: 3px 1px;
+    min-height: 28px;
+  }
+}
+
+.pinned-inspector {
+  position: fixed;
+  z-index: 12;
+  width: min(340px, 42vw);
+  top: 100px;
+  right: 12px;
+  max-height: calc(100% - 145px);
+  border-radius: 9px;
+  border: 1px solid var(--line2);
+  box-shadow: 0 8px 34px #0006;
+
+  .studio-toolbar {
+    position: sticky;
+    top: -17px;
+    z-index: 1;
+  }
+}

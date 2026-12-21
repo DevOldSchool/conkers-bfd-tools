@@ -1,0 +1,813 @@
+import type { Change, Asset, NativeIndex } from "../src/studio/types.ts";
+// Asset-free regression fixtures. No ROM, project or window is required.
+import assert from "node:assert/strict";
+import { encode } from "fast-png";
+import { unzipSync } from "fflate";
+import { createCatalog, textureId } from "../src/studio/catalog.ts";
+import {
+  createProject,
+  copyProject,
+  validateProject,
+  Session,
+} from "../src/studio/project.ts";
+import {
+  pixels,
+  flip,
+  plan,
+  replacement,
+  buildPack,
+  verifyPack,
+} from "../src/studio/pack/pack.ts";
+import { wav, decodeWave } from "../src/studio/audio/audio.ts";
+
+const key = "bank02_entry_0000_pair_0108_anim_0073",
+  hash = "0000111122223333";
+// Fixtures supply only the fields exercised by each native record branch.
+const fixtureAsset = (fields: Partial<Asset>) => fields as Asset;
+const descriptor = {
+  linked: 0,
+  tex: [],
+  tris: 0,
+  hd: 0,
+  vertexCounts: [],
+  clips: [],
+  model: "fixture",
+  name: "fixture",
+  routes: [key],
+  materials: ["tile.png"],
+  total: 1,
+};
+const cat = createCatalog(
+  {
+    sourceId: "test",
+    png: [],
+    problems: [],
+    hashes: { "tile.png": [hash] },
+    items: {
+      "01-0000-00": descriptor,
+      "01-0128-00": { ...descriptor, routeTable: 128 },
+    },
+  },
+  {
+    source: "test",
+    pictures: [],
+    logic: [],
+    attachments: {},
+    level_faces: {},
+    level_decals: {},
+    pinned: {},
+    scene_alpha: {},
+    issues: [],
+    textures: [
+      {
+        start: 0,
+        palette: null,
+        loads: [],
+        opaque: true,
+        id: 10,
+        name: "tile.png",
+        fmt: 0,
+        size: 2,
+        w: 2,
+        h: 2,
+      },
+    ],
+    audio: [
+      {
+        book: [],
+        order: 2,
+        rate: 22050,
+        frames: 16,
+        loop: [],
+        keys: [],
+        gain: [],
+        envelope: [],
+        bytes: 9,
+        offset: 0,
+        channels: 1,
+        cues: [],
+        instrument: 0,
+        slot: 1597,
+        sample: "wave-1-9",
+        format: "VADPCM",
+      },
+    ],
+    tables: {
+      0: { 73: [108, [[5, 9, 1598 + 0x4000]]] },
+      128: { 73: [108, [[7, 90, 55]]] },
+    },
+    scenes: [
+      {
+        scene: 1,
+        index: 0,
+        kind: "placement",
+        model: "01-0000-00",
+        position: [2, 0, -17],
+        verified: true,
+      },
+      {
+        scene: 1,
+        index: 1,
+        kind: "placement",
+        model: "01-0000-00",
+        position: [1, 3, 0],
+        verified: true,
+      },
+      {
+        scene: 1,
+        index: 0,
+        kind: "trigger",
+        dimensions: [2, 2, 4],
+        verified: true,
+      },
+    ].map((fields) => ({ ...fixtureAsset(fields), members: [] })),
+  } satisfies NativeIndex,
+);
+const id = textureId("tile.png");
+assert.equal(cat.refs(id).incoming.length, 2);
+assert.equal(cat.refs("sound:1598").incoming.length, 1);
+assert.equal(cat.audioSource("sound:1598")!.slot, 1597);
+assert.equal(cat.refs("motion:0:108").incoming.length, 2);
+assert.equal(cat.get("route:01-0128-00:" + key).events[0].time, 7);
+assert.equal(cat.refs("model:01-0000-00").incoming.length, 2);
+const rgba = Uint8Array.from([
+  11, 12, 13, 0, 21, 22, 23, 128, 31, 32, 33, 255, 40, 50, 60, 255,
+]);
+const png = encode({ width: 2, height: 2, channels: 4, depth: 8, data: rgba });
+assert.deepEqual(pixels(flip(flip(png))).data, rgba);
+const value = await replacement(cat.get(id), png);
+const other = await replacement(cat.get(id), flip(png), "pack");
+assert.equal(other.png, value.png);
+assert.deepEqual(pixels(flip(png)).data.slice(0, 8), rgba.slice(8));
+await assert.rejects(replacement(cat.get(id), png, "preview", "zzzz"));
+const p = createProject(cat, "Test"),
+  s = new Session(cat, p);
+const move = { target: "placement:1:0", value: { position: [10, -15, 308] } };
+const resize = { target: "trigger:1:0", value: { dimensions: [1, 0, 2] } };
+const preview = (...changes: Change[]) =>
+  s.preview(p.id, s.current.revision, changes, "Batch");
+await assert.rejects(preview(move, resize), { code: "OUT_OF_RANGE" });
+await assert.rejects(preview(move, move), { code: "CONFLICT" });
+assert.equal(s.dirty, false);
+const tx = await preview(move, { target: id, value });
+s.commit(tx);
+assert(s.dirty);
+assert.throws(() => s.commit(tx), { code: "STALE" });
+s.saved = s.current;
+s.step("undo", p.id, 1);
+assert(s.dirty);
+assert.deepEqual(s.current.edits, {});
+s.step("redo", p.id, 2);
+assert(!s.dirty);
+const copy = copyProject(s.current);
+assert.notEqual(copy.id, p.id);
+copy.edits[move.target].position![0] = -17;
+assert.equal(s.current.edits[move.target].position![0], 10);
+await validateProject(cat, copy);
+await assert.rejects(validateProject(cat, { ...copy, source: "another" }), {
+  code: "SOURCE_MISMATCH",
+});
+await assert.rejects(validateProject(cat, { ...copy, format: 2 }), {
+  code: "UNSUPPORTED_VERSION",
+});
+copy.edits[id].sha256 = "wrong";
+await assert.rejects(validateProject(cat, copy));
+const build = await buildPack(cat, s.current, "Release");
+const threaded = await import("../mcp/pack.ts");
+const threadedResult = await threaded.buildPack(cat, s.current, "Release");
+assert.deepEqual(threadedResult, build);
+assert.equal(
+  (await threaded.verifyPack(cat, s.current, "Release", build.bytes)).sha256,
+  build.sha256,
+);
+const cancelWorker = new AbortController();
+await assert.rejects(
+  threaded.buildPack(cat, s.current, "Release", cancelWorker.signal, () =>
+    cancelWorker.abort(),
+  ),
+  { name: "AbortError" },
+);
+await assert.rejects(threaded.buildPack(cat, copy, "Release"), {
+  code: "STALE",
+});
+const entries = unzipSync(build.bytes);
+assert.deepEqual(
+  Object.keys(entries).sort(),
+  ["manifest.json", "rt64.json", hash + ".png"].sort(),
+);
+assert.deepEqual(pixels(flip(entries[hash + ".png"])).data, rgba);
+assert.equal(
+  (await verifyPack(cat, s.current, "Release", build.bytes)).sha256,
+  build.sha256,
+);
+const corrupt = build.bytes.slice();
+corrupt[123] ^= 1;
+await assert.rejects(verifyPack(cat, s.current, "Release", corrupt), {
+  code: "ARTIFACT_MISMATCH",
+});
+const cycle = structuredClone(s.current);
+cycle.configs.Release.dependencies = ["Playtest"];
+cycle.configs.Playtest.dependencies = ["Release"];
+cycle.configs.Playtest.inputs = ["missing"];
+cycle.configs.Playtest.target = "scene";
+assert.equal(plan(cat, cycle, "Release").errors.length, 3);
+await assert.rejects(buildPack(cat, cycle, "Release"), {
+  code: "BUILD_BLOCKED",
+});
+const abort = new AbortController();
+await assert.rejects(
+  buildPack(cat, s.current, "Release", abort.signal, () => abort.abort()),
+  { name: "AbortError" },
+);
+const samples = decodeWave(
+  { format: "VADPCM", order: 2, book: new Array(16).fill(0), frames: 16 },
+  new Uint8Array([0x10, 0x78, 0xff, 0, 0, 0, 0, 0, 0]),
+);
+assert.deepEqual(Array.from(samples.slice(0, 4)), [14, -16, -2, -2]);
+assert.equal(wav([samples], 22050, 1, 5).length, 52);
+assert.throws(() => wav([samples], 22050, 1, 19));
+console.log(
+  "Studio fixtures passed • aliases, references, layers, PNG orientation, transactions, copies, builds and PCM",
+);
+const a = "a".repeat(64),
+  b = "b".repeat(64),
+  layerProject = createProject(cat, "Layers");
+const layers = new Session(cat, layerProject);
+for (const key of [a, b])
+  cat.layers.add({ id: key, name: key[0], selected: { "tile.png": hash } });
+const packs = { target: "packs", value: { order: [a, b], disabled: [a] } };
+layers.commit(await layers.preview(layerProject.id, 0, [packs], "Layer order"));
+cat.layers.apply(layers.current);
+assert.equal(cat.get(id).winner, b);
+assert(layers.dirty);
+assert.deepEqual(cat.layers.missing, []);
+await assert.rejects(
+  layers.preview(
+    layerProject.id,
+    1,
+    [{ target: "packs", value: { order: [a, a] } }],
+    "Duplicate",
+  ),
+);
+await assert.rejects(
+  validateProject(cat, Object.assign({}, layers.current, { details: "wrong" })),
+);
+layers.step("undo", layerProject.id, 1);
+assert(!layers.dirty);
+cat.layers.apply(layers.current);
+assert.equal(cat.get(id).winner, undefined);
+layers.step("redo", layerProject.id, 2);
+assert(layers.dirty);
+cat.layers.apply(layers.current);
+assert.equal(cat.get(id).winner, b);
+const { commands, walk } = await import("../src/studio/scenes/logic.ts");
+const readProgram = async () =>
+  new TextEncoder().encode(
+    JSON.stringify([
+      [
+        [
+          32,
+          16,
+          false,
+          [
+            [4, 1],
+            [3, 32],
+          ],
+        ],
+        [38, 25, false, [[6, 9]]],
+        [42, 28, false, []],
+      ],
+      {},
+    ]),
+  );
+const rows = await commands(
+  fixtureAsset({ kind: "program", file: "sample", id: "program:1" }),
+  readProgram,
+);
+assert.deepEqual(
+  rows[0].branches!.map((b) => b.offset),
+  [32, 38],
+);
+assert(
+  rows[1].unresolved &&
+    typeof rows[1].args[0] === "object" &&
+    rows[1].args[0].value === 9,
+);
+const simul = await commands(
+  fixtureAsset({
+    kind: "route",
+    id: "demo",
+    events: [
+      { time: 3, op: 90, arg: 99, index: 0, id: "demo:0", meaning: "Callback" },
+      { time: 3, op: 9, arg: 2, index: 1, id: "demo:1", meaning: "Sound" },
+    ],
+  }),
+  readProgram,
+);
+assert(
+  simul.length === 2 && simul[0].unresolved && simul[0].id !== simul[1].id,
+);
+const found = walk(cat, "scene:1", { depth: 5, limit: 2 });
+assert(found.more && found.next === 2);
+assert(
+  walk(cat, "scene:1", { depth: 5, limit: 100 }).results.some(
+    (r) => r.repeated,
+  ),
+);
+const { validateDraft, transformMember, draftFromRows } =
+  await import("../src/studio/scenes/placements.ts");
+cat.records.set(
+  "model:03-0000-00",
+  fixtureAsset({ kind: "model", key: "03-0000-00" }),
+);
+const drafts = new Session(cat, createProject(cat, "Drafts"));
+const prop = fixtureAsset({
+  kind: "placement",
+  scene: 1,
+  id: "original",
+  model: "03-0000-00",
+  position: [10, 20, 30],
+});
+const assembled = draftFromRows(
+  cat,
+  {},
+  1,
+  [prop, { ...prop, id: "second", position: [20, 20, 30] }],
+  [100, 0, 0],
+);
+assembled.value.rotation[1] = 90;
+const world = transformMember(assembled.value, assembled.value.members[1]);
+assert.deepEqual(world.position, [100, 0, -10]);
+assert.notEqual(assembled.value.members[0].id, assembled.value.members[1].id);
+const groupTx = await drafts.preview(
+  drafts.current.id,
+  0,
+  [assembled],
+  "Duplicate",
+);
+drafts.commit(groupTx);
+cat.syncDrafts(drafts.current);
+assert.equal(cat.get(assembled.target).world.length, 2);
+assert.equal(cat.refs("model:03-0000-00").incoming.length, 2);
+drafts.step("undo", drafts.current.id, 1);
+cat.syncDrafts(drafts.current);
+assert.throws(() => cat.get(assembled.target));
+assert.equal(cat.refs("model:03-0000-00").incoming.length, 0);
+assert.throws(() =>
+  validateDraft(cat, assembled.target, {
+    ...assembled.value,
+    members: Array(9).fill(prop),
+  }),
+);
+assert.throws(() =>
+  validateDraft(cat, assembled.target, {
+    ...assembled.value,
+    position: [0, 0, -32768],
+  }),
+);
+assert.throws(() =>
+  draftFromRows(cat, {}, 1, [fixtureAsset({ kind: "trigger" })], [1, 1, 1]),
+);
+console.log(
+  "Bounded event graph, layer priorities and scene group transforms passed",
+);
+const { readWav, rangeCheck } = await import("../src/studio/audio/audio.ts");
+const { audioEdit, checkAudio, cueOffsets } =
+  await import("../src/studio/audio/audio-edits.ts");
+const signal = [Int16Array.from([-32768, -320, 0, 451, 32000, 32767])];
+const sound = {
+  id: "bank:0:4",
+  kind: "bank",
+  format: "VADPCM",
+  frames: 6,
+  rate: 22050,
+  cues: [1, 3, 5],
+};
+const file = wav(signal, sound.rate);
+assert.deepEqual(readWav(file).data, signal);
+const clip = await audioEdit(sound, file, [1, 5], [2, 4]);
+await checkAudio(sound, clip);
+assert.deepEqual(
+  cueOffsets(sound, clip.trim).map((r) => r.trimmed),
+  [0, 2, null],
+);
+assert.throws(() => rangeCheck(6, [1, 5], [2, 6]), { field: "loop" });
+await assert.rejects(checkAudio(sound, { ...clip, sha256: "stale" }));
+await assert.rejects(audioEdit(sound, wav(signal, 44100)), {
+  code: "INCOMPATIBLE",
+});
+assert.throws(() => readWav(file.slice(0, -1)));
+console.log(
+  "Non-destructive PCM trim, callback offsets and loop bounds passed",
+);
+import {
+  parseCaptions,
+  captionOffsets,
+  validateCaptions,
+} from "../src/studio/audio/subtitles.ts";
+const dialogue = { frames: 93888, rate: 22050 };
+const cues = parseCaptions(
+  "1\r\n00:00:00,000 --> 00:00:00,500\r\nOne\r\n\r\n2\r\n00:00:01,000 --> 00:00:04,258\r\nTwo",
+  dialogue,
+);
+assert.deepEqual(cues, [
+  { start: 0, end: 11025, text: "One" },
+  { start: 22050, end: 93888, text: "Two" },
+]);
+assert.deepEqual(
+  captionOffsets(cues, [12000, 44100]).map((l) => [l.trimmed, l.clipped]),
+  [
+    [null, false],
+    [[10050, 32100], true],
+  ],
+);
+assert.deepEqual(
+  parseCaptions(
+    "WEBVTT\n\nNOTE caption test\n\nCue\n00:01.000 --> 00:04.258 align:start\nTwo",
+    dialogue,
+  ),
+  [cues[1]],
+);
+assert.throws(() =>
+  parseCaptions("WEBVTT\n\n00:03.000 --> 00:04.300\nPast end", dialogue),
+);
+assert.throws(() =>
+  parseCaptions("00:03.000 --> 00:02.000\nNegative", dialogue),
+);
+assert.throws(() => validateCaptions(cues.slice().reverse(), dialogue));
+const invalidCaption = JSON.parse('{"script":true}');
+assert.throws(() =>
+  validateCaptions([{ ...cues[0], ...invalidCaption }], dialogue),
+);
+console.log("External WebVTT/SRT timing and trim offsets passed");
+const personal = {
+  name: "Example",
+  tags: "Review",
+  description: "Check binding",
+  confirmed: true,
+};
+const copied = new Session(cat, createProject(cat, "Notes"));
+const modelId = "model:01-0000-00";
+const changeNote = () =>
+  copied.preview(
+    copied.current.id,
+    copied.current.revision,
+    [{ target: "review:" + modelId, value: personal }],
+    "Copy review",
+  );
+copied.commit(await changeNote());
+assert.deepEqual(copied.current.edits, {});
+assert(copied.dirty);
+await validateProject(cat, structuredClone(copied.current));
+cat.syncDrafts(copied.current);
+assert.equal(cat.search({ query: "Example" }).results[0].id, modelId);
+copied.step("undo", copied.current.id, 1);
+assert(!copied.dirty);
+cat.syncDrafts(copied.current);
+assert(!cat.get(modelId).review);
+personal.name = "x".repeat(91);
+await assert.rejects(changeNote);
+console.log("Only explicitly promoted model details entered the project");
+import { observedBranches } from "../src/studio/scenes/logic.ts";
+const trace = [{ scene: 29, program: 200, from: 60, to: 118, op: 16 }];
+const choices = [
+  { offset: 60, op: 16, branches: [{ offset: 118 }, { offset: 66 }] },
+  { offset: 66 },
+  { offset: 118 },
+];
+const vm = { kind: "program", native: 200 };
+assert.deepEqual(observedBranches(vm, choices, trace), trace);
+for (const invalid of [
+  { op: 17 },
+  { to: 117 },
+  { from: 58 },
+  { program: 199 },
+  { scene: 71 },
+]) {
+  assert.deepEqual(
+    observedBranches(vm, choices, [{ ...trace[0], ...invalid }]),
+    [],
+  );
+}
+assert.deepEqual(
+  observedBranches(
+    vm,
+    [
+      { ...choices[0], branches: [{ offset: 118 }, { offset: 118 }] },
+      choices[2],
+    ],
+    trace,
+  ),
+  [],
+);
+console.log(
+  "Conditional execution annotations require exact verified destinations",
+);
+// Aggregate independent diagnostics before touching output, even if handed
+// a malformed in-memory manifest from a tool rather than the editor.
+const collision = structuredClone(s.current);
+const alias = id + "-alias";
+const archiveBefore = build.bytes.slice();
+collision.edits[alias] = value;
+collision.configs.Release.inputs.push(alias, "texture:missing");
+const collisionCat = {
+  ...cat,
+  records: new Map(cat.records).set(alias, { ...cat.get(id), id: alias }),
+};
+const blockers = plan(collisionCat, collision, "Release").errors;
+assert.equal(blockers.length, 2);
+assert(blockers.some((x) => x.startsWith("Duplicate RT64 target")));
+assert(blockers.some((x) => x.startsWith("Missing input")));
+await assert.rejects(buildPack(collisionCat, collision, "Release"), {
+  code: "BUILD_BLOCKED",
+});
+assert.deepEqual(archiveBefore, build.bytes);
+// Publish a new revision while packing an immutable snapshot. All checksums
+// and settings refer to the precise input revision, including dependencies.
+const staged = new Session(cat, structuredClone(s.current));
+const old = staged.current;
+const changeDuringBuild = await staged.preview(
+  old.id,
+  old.revision,
+  [{ target: id, value: await replacement(cat.get(id), flip(png)) }],
+  "Edit during build",
+);
+const priorArtifact = await buildPack(cat, old, "Release", undefined, () =>
+  staged.commit(changeDuringBuild),
+);
+const priorManifest = JSON.parse(
+  new TextDecoder().decode(unzipSync(priorArtifact.bytes)["manifest.json"]),
+);
+assert.equal(priorManifest.revision, old.revision);
+assert.equal(staged.current.revision, priorManifest.revision + 1);
+assert.equal(priorManifest.files[0].sha256, old.edits[id].sha256);
+assert.notEqual(staged.current.edits[id].sha256, priorManifest.files[0].sha256);
+await assert.rejects(
+  verifyPack(cat, staged.current, "Release", priorArtifact.bytes),
+  { code: "ARTIFACT_MISMATCH" },
+);
+console.log(
+  "Conflicting keys, missing input and immutable build revision passed",
+);
+
+// Opening a folder pack through a symlink must not let either writer put
+// project data or exports in the source directory.
+{
+  const fs = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { save, output } = await import("../mcp/files.ts");
+  const root = await fs.mkdtemp(join(tmpdir(), "studio-io-"));
+  try {
+    const pack = join(root, "pack"),
+      alias = join(root, "alias");
+    await fs.mkdir(pack);
+    await fs.symlink(
+      pack,
+      alias,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const options = {
+      project: join(alias, "snapshot.cstudio"),
+      output: alias,
+      layer: [pack],
+    };
+    const { signal } = new AbortController();
+    const data = Uint8Array.of(1, 2);
+    await assert.rejects(save(options, {}, null, signal), { code: "DENIED" });
+    await assert.rejects(
+      output(options, "img.png", "png", data, false, signal),
+      { code: "DENIED" },
+    );
+    assert.deepEqual(await fs.readdir(pack), []);
+    await output(
+      { ...options, output: root },
+      "img.png",
+      "png",
+      data,
+      false,
+      signal,
+    );
+    assert.deepEqual([...(await fs.readFile(join(root, "img.png")))], [1, 2]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+// Opposite track order, a duplicate playback, and an unrelated embedded
+// callback must not change the speech page clock.
+import { indexDialogue, nativeTrack } from "../src/studio/audio/dialogue.ts";
+import { schedule } from "../src/studio/audio/sequence.ts";
+{
+  const stream = fixtureAsset({
+    frames: 600,
+    rate: 60,
+    search: "",
+    cues: [12, 13],
+  });
+  const script = {
+    scene: 1,
+    id: "script:1:0",
+    texts: ["first\xbdsecond"],
+    eventsAudio: [
+      { track: 1, position: 4, op: 7, target: 0, action: 0, tick: 0 },
+      { track: 1, position: 5, op: 7, target: 0, action: 2, tick: 60 },
+      { track: 1, position: 6, op: 7, target: 0, action: 1, tick: 110 },
+      { track: 0, position: 4, op: 11, target: 2, action: 0, tick: 0 },
+      { track: 0, position: 5, op: 11, target: 2, action: 0, tick: 120 },
+    ],
+  };
+  const links = [];
+  indexDialogue(fixtureAsset(script), new Map([["stream:2", stream]]), (...e) =>
+    links.push(e),
+  );
+  assert.equal(links.length, 4);
+  assert.equal(stream.playbacks!.length, 2);
+  assert.deepEqual(
+    nativeTrack(stream)!.lines.map((l) => [l.text, l.start, l.end]),
+    [
+      ["first", 0, 60],
+      ["second", 60, 110],
+    ],
+  );
+  assert.doesNotThrow(() => JSON.stringify(stream));
+  const header = new Uint8Array(68);
+  header[3] = 68;
+  header[67] = 48;
+  const seq = Uint8Array.of(
+    ...header,
+    0,
+    0x90,
+    60,
+    100,
+    48,
+    48,
+    61,
+    99,
+    24,
+    24,
+    255,
+    47,
+  );
+  assert.deepEqual(
+    schedule(seq)
+      .filter((e) => e.off)
+      .map((e) => [e.key, e.time, e.off!.time]),
+    [
+      [60, 0, 0.5],
+      [61, 0.5, 0.75],
+    ],
+  );
+  assert.throws(() => schedule(seq.slice(0, -1)), /Malformed/);
+  assert.throws(
+    () => schedule(Uint8Array.of(...header, 0, 254, 1, 0, 4)),
+    /Malformed/,
+  );
+}
+
+import { sequenceFrame, deformation } from "../src/studio/scenes/liquids.ts";
+import {
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  BufferGeometry,
+  Float32BufferAttribute,
+} from "three";
+for (const period of [1, 2]) {
+  const seq = { frames: Array(15), period, bounce: true };
+  let step = 1,
+    position = 0;
+  for (let tick = 0; tick < 500; tick++) {
+    assert.equal(sequenceFrame(seq, tick), Math.floor(position / period));
+    position += step;
+    if (position < 0) {
+      step = 1;
+      position = period;
+    }
+    if (position >= 15 * period) {
+      step = -1;
+      position = 14 * period;
+    }
+  }
+}
+{
+  const geometry = new BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new Float32BufferAttribute([0, 1, 2, 30, 40, 50], 3),
+  );
+  const mesh = new Mesh(geometry, new MeshBasicMaterial());
+  assert.equal(deformation({}, mesh), undefined);
+  const apply = deformation(
+    { callbacks: ["0x1511A838"], rippleRadius: 40 },
+    mesh,
+    [[0, 1, 2]],
+  );
+  assert(apply);
+  apply(4);
+  const sample = () => Array.from(mesh.geometry.attributes.position.array);
+  const first = sample();
+  assert.deepEqual(first.slice(0, 3), [0, 1, 2]);
+  apply(17);
+  assert.notDeepEqual(sample(), first);
+  apply(260);
+  assert.deepEqual(sample(), first);
+  assert.deepEqual(
+    Array.from(geometry.attributes.position.array),
+    [0, 1, 2, 30, 40, 50],
+  );
+}
+for (const [model, callback] of [
+  ["04-0004-04", "0x1511CB44"],
+  ["04-0004-05", "0x1511CB44"],
+  ["04-0004-08", "0x1511D394"],
+]) {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new Float32BufferAttribute([0, 0, -5000], 3),
+  );
+  geometry.setAttribute("color", new Float32BufferAttribute([1, 0, 0, 0.5], 4));
+  geometry.setAttribute("uv", new Float32BufferAttribute([0.5, 0.5], 2));
+  const mesh = new Mesh(geometry, new MeshBasicMaterial());
+  const apply = deformation(
+    { scene: 4, model, callbacks: [callback], position: [0, 0, 15399] },
+    mesh,
+  );
+  assert(apply);
+  apply(12);
+  const sample = () => [
+    ...mesh.geometry.attributes.position.array,
+    ...mesh.geometry.attributes.uv.array,
+  ];
+  const a = sample();
+  assert(apply);
+  apply(12);
+  assert.deepEqual(sample(), a);
+  apply(35);
+  assert.notDeepEqual(sample(), a);
+  assert.equal(mesh.geometry.attributes.color.getW(0), 0.5);
+  assert.equal(geometry.attributes.color.getY(0), 0);
+}
+
+import { spin, scrollTile } from "../src/studio/scenes/scenery-motion.ts";
+{
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("uv", new Float32BufferAttribute([0.5, 0.25], 2));
+  const mesh = new Mesh(geometry, new MeshBasicMaterial());
+  mesh.userData = { image: "green", texture: 4141, width: 32, height: 64 };
+  const row = { tileScroll: { texture: 4141, s: 0, t: -8 } };
+  assert.equal(
+    scrollTile({ tileScroll: { texture: 3994, s: 0, t: 0 } }, mesh, "green"),
+    undefined,
+  );
+  assert.equal(
+    scrollTile({ tileScroll: { texture: 0, s: 0, t: 0 } }, mesh, "eye"),
+    undefined,
+  );
+  const apply = scrollTile(row, mesh, "eye");
+  assert(apply);
+  apply(30);
+  assert.deepEqual(
+    [...mesh.geometry.attributes.uv.array],
+    [0.5, 0.25 - 15 / 64],
+  );
+  apply(256);
+  assert.deepEqual([...mesh.geometry.attributes.uv.array], [0.5, 0.25]);
+  assert.deepEqual([...geometry.attributes.uv.array], [0.5, 0.25]);
+  for (const [cb, axis] of [
+    ["0x151150BC", "z"],
+    ["0x1511515C", "y"],
+    ["0x151151FC", "x"],
+  ] as const) {
+    const obj = new Object3D();
+    obj.userData.baseRotation = { [axis]: 0.2 };
+    const rotate = spin({ callbacks: [cb], spinRate: -256 }, obj);
+    assert(rotate);
+    rotate(45);
+    assert(rotate);
+    rotate(45);
+    assert.equal(obj.rotation[axis], 0.2 - Math.PI / 2);
+    rotate(180);
+    assert.equal(obj.rotation[axis], 0.2);
+  }
+  const orbitMesh = new Mesh(geometry, new MeshBasicMaterial());
+  orbitMesh.userData = mesh.userData;
+  const orbit = scrollTile(
+    { tileOrbit: { s: 83, t: 83, rate: 10 } },
+    orbitMesh,
+    null,
+  );
+  assert(orbit);
+  orbit(0);
+  const start = orbitMesh.geometry.attributes.uv.array.slice();
+  orbit(51);
+  assert.notDeepEqual(orbitMesh.geometry.attributes.uv.array, start);
+  orbit(1024);
+  assert.deepEqual(orbitMesh.geometry.attributes.uv.array, start);
+  const seq = { frames: [255, 256, 257], period: 6, bounce: false };
+  assert.deepEqual(
+    [0, 5, 6, 11, 12, 17, 18].map((n) => sequenceFrame(seq, n)),
+    [0, 0, 1, 1, 2, 2, 0],
+  );
+}

@@ -1,0 +1,43 @@
+.studio-ui {
+  .workspace-tabs .studio-button[draggable="true"] {
+    cursor: grab;
+  }
+
+  .view-toolbar {
+    scrollbar-width: thin;
+    scroll-padding-inline: 10px;
+
+    .workspace-tabs {
+      min-width: 110px;
+    }
+  }
+
+  .control-row {
+    > .asset-thumbnail {
+      overflow: hidden;
+    }
+
+    > .asset-thumbnail img {
+      object-fit: contain;
+    }
+  }
+}
+
+@media (max-width: 880px) {
+  .studio-ui {
+    .view-toolbar {
+      padding-inline: 5px;
+      gap: 2px;
+    }
+
+    .workspace-navigation {
+      .project-button .studio-icon {
+        display: none;
+      }
+
+      .project-button {
+        max-width: 132px;
+      }
+    }
+  }
+}

@@ -1,0 +1,107 @@
+@use "sass:meta";
+
+// Keep shared defaults before component styles and workspace overrides.
+// Rules included inside .studio-ui also apply to detached Studio windows.
+@include meta.load-css("ui/base");
+
+.studio-ui {
+  @include meta.load-css("../components/Toolbar/Toolbar");
+  @include meta.load-css("ui/formControls");
+  @include meta.load-css("../components/Button/Button");
+  @include meta.load-css("../components/Icon/Icon");
+}
+
+@include meta.load-css("shell/StudioNavigation");
+
+.studio-ui {
+  @include meta.load-css("../components/SegmentedControl/SegmentedControl");
+  @include meta.load-css("../components/WorkspaceTabs/WorkspaceTabs");
+  @include meta.load-css("shell/NavigationButtons");
+  .flexible-spacer {
+    flex: 1;
+  }
+
+  @include meta.load-css("ui/typography");
+  label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--second);
+
+    &:has(input[type="checkbox"]) {
+      justify-content: flex-start;
+      gap: 7px;
+    }
+
+    :is(input:not([type="checkbox"]), select) {
+      max-width: 63%;
+    }
+  }
+
+  @include meta.load-css("../components/Checkbox/Checkbox");
+
+  .warning-message {
+    color: var(--accent);
+  }
+}
+
+@include meta.load-css("shell/WorkspaceLayout");
+@include meta.load-css("../components/PanelSplitter/PanelSplitter");
+@include meta.load-css("ui/panelContent");
+@include meta.load-css("shell/AssetLibrary");
+@include meta.load-css("../components/AssetLink/AssetLink");
+@include meta.load-css("../components/AssetThumbnail/AssetThumbnail");
+
+.studio-ui {
+  @include meta.load-css("scenes/SceneObjectTree");
+  @include meta.load-css("ui/controlRows");
+  @include meta.load-css("../components/PropertyRow/PropertyRow");
+  @include meta.load-css("ui/inspector");
+}
+@include meta.load-css("textures/textures");
+
+@include meta.load-css("audio/AudioWorkspace");
+@include meta.load-css("audio/AudioWaveform");
+
+.studio-ui {
+  @include meta.load-css("scenes/SceneWorkspace");
+
+  @include meta.load-css("pack/builder");
+
+  @include meta.load-css("dialogs/SettingsDialog");
+}
+
+@include meta.load-css("../components/ModalDialog/ModalDialog");
+
+@include meta.load-css("models/AnimationEventMarkers");
+
+@include meta.load-css("ui/responsive");
+
+@include meta.load-css("shell/StudioShell");
+@include meta.load-css("dialogs/AgentAccessDialog");
+
+@include meta.load-css("scenes/programs");
+
+@include meta.load-css("models/mesh");
+
+.studio-ui {
+  @include meta.load-css("dialogs/AssetSearchDialog");
+}
+
+@include meta.load-css("shell/CompactNavigation");
+
+.studio-ui {
+  @include meta.load-css("textures/compare");
+}
+@include meta.load-css("pack/buildInputs");
+@include meta.load-css("audio/AudioSubtitles");
+
+.studio-ui {
+  @include meta.load-css("dialogs/PromoteReviewsDialog");
+
+  @include meta.load-css("scenes/observedBranches");
+}
+
+@include meta.load-css("models/viewerLayout");

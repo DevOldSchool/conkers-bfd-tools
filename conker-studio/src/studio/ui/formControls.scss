@@ -1,0 +1,21 @@
+.studio-button,
+input:not([type="checkbox"], [type="range"]),
+select {
+  min-height: 32px;
+  background: var(--raised);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  color: var(--second);
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 550;
+  justify-content: center;
+}
+
+input:not([type="checkbox"], [type="range"]),
+select {
+  background: var(--body);
+  width: 100%;
+  font-weight: 450;
+  color: var(--ink);
+}

@@ -1,0 +1,111 @@
+.animationClipList,
+.jointList {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 0 10px 8px;
+  overscroll-behavior: contain;
+}
+
+.animationResult,
+.jointRow,
+.routeChoice {
+  width: 100%;
+  justify-content: flex-start;
+  border: 1px solid transparent;
+  font-size: 13px;
+  text-align: left;
+  color: var(--second);
+
+  &[aria-pressed="true"] {
+    background: var(--accentSoft);
+    color: var(--accent);
+    border-color: var(--accentDim);
+  }
+}
+
+.animationResult {
+  padding: 9px 11px;
+  min-height: 56px;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.animationResult > span:first-child,
+.routeChoice strong {
+  min-width: 0;
+}
+
+.animationResult strong,
+.animationResult small,
+.jointInfo p,
+.routeChoice strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.animationResult {
+  strong {
+    font-size: 14px;
+    color: var(--ink);
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 450;
+    margin-top: 2px;
+  }
+
+  &[aria-pressed="true"] :is(small, strong) {
+    color: inherit;
+  }
+}
+
+.linksCount {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.animationPagination:not(:empty),
+.activeSharing:not(:empty),
+.jointInfo:not(:empty) {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.animationPagination,
+.activeSharing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.activeSharing {
+  &:not(:empty) {
+    justify-content: center;
+    padding-block: 12px;
+  }
+
+  .soft {
+    flex: 1;
+    color: var(--accent);
+    font-size: 13px;
+  }
+}
+
+.animationEmptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -1,0 +1,251 @@
+.compare {
+  display: block;
+}
+
+.comparison {
+  height: 100%;
+  background: var(--panel);
+}
+
+.compareTop {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  min-height: 66px;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.compareId {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 1px;
+
+  button {
+    min-width: 0;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  strong {
+    font-size: 15px;
+    color: var(--ink);
+  }
+
+  > .viewerIcon {
+    color: var(--muted);
+    margin: 0 2px;
+  }
+}
+
+.compareTop .segment button {
+  padding-inline: 16px;
+  flex: auto;
+}
+
+.locked {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 7px;
+  color: var(--second);
+  font-size: 13px;
+
+  svg {
+    color: var(--accent);
+  }
+}
+
+.compareField {
+  .scene {
+    --padT: 80px;
+    --padB: 86px;
+  }
+
+  &:not(.wiping):after {
+    position: absolute;
+    content: "";
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: var(--line2);
+    z-index: 1;
+  }
+}
+
+.comparisonLabels,
+.comparisonFooter {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.comparisonLabels button,
+.comparisonFooter button,
+.comparisonFooter .dock {
+  pointer-events: auto;
+}
+
+.comparisonLabels > .glass {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+}
+
+.paneLabel {
+  padding: 0 12px;
+  gap: 11px;
+  min-height: 55px;
+  background: var(--glass);
+  border: 1px solid var(--glassEdge);
+  color: var(--ink);
+  border-radius: 10px;
+  text-align: left;
+
+  b {
+    font: 600 13px var(--mono);
+    height: 28px;
+    width: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    background: var(--lift);
+    color: var(--ink);
+  }
+
+  &.rightPaneLabel b {
+    background: var(--active);
+    color: var(--accent);
+  }
+
+  > span {
+    font-size: 14px;
+    font-weight: 590;
+    display: grid;
+    gap: 2px;
+  }
+
+  small {
+    font-weight: 420;
+    font-size: 12px;
+    white-space: normal;
+    line-height: 1.15;
+  }
+}
+
+.comparisonFooter {
+  bottom: 21px;
+  top: auto;
+  height: 52px;
+
+  .dock {
+    bottom: 0;
+  }
+}
+
+.comparisonDetails {
+  display: grid;
+  gap: 3px;
+  color: var(--ink);
+
+  span {
+    color: var(--second);
+    font-size: 13px;
+  }
+}
+
+.comparisonFooter .under {
+  min-height: 38px;
+  padding-inline: 13px;
+}
+
+.comparison .timeline {
+  padding-inline: clamp(20px, 12vw, 270px);
+}
+
+.wiping {
+  .scene {
+    position: absolute;
+    inset: 0;
+  }
+
+  .scene0 {
+    clip-path: inset(0 calc(100% - var(--wipe)) 0 0);
+  }
+
+  .scene1 {
+    clip-path: inset(0 0 0 var(--wipe));
+  }
+}
+
+.wipeControl {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  &:before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--wipe);
+    width: 2px;
+    background: #fff9f3;
+    box-shadow: 0 0 4px #07131980;
+  }
+
+  span {
+    position: absolute;
+    top: 50%;
+    left: clamp(22px, var(--wipe), 100% - 22px);
+    transform: translate(-50%, -50%);
+    background: #fff9f3;
+    color: #763407;
+    box-shadow: 0 1px 12px #14171c66;
+    width: 40px;
+    height: 40px;
+    border: 1px solid #e2ad80;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+
+  #wipe {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 44px;
+    pointer-events: auto;
+    cursor: ew-resize;
+  }
+}
+
+#wipe {
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 1px;
+    height: 44px;
+  }
+
+  &::-moz-range-thumb,
+  &::-moz-range-track {
+    background: none;
+    border: 0;
+  }
+}
+
+.wipeControl:focus-within span {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}

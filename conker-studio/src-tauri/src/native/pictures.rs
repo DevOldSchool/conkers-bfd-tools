@@ -1,0 +1,252 @@
+// Additional reviewed storage planes. Keep compressed flat streams in memory,
+// and expand just the requested frame. These are not RT64 material identities.
+use super::*;
+use image::{
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+    ImageEncoder,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+type Group = (
+    String,
+    String,
+    usize,
+    usize,
+    usize,
+    usize,
+    bool,
+    bool,
+    usize,
+    Vec<usize>,
+);
+
+pub(super) struct Picture {
+    data: Arc<[u8]>,
+    format: String,
+    width: usize,
+    height: usize,
+    offset: usize,
+    palette: usize,
+    swap: bool,
+    bottom: bool,
+    sprite: bool,
+}
+#[derive(Default)]
+pub(super) struct Pictures(HashMap<String, Picture>);
+
+impl Pictures {
+    pub(super) fn index(&mut self, rom: &[u8], table: &[u8]) -> Result<Vec<Value>> {
+        let (groups, sprites): (Vec<Group>, Vec<usize>) =
+            serde_json::from_str(include_str!("pictures.json"))?;
+        let mut at = 1718240;
+        let ranges: Vec<_> = (0..7762)
+            .map(|id| {
+                let start = at;
+                at += word(table, 61952 + id * 2);
+                &rom[start..at]
+            })
+            .collect();
+        let mut streams = HashMap::<usize, Arc<[u8]>>::new();
+        let mut images = vec![];
+        for (family, format, width, height, offset, palette, swap, bottom, level, ids) in groups {
+            for id in ids {
+                let image = format!("flat-{id}-{level}.png");
+                let data = streams
+                    .entry(id)
+                    .or_insert_with(|| Arc::from(ranges[id]))
+                    .clone();
+                images.push(json!({"image":image,"native":id,"level":level,"family":family,"format":format,"w":width,"h":height,"bottom":bottom}));
+                self.0.insert(
+                    image,
+                    Picture {
+                        data,
+                        format: format.clone(),
+                        width,
+                        height,
+                        offset,
+                        palette,
+                        swap,
+                        bottom,
+                        sprite: false,
+                    },
+                );
+            }
+        }
+        // Sprite bank 00 is uploaded by LoadBlock as RGBA16 + I4 for each
+        // frame. The two render tiles do not have the same stride.
+        for id in sprites {
+            let descriptor = &table[78272 + 10 * id..];
+            let frames = usize::from(descriptor[1]);
+            let size = word(descriptor, 2);
+            let width = usize::from(descriptor[8]);
+            let height = size * 2 / (width * 5);
+            let data: Arc<[u8]> = asset(rom, 0, id)?.into();
+            ensure!(
+                width * height * 5 == size * 2 && data.len() == frames * size,
+                "Invalid sprite layout"
+            );
+            for frame in 0..frames {
+                for format in ["RGBA16", "I4"] {
+                    let image = format!("sprite-{id}-{frame}-{format}.png");
+                    let picture =
+                        Picture::sprite(data.clone(), width, height, frame * size, format);
+                    images.push(json!({
+                        "image": image, "native": id, "family": "sprite", "format": format,
+                        "w": width, "h": height, "frames": frames, "frame": frame,
+                        "bottom": picture.bottom
+                    }));
+                    self.0.insert(image, picture);
+                }
+            }
+        }
+        at = 266000;
+        for code in 0x30..0x30 + 95 {
+            let (width, height) = (rom[at] as usize, rom[at + 1] as usize);
+            let next = at + u32be(rom, at + 4);
+            let data: Vec<u8> = rom[at + 8..next]
+                .iter()
+                .flat_map(|&v| std::iter::repeat_n(v & 240, (1 + v % 16) as usize))
+                .collect();
+            ensure!(data.len() == width * height, "Invalid font RLE");
+            let image = format!("glyph-{code}.png");
+            images.push(json!({"image":image,"native":code,"family":"font","format":"RLE4","w":width,"h":height}));
+            self.0.insert(
+                image,
+                Picture {
+                    data: data.into(),
+                    format: "RLE4".into(),
+                    width,
+                    height,
+                    offset: 0,
+                    palette: 0,
+                    swap: false,
+                    bottom: false,
+                    sprite: false,
+                },
+            );
+            at = next;
+        }
+        Ok(images)
+    }
+
+    pub(super) fn png(&self, key: &str) -> Option<Result<Vec<u8>>> {
+        self.0.get(key).map(Picture::png)
+    }
+}
+
+impl Picture {
+    fn sprite(data: Arc<[u8]>, width: usize, height: usize, offset: usize, format: &str) -> Self {
+        // Bank 00 starts both planes at the bottom of the sprite. Use the
+        // storage row for the TMEM swaps, even when reading top-down for PNG.
+        Self {
+            data,
+            format: format.into(),
+            width,
+            height,
+            offset,
+            palette: 0,
+            swap: true,
+            bottom: true,
+            sprite: true,
+        }
+    }
+
+    fn png(&self) -> Result<Vec<u8>> {
+        let (w, h) = (self.width, self.height);
+        let expanded;
+        let b = if self.sprite || self.format == "RLE4" {
+            &self.data[self.offset..]
+        } else {
+            expanded = inflate(&self.data)?;
+            &expanded[..]
+        };
+        let bits = match self.format.as_str() {
+            "I4" | "IA4" | "CI4" => 4,
+            "I8" | "IA8" | "CI8" | "RLE4" => 8,
+            "RGBA16" | "IA16" => 16,
+            "RGBA32" => 32,
+            _ => anyhow::bail!("Unknown image format"),
+        };
+        let stride = w * bits / 8;
+        let mut rgba = Vec::with_capacity(w * h * 4);
+        for row in 0..h {
+            let y = if self.bottom { h - 1 - row } else { row };
+            for x in 0..w {
+                let relative = y * stride + x * bits / 8;
+                let i = if self.sprite {
+                    let at = relative + if bits == 4 { w * h * 2 } else { 0 };
+                    let dxt = 2048usize.div_ceil(w / 4);
+                    let upload_odd = (at / 8 * dxt) >> 11;
+                    at ^ (((upload_odd ^ y) & 1) * 4)
+                } else {
+                    let mask = if self.swap && y % 2 == 1 {
+                        if bits == 32 {
+                            8
+                        } else {
+                            4
+                        }
+                    } else {
+                        0
+                    };
+                    self.offset + (relative ^ mask)
+                };
+                let a = b[i];
+                let v = if bits != 4 {
+                    a
+                } else if x % 2 == 0 {
+                    a >> 4
+                } else {
+                    a & 15
+                };
+                let pixel = match self.format.as_str() {
+                    "CI4" | "CI8" => textures::rgba(word(b, self.palette + 2 * v as usize)),
+                    "RGBA16" => textures::rgba(word(b, i)),
+                    "RGBA32" => b[i..i + 4].try_into().unwrap(),
+                    "IA4" => textures::gray(
+                        [0, 36, 73, 109, 146, 182, 219, 255][(v >> 1) as usize],
+                        (v & 1) * 255,
+                    ),
+                    "IA8" => textures::gray((v >> 4) * 17, (v & 15) * 17),
+                    "IA16" => textures::gray(v, b[i + 1]),
+                    "I4" => [v * 17; 4],
+                    "I8" => [v; 4],
+                    "RLE4" => textures::gray(v, 255),
+                    _ => unreachable!(),
+                };
+                rgba.extend(pixel);
+            }
+        }
+        let mut bytes = vec![];
+        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
+            .write_image(&rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8)?;
+        Ok(bytes)
+    }
+}
+
+#[test]
+fn sprite_planes_are_upright_and_aligned() {
+    // Second 16x2 frame: red bottom, blue top. The I4 top row has its
+    // two 32-bit halves swapped in storage, unlike the RGBA16 plane.
+    let mut data = vec![0; 80];
+    data.extend([0xf8, 0x01].repeat(16));
+    data.extend([0x00, 0x3f].repeat(16));
+    data.extend([0x11; 8]);
+    data.extend([0x33; 4]);
+    data.extend([0x22; 4]);
+    let data: Arc<[u8]> = data.into();
+    let decode = |format| {
+        let picture = Picture::sprite(data.clone(), 16, 2, 80, format);
+        image::load_from_memory(&picture.png().unwrap())
+            .unwrap()
+            .into_rgba8()
+    };
+    let color = decode("RGBA16");
+    let intensity = decode("I4");
+    for x in 0..16 {
+        assert_eq!(color[(x, 0)].0, [0, 0, 255, 255]);
+        assert_eq!(color[(x, 1)].0, [255, 0, 0, 255]);
+        assert_eq!(intensity[(x, 0)].0, [if x < 8 { 0x22 } else { 0x33 }; 4]);
+        assert_eq!(intensity[(x, 1)].0, [0x11; 4]);
+    }
+}

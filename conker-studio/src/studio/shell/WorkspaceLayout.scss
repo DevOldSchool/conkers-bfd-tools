@@ -1,0 +1,30 @@
+.studio-ui {
+  .workspace-layout {
+    grid-row: 3;
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: min(var(--sl), 26vw) 1px minmax(0, 1fr) 1px min(
+        var(--sr),
+        30vw
+      );
+    grid-template-rows: minmax(0, 1fr);
+    background: var(--body);
+  }
+}
+.asset-library,
+.workspace-inspector,
+.pinned-inspector {
+  background: var(--panel);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.asset-library {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.workspace-inspector {
+  grid-column: 5;
+  grid-row: 1;
+}

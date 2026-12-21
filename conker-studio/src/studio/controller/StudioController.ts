@@ -1,0 +1,354 @@
+import type { DialogName, PromptName } from "../dialogs/dialogTitles.ts";
+import type {
+  Tab,
+  Mesh,
+  Project,
+  Draft,
+  Change,
+  Data,
+  Catalog,
+} from "../types.ts";
+import { meshVariant } from "../models/mesh.ts";
+import { createCatalog, routeId } from "../catalog.ts";
+import type { Session } from "../project.ts";
+import { modelViewer, readViewerBytes } from "../desktopViewer.ts";
+import { createWorkspaceNavigation } from "./workspaceNavigation.ts";
+import {
+  createProjectLifecycle,
+  type ProjectFileHandle,
+} from "./projectLifecycle.ts";
+import { createTexturePacks } from "./texturePacks.ts";
+import { createPackageJobs } from "./packageJobs.ts";
+import { refreshProjectViews } from "./projectViews.ts";
+
+export type PackageBuild = ReturnType<typeof import("../pack/pack.ts").plan> & {
+  sha256: string;
+  checked?: boolean;
+};
+export interface RuntimePick {
+  scene: number;
+  model: number;
+  kind: string;
+  hash: string;
+  position: number[];
+  slot: number;
+}
+export interface PlaytestSettings {
+  path: string;
+  digest: string;
+  isolated: boolean;
+  skipIntro: boolean;
+  textures: boolean;
+  trace: boolean;
+  inspect: boolean;
+}
+export interface PlaytestState {
+  package: string | null;
+  running: boolean;
+  exit: string;
+  report: {
+    accepted: boolean | null;
+    version: string;
+    trace_enabled: boolean;
+    branches: import("../scenes/logic.ts").Branch[];
+    picks: RuntimePick[];
+  };
+}
+export interface NavigationRequest {
+  space?: number;
+  id?: string;
+  tab?: Tab;
+  duplicate?: boolean;
+  part?: number;
+  time?: number;
+  nativeEvent?: string;
+  restore?: Tab;
+  history?: boolean;
+}
+export type ProjectPicture = {
+  raw: Uint8Array<ArrayBuffer>;
+  data: Uint8ClampedArray<ArrayBuffer>;
+  w: number;
+  h: number;
+  sha256: string;
+};
+export interface WorkspaceWindowState {
+  view: Tab;
+  panel: boolean;
+  pin?: string;
+  ready?: boolean;
+}
+export interface WindowActionRequest {
+  action: string;
+  window: string;
+  id?: string;
+  space?: number;
+  time?: number;
+}
+type PromptAnswer = string | boolean;
+function preference(key: string, max: number) {
+  const value = Number(localStorage.getItem(key));
+  return value >= 0.1 && value <= max ? value : 1;
+}
+export class StudioController {
+  readonly navigation = createWorkspaceNavigation(this);
+  readonly projects = createProjectLifecycle(this);
+  readonly texturePacks = createTexturePacks(this);
+  readonly packages = createPackageJobs(this);
+
+  readonly navigate = this.navigation.navigate;
+  readonly edit = this.projects.edit;
+  readonly save = this.projects.saveProject;
+  readonly switchProject = this.projects.switchProject;
+  cat!: Catalog;
+  active!: Tab[];
+  tabs!: Tab[][];
+  layerStamp: string | null = null;
+  restoring = false;
+  secondary = false;
+  closing = false;
+  readOnly = false;
+  traceID?: string;
+  panel = false;
+  pinTab?: string;
+  path?: string;
+  recentPaths?: string[];
+  disk: ProjectFileHandle | null = null;
+  affected: string[] = [];
+  clipboard?: string[];
+  place!: { target: string; value: Draft; expected?: Project; tab: Tab };
+  timeout?: ReturnType<typeof setTimeout>;
+  testTimer?: ReturnType<typeof setTimeout>;
+  runtime?: PlaytestSettings;
+  test?: PlaytestState | null;
+  testBuild?: PackageBuild | null;
+  missingSelection!: { entry: Tab; direction?: "forward" | "back" | "closed" };
+  stopAudio?: (() => void) | null;
+  stopCues?: (() => void) | null;
+  advanceCues?: ((first: number, last: number, speed: number) => void) | null;
+  seekAudio?: ((x: number) => void) | null;
+  audition?: string | null;
+  sceneReady?: Promise<unknown>;
+  frameScene?: (() => void) | null;
+  grant?: { path?: string; project?: string; scopes: string[] } | null;
+  agentLog: string[] = [];
+  agentSettings!: (scopes: string[] | null) => Promise<void>;
+  windowLabel!: string;
+  views!: Map<string, WorkspaceWindowState>;
+  newWindow!: (panel?: boolean) => Promise<void>;
+  relay!: (
+    type: "edit" | "save",
+    label?: string,
+    changes?: Change[],
+  ) => Promise<boolean>;
+  mainNavigate!: (q: NavigationRequest) => Promise<void>;
+  remoteView!: (
+    q: WindowActionRequest,
+  ) => Promise<Awaited<ReturnType<typeof import("../agents.ts").viewAction>>>;
+  recoverViews!: () => Promise<void>;
+  broadcastStop!: (except?: string) => void;
+  claimAudio!: () => void;
+  publish?: () => void;
+
+  sceneDefault = preference("studio-scene-speed", 12);
+  sceneSpeed = this.sceneDefault;
+  lookSensitivity = preference("studio-scene-look", 4);
+  version = 0;
+  listeners = new Set<() => void>();
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  snapshot = () => this.version;
+  update = () => {
+    this.version++;
+    this.listeners.forEach((fn) => fn());
+  };
+  space = 0;
+  issues: string[] = [];
+
+  pictures = new Map<string, ProjectPicture>();
+  projectLayer = false;
+  modal: DialogName | null = null;
+  busy = false;
+  session: Session | null = null;
+  pin: string | null = null;
+  prompt: {
+    type: PromptName;
+    snapshot?: Project;
+    resolve: (answer: PromptAnswer) => void;
+  } | null = null;
+  message = "";
+  job: { label: string; controller?: AbortController } | null = null;
+  layouts: Record<
+    number,
+    { left: number; right: number; hideLeft?: boolean; hideRight?: boolean }
+  > = JSON.parse(localStorage.getItem("studio-layouts") || "{}");
+  collections: { name: string; ids: string[] }[] = JSON.parse(
+    localStorage.getItem("studio-collections") || "[]",
+  );
+  favorites = new Set<string>(
+    JSON.parse(localStorage.getItem("studio-stars") || "[]"),
+  );
+  get tab() {
+    return this.active[this.space];
+  }
+  get row() {
+    return this.cat.records.get(this.tab.id);
+  }
+  get project() {
+    return this.session?.current;
+  }
+  get dirty() {
+    return !!this.session?.dirty;
+  }
+  get layout() {
+    return (this.layouts[this.space] ??= { left: 256, right: 320 });
+  }
+  get revision() {
+    return this.project?.revision;
+  }
+  get edited() {
+    return this.project?.edits || {};
+  }
+  get selected() {
+    return this.space === 0 && this.tab.route
+      ? this.cat.records.get(this.tab.route) || this.row
+      : this.row;
+  }
+  refreshProjectViews() {
+    refreshProjectViews(this);
+  }
+  async reindex(data: Data, ready: Promise<unknown> = Promise.resolve()) {
+    if (this.grant) await this.agentSettings(null);
+    const index = JSON.parse(
+      new TextDecoder().decode(await readViewerBytes("studio.json")),
+    );
+    await ready;
+    this.cat = createCatalog(
+      data,
+      index,
+      await readViewerBytes("sequence-bank"),
+    );
+    this.layerStamp = null;
+    if (this.project) await this.texturePacks.relinkTexturePacks(this.project);
+    data.source ??= data.packId ? "HD pack" : "Original textures";
+    if (!this.tabs) {
+      const ids = [
+        "model:" + modelViewer().selection().key,
+        this.cat.list.find((r) => r.kind === "texture" && r.native === 1693)
+          ?.id,
+        "sound:1598",
+        "scene:1",
+        "builder",
+      ];
+      this.active = ids.map((id, i) => this.navigation.createTab(i, id!));
+      this.tabs = this.active.map((t) => [t]);
+      this.modelChanged();
+    }
+    this.refreshProjectViews();
+    this.update();
+  }
+  modelKeys(e: KeyboardEvent) {
+    return (
+      this.space === 0 &&
+      !this.modal &&
+      !(e.target as Element).closest?.("#suite,.studio-dialog")
+    );
+  }
+  modelChanged() {
+    if (!this.tabs || this.space !== 0 || this.restoring) return;
+    const s = modelViewer().selection();
+    if (this.tab.meshTemp?.model !== s.key) delete this.tab.meshTemp;
+    Object.assign(this.tab, {
+      id: "model:" + s.key,
+      route: s.clip ? routeId(s.key, s.clip) : null,
+      page: s.page,
+      part: s.part,
+      texture: s.texture,
+    });
+    this.update();
+  }
+  describe(t: Tab) {
+    const r = this.cat.records.get(t.id);
+    return t.space === 4
+      ? t.config
+      : r?.kind === "model"
+        ? r.review?.name || modelViewer().title(r.key)
+        : r?.label || "Missing asset";
+  }
+  note(msg: string) {
+    this.message = msg;
+    this.update();
+    clearTimeout(this.timeout);
+    this.timeout = setTimeout(() => {
+      this.message = "";
+      this.update();
+    }, 5000);
+  }
+  fail = (error: unknown) => {
+    const e = error as Error;
+    if (e?.name === "AbortError") {
+      this.note("Cancelled · No output written");
+      return;
+    }
+    const text = e?.message || String(e);
+    this.issues.unshift(text);
+    this.note(text);
+  };
+  run = <T>(fn: () => T) => {
+    try {
+      return Promise.resolve(fn()).catch(this.fail);
+    } catch (e) {
+      this.fail(e);
+    }
+  };
+  set(values: Partial<Tab>) {
+    if (
+      (["query", "kind", "category", "status"] as const).some(
+        (key) => Object.hasOwn(values, key) && values[key] !== this.tab[key],
+      )
+    )
+      Object.assign(this.tab, { scroll: 0, listLimit: 70 });
+    Object.assign(this.tab, values);
+    this.update();
+  }
+  open(modal: DialogName | null) {
+    this.modal = modal;
+    this.update();
+  }
+  ask(type: PromptName, details: { snapshot?: Project } = {}) {
+    if (this.prompt) return Promise.resolve(false);
+    return new Promise<PromptAnswer>((resolve) => {
+      this.prompt = { type, ...details, resolve };
+      this.update();
+    });
+  }
+  answer(value: PromptAnswer) {
+    const pending = this.prompt;
+    this.prompt = null;
+    pending?.resolve(value);
+    this.update();
+  }
+  go = (id: string) => this.run(() => this.navigate({ id }));
+  star(id: string) {
+    if (this.favorites.has(id)) this.favorites.delete(id);
+    else this.favorites.add(id);
+    localStorage.setItem("studio-stars", JSON.stringify([...this.favorites]));
+    this.update();
+  }
+  modelFor = <T extends Mesh>(m: T, preview = false) =>
+    meshVariant(
+      m,
+      preview && this.tab.meshTemp?.model === m.id
+        ? this.tab.meshTemp.value
+        : (this.edited["model:" + m.id] as
+            import("../types.ts").MeshEdit | undefined),
+    );
+  readHD = (key: string) =>
+    window.nativeViewer.read(this.cat.layers.resolve(key));
+  readLayer = async (key: string) =>
+    key.startsWith("hd/") && this.pictures.has(key.slice(3))
+      ? this.pictures.get(key.slice(3))!.raw.buffer
+      : this.readHD(key);
+}

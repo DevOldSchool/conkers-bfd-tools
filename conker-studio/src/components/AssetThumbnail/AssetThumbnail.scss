@@ -1,0 +1,16 @@
+.studio-ui .asset-row .studio-icon,
+.asset-thumbnail {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--raised);
+  display: grid;
+  place-items: center;
+}
+
+.asset-thumbnail img {
+  max-width: 100%;
+  max-height: 36px;
+  image-rendering: pixelated;
+}

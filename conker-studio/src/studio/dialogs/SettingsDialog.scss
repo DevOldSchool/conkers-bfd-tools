@@ -1,0 +1,17 @@
+.camera-preference {
+  display: grid;
+  grid-template-columns: 145px 1fr 52px;
+  align-items: center;
+  gap: 10px;
+
+  input {
+    width: 100%;
+    min-width: 0;
+    accent-color: var(--accent);
+  }
+
+  span {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}

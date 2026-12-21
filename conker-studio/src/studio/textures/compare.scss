@@ -1,0 +1,22 @@
+.studio-toolbar.texture-comparison-toolbar {
+  background: var(--body);
+  flex-wrap: nowrap;
+  gap: 18px;
+}
+
+.texture-comparison-toolbar {
+  label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0;
+  }
+
+  select {
+    min-height: 26px;
+    padding-block: 3px;
+  }
+}

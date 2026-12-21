@@ -1,0 +1,69 @@
+.inspectNav {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 0 13px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.inspectSwitch {
+  border: none;
+  padding: 0;
+  background: none;
+  gap: 5px;
+
+  button,
+  button[aria-pressed="true"] {
+    min-height: 51px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    position: relative;
+    font-size: 14px;
+  }
+
+  button {
+    &[aria-pressed="true"]:after {
+      content: "";
+      height: 2px;
+      position: absolute;
+      bottom: -1px;
+      left: 6px;
+      right: 6px;
+      background: var(--accent);
+    }
+
+    &:hover {
+      background: var(--hover);
+    }
+  }
+}
+
+.inspector {
+  min-width: 0;
+
+  > .line {
+    flex-shrink: 0;
+    padding-top: 11px;
+  }
+
+  &:not(.partEditor) .partsHead {
+    padding-top: 9px;
+  }
+
+  .partList {
+    min-height: 135px;
+  }
+}
+
+.studio {
+  &:has(.partEditor) {
+    --right: clamp(306px, 22.4vw, 360px);
+  }
+
+  &:has(.texturePanel) {
+    --right: clamp(330px, 25.6vw, 410px);
+  }
+}

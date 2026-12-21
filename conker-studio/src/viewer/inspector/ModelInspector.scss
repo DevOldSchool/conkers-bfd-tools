@@ -1,0 +1,166 @@
+.inspector {
+  border-left: 1px solid var(--line);
+  padding-bottom: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.inspector > .line,
+.detail > .line {
+  padding: 14px 15px 8px var(--gap);
+}
+
+.settings {
+  padding: 0 var(--gap) 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.setting {
+  display: grid;
+  gap: 8px;
+}
+
+.labelRow {
+  font-weight: 540;
+
+  small {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 440;
+    font-size: 12px;
+  }
+
+  i {
+    width: 9px;
+    height: 9px;
+    display: block;
+    border-radius: 2px;
+  }
+}
+
+.red {
+  background: #ff445a;
+}
+
+.purple {
+  background: #c281ff;
+}
+
+.pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: -5px -4px;
+}
+
+.toggle {
+  gap: 7px;
+  padding: 0 4px;
+  font-size: 13px;
+  height: 36px;
+  color: var(--ink);
+}
+
+.switch {
+  display: block;
+  background: var(--edge);
+  border-radius: 12px;
+  width: 30px;
+  height: 17px;
+  padding: 3px;
+  margin-left: 2px;
+
+  &::before {
+    content: "";
+    display: block;
+    border-radius: 50%;
+    width: 11px;
+    height: 11px;
+    background: var(--panel);
+  }
+}
+
+[aria-checked="true"] .switch {
+  background: var(--accent);
+}
+
+[aria-checked="true"] .switch::before {
+  transform: translateX(13px);
+}
+
+.fallback {
+  font-size: 12px;
+  color: var(--second);
+  margin-top: -10px;
+}
+
+.inspector > .partsHead {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  padding-bottom: 6px;
+}
+
+.partList {
+  padding: 0 10px 8px;
+  min-height: 150px;
+}
+
+.partRow,
+.options .partRow {
+  height: auto;
+  min-height: 58px;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--ink);
+  padding: 9px 10px;
+  background: transparent;
+  white-space: normal;
+}
+
+.partRow .sample {
+  background-color: var(--raised);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--line2);
+}
+
+.sample img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  image-rendering: pixelated;
+}
+
+.partRow {
+  span:nth-child(2) {
+    display: grid;
+    gap: 2px;
+  }
+
+  small {
+    font-size: 12px;
+  }
+}
+
+.partNumber {
+  margin-left: auto;
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+
+.dot {
+  margin: 0 6px;
+}

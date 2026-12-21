@@ -1,0 +1,22 @@
+.asset-library,
+.inspector-content,
+.studio-ui .dialog-body,
+.build-settings,
+.record-card,
+.event-entry,
+.audio-player,
+.scene-event-log {
+  padding: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.asset-library > *,
+.inspector-content > *,
+.studio-ui .dialog-body > *,
+.build-settings > *,
+.record-card > *,
+.event-entry > * {
+  flex: none;
+}

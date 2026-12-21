@@ -1,0 +1,50 @@
+/* Timeline */
+.clipTools {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+}
+
+.transport {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+
+  .clip {
+    min-width: 0;
+
+    span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+.clip[aria-expanded="true"] {
+  background: var(--accentSoft);
+  color: var(--accent);
+  border: 1px solid var(--accentDim);
+}
+
+.clipTools .editClip {
+  min-width: 31px;
+}
+
+.loopMark {
+  position: absolute;
+  inset: 16px 6px 2px;
+  pointer-events: none;
+
+  i {
+    position: absolute;
+    inset-block: 0;
+    border-inline: 2px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 19%, transparent);
+    border-radius: 2px;
+  }
+}
+
+#scrub {
+  position: relative;
+}

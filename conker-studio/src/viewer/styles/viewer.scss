@@ -1,0 +1,58 @@
+// Equal-specificity overrides follow the base controls and workspace layouts.
+@use "viewerTheme";
+@use "../ui/ViewerIcon";
+@use "../ui/viewerControls";
+@use "../shell/ViewerHeader";
+@use "../shell/ViewerLayout";
+@use "../catalog/ModelLibrary";
+@use "../inspector/ModelInspector";
+
+@use "../viewport/ModelStage";
+@use "../playback/PlaybackTimeline";
+@use "../catalog/ModelGallery";
+@use "../comparison/ModelComparison";
+@use "../dialogs/ViewerDialog";
+@use "../dialogs/ViewerHelpDialog";
+@use "../dialogs/SelectionDialog";
+@use "../dialogs/CameraDialog";
+@use "../ui/ViewerNotice";
+@use "../shell/compactLayout";
+
+@use "../shell/responsiveWorkspaces";
+@use "../shell/narrowWorkspaces";
+@use "../shell/accessibleControls";
+@use "../catalog/responsiveCatalog";
+
+@use "../viewport/CameraControls";
+
+@use "../ui/workspaceControls";
+@use "../catalog/ModelCoverage";
+@use "../catalog/galleryLayout";
+@use "../inspector/inspectorLayout";
+@use "../inspector/PartInspector";
+
+@use "../playback/transportControls";
+@use "../playback/MotionFilmstrip";
+
+@use "../inspector/TextureInspector";
+
+@use "../reviews/ReviewDialog";
+@use "../reviews/SavedViewsDialog";
+@use "../playback/PlaybackLoopDialog";
+@use "../reviews/responsiveReviews";
+@use "../inspector/texturePreview";
+@use "../reviews/savedViewThumbnails";
+@use "../playback/motionSearch";
+
+@use "../shell/ResizablePanels";
+@use "../shell/panelContainers";
+@use "../shell/panelLayout";
+
+@use "../animation/AnimationWorkspace";
+@use "../animation/AnimationBrowser";
+@use "../animation/SkeletonInspector";
+@use "../animation/SharedMotionDialog";
+@use "../animation/TransformCurves";
+@use "../animation/responsiveAnimation";
+
+@use "../dialogs/ModelExportDialog";

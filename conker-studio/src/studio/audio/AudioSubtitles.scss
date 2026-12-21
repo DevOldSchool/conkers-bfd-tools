@@ -1,0 +1,11 @@
+.studio-ui .audio-subtitle,
+.audio-player .audio-subtitle {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.45;
+  text-align: center;
+  min-height: 1.45em;
+  max-height: 5em;
+  overflow: auto;
+}

@@ -1,0 +1,313 @@
+import type { Tab, Asset } from "../types.ts";
+import type {
+  StudioController,
+  NavigationRequest,
+} from "./StudioController.ts";
+import { modelViewer } from "../desktopViewer.ts";
+
+export function createWorkspaceNavigation(studio: StudioController) {
+  let nextTabId = 0;
+  const history = {
+    back: [] as Tab[],
+    forward: [] as Tab[],
+    closed: [] as Tab[],
+  };
+  const createTab = (space: number, id: string): Tab => ({
+    uid: ++nextTabId,
+    space,
+    id,
+    query: "",
+    scroll: 0,
+    listLimit: 70,
+    inspector: "Properties",
+    layers: {
+      initial: true,
+      scenery: true,
+      placement: true,
+      hidden: false,
+      trigger: true,
+      collision: true,
+      surfaces: false,
+      sphere: false,
+      spawn: true,
+      camera: false,
+      draft: true,
+    },
+    zoom: 1,
+    angle: 0.62,
+    tilt: 0.6,
+    config: "Release",
+    channel: "RGBA",
+    layer: "Compare",
+    time: 0,
+  });
+  function captureTab() {
+    if (studio.space === 0) studio.tab.model = modelViewer().snapshot();
+    studio.tab.scroll =
+      document.querySelector(".asset-library")?.scrollTop ?? studio.tab.scroll;
+    return { ...studio.tab, layers: { ...studio.tab.layers } };
+  }
+  async function previewModel(model: string) {
+    const targetTab = studio.active[3],
+      record = studio.cat.get("model:" + model);
+    await navigate({ space: 3 });
+    if (studio.tab !== targetTab) return;
+    const { center, distance, angle, tilt, surface } = targetTab;
+    studio.set({
+      previewCamera: targetTab.previewCamera || {
+        center,
+        distance,
+        angle,
+        tilt,
+        surface,
+      },
+      previewModel: record.key,
+      edit: false,
+      surface: studio.project ? "Project" : "HD",
+      center: null,
+      distance: null,
+      angle: 0.35,
+      tilt: 0.25,
+    });
+  }
+  function endModelPreview(targetTab = studio.tab) {
+    const saved = targetTab.previewCamera || {};
+    Object.assign(targetTab, saved, {
+      previewModel: null,
+      previewCamera: null,
+    });
+    if (!studio.project && targetTab.surface === "Project")
+      targetTab.surface = "Original";
+    studio.update();
+  }
+  function resolveDestinationTab(
+    space: number,
+    destinationId: string | undefined,
+    { tab, duplicate, restore }: NavigationRequest,
+  ) {
+    const activeTab = studio.active[space];
+    let targetTab: Tab | undefined =
+      tab ||
+      studio.tabs[space].find((v) => destinationId && v.id === destinationId) ||
+      activeTab;
+    if (duplicate) {
+      targetTab = {
+        ...activeTab,
+        uid: ++nextTabId,
+        layers: { ...activeTab.layers },
+        edit: false,
+        temp: null,
+      };
+      studio.tabs[space].push(targetTab);
+    }
+    if (restore) {
+      targetTab = studio.tabs[space].find((v) => v.uid === restore.uid);
+      if (!targetTab) {
+        targetTab = { ...restore };
+        studio.tabs[space].push(targetTab);
+      }
+      Object.assign(targetTab, restore, { edit: false });
+      if (space === 4 && !studio.project?.configs[targetTab.config])
+        targetTab.config = "Release";
+    }
+    return targetTab;
+  }
+  function resetTabForAsset(
+    targetTab: Tab,
+    previous: Tab,
+    row: Asset,
+    destinationId: string,
+  ) {
+    targetTab.compare = null;
+    if (targetTab.layer === "Temporary") targetTab.layer = "Compare";
+    targetTab.selection = [];
+    if (
+      row.space === 3 &&
+      studio.cat.records.get(targetTab.id)?.scene !== row.scene
+    )
+      Object.assign(targetTab, {
+        edit: false,
+        center: null,
+        bookmark: null,
+        selection: [],
+      });
+    // Selection within a library keeps its scroll and expanded page count.
+    // Reset only when navigating into a different set of results.
+    if (
+      row.space !== previous.space ||
+      (row.space === 3 &&
+        row.scene !== studio.cat.records.get(targetTab.id)?.scene)
+    )
+      Object.assign(targetTab, { scroll: 0, listLimit: 70 });
+    if (row.space === 1 && previous.space !== row.space)
+      Object.assign(targetTab, { category: "", status: "" });
+    if (row.space === 2 && previous.space !== row.space)
+      targetTab.kind = undefined;
+    Object.assign(targetTab, {
+      id: destinationId,
+      temp: null,
+      audioTemp: null,
+      audioLayer: null,
+      nativeEvent: undefined,
+      timing: undefined,
+      time: 0,
+      range: null,
+      model: null,
+      focus: null,
+    });
+    if (row.scene !== studio.cat.records.get(previous.id)?.scene)
+      targetTab.query = "";
+  }
+  async function navigate({
+    space = studio.space,
+    id,
+    tab,
+    duplicate = false,
+    part,
+    time,
+    nativeEvent,
+    restore,
+    history: recordHistory = true,
+  }: NavigationRequest = {}) {
+    if (studio.panel) return studio.mainNavigate({ id, time, part });
+    if (studio.restoring) return;
+    let row = id ? studio.cat.get(id) : null;
+    if (row?.file || row?.kind === "handler") {
+      studio.traceID = row.id;
+      studio.open("logic");
+      return;
+    }
+    if (row?.kind === "motion")
+      row = studio.cat.get(studio.cat.refs(row.id).incoming[0].from);
+    if (row) space = row.space;
+    const destinationId =
+      row?.kind === "route" ? "model:" + row.model : row?.id;
+    if (restore && !studio.cat.records.has(restore.id) && restore.space !== 4) {
+      showMissingSelection(restore);
+      return;
+    }
+    const previous = captureTab();
+    if (recordHistory) {
+      history.back.push(previous);
+      if (history.back.length > 80) history.back.shift();
+      history.forward = [];
+    }
+    studio.modal = null;
+    modelViewer().stop();
+    studio.stopAudio?.();
+    const targetTab = resolveDestinationTab(space, destinationId, {
+      tab,
+      duplicate,
+      restore,
+    });
+    if (destinationId && space === 3 && targetTab.previewModel)
+      endModelPreview(targetTab);
+    if (row && destinationId && destinationId !== targetTab.id)
+      resetTabForAsset(targetTab, previous, row, destinationId);
+    if (
+      row?.space === 3 &&
+      row.scene !== studio.cat.records.get(previous.id)?.scene &&
+      previous.space === 3
+    ) {
+      targetTab.center = null;
+      targetTab.bookmark = null;
+    }
+    if (row?.space === 3 && row.kind !== "scene" && row.kind !== "group")
+      targetTab.layers[row.kind] = true;
+    if (
+      nativeEvent &&
+      row?.playbacks?.some(
+        (p) => p.lines.length && p.script + "." + p.event === nativeEvent,
+      )
+    )
+      targetTab.nativeEvent = nativeEvent;
+    if (time != null) targetTab.time = time;
+    studio.space = space;
+    studio.active[space] = targetTab;
+    document.body.dataset.space = String(space);
+    studio.update();
+    if (space === 0) {
+      studio.restoring = true;
+      try {
+        if (targetTab.model && (previous.uid !== targetTab.uid || restore))
+          await modelViewer().restore(targetTab.model);
+        if (destinationId && row)
+          await modelViewer().open(
+            destinationId.slice(6),
+            row.kind === "route" ? row : null,
+            part,
+            time,
+          );
+      } finally {
+        studio.restoring = false;
+        studio.modelChanged();
+        modelViewer().draw();
+      }
+    }
+  }
+  function navigateHistory(direction: "back" | "forward") {
+    const historyStack = direction === "back" ? history.back : history.forward;
+    if (!historyStack.length) return;
+    const entry = historyStack.at(-1)!;
+    if (entry.space !== 4 && !studio.cat.records.has(entry.id)) {
+      showMissingSelection(entry, direction);
+      return;
+    }
+    const restore = historyStack.pop()!;
+    (direction === "back" ? history.forward : history.back).push(captureTab());
+    return studio.run(() =>
+      navigate({ space: restore.space, restore, history: false }),
+    );
+  }
+  function showMissingSelection(
+    entry: Tab,
+    direction?: "back" | "forward" | "closed",
+  ) {
+    studio.missingSelection = { entry, direction };
+    studio.open("missing");
+  }
+  function reopenClosedTab() {
+    const entry = history.closed.at(-1);
+    if (!entry) return;
+    if (entry.space !== 4 && !studio.cat.records.has(entry.id)) {
+      showMissingSelection(entry, "closed");
+      return;
+    }
+    history.closed.pop();
+    return navigate({ space: entry.space, restore: entry });
+  }
+  function moveTab(uid: number, index: number) {
+    const tabs = studio.tabs[studio.space],
+      currentIndex = tabs.findIndex((targetTab) => targetTab.uid === uid);
+    if (
+      currentIndex < 0 ||
+      index < 0 ||
+      index >= tabs.length ||
+      currentIndex === index
+    )
+      return;
+    tabs.splice(index, 0, tabs.splice(currentIndex, 1)[0]);
+    studio.update();
+  }
+  function closeTab() {
+    const group = studio.tabs[studio.space];
+    if (group.length < 2) return;
+    history.closed.push(captureTab());
+    if (history.closed.length > 10) history.closed.shift();
+    group.splice(group.indexOf(studio.tab), 1);
+    return studio.run(() => navigate({ tab: group.at(-1), history: false }));
+  }
+
+  return {
+    history,
+    createTab,
+    navigate,
+    captureTab,
+    navigateHistory,
+    reopenClosedTab,
+    moveTab,
+    closeTab,
+    previewModel,
+    endModelPreview,
+  };
+}

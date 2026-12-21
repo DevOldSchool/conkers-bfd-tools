@@ -1,0 +1,430 @@
+/* Keep surface choices mutually exclusive and mesh edges independent. */
+.settings {
+  .surfaceModes {
+    display: grid;
+    grid-template-columns: 1fr 0.66fr 1.38fr;
+
+    button {
+      padding-inline: 4px;
+    }
+  }
+
+  .pair {
+    margin: -5px 0;
+  }
+}
+
+.pair {
+  .toggle {
+    width: 100%;
+    padding-inline: 2px;
+    font-size: 14px;
+    gap: 9px;
+  }
+
+  .switch {
+    margin-inline-start: auto;
+    width: 32px;
+
+    &:before {
+      background-color: var(--body);
+    }
+  }
+
+  [aria-checked="true"] .switch:before {
+    transform: translateX(15px);
+  }
+
+  .toggle {
+    svg {
+      color: var(--second);
+    }
+
+    &[aria-checked="true"] svg {
+      color: var(--accent);
+    }
+  }
+}
+
+.alphaSetting {
+  &[aria-disabled="true"] .labelRow > span {
+    color: var(--muted);
+  }
+
+  button:disabled {
+    color: var(--faint);
+    background: none;
+    cursor: default;
+  }
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.projectionButton {
+  padding-inline: 12px;
+  min-height: 36px;
+  font-size: 13px;
+  gap: 10px;
+  color: var(--second);
+  font-weight: 500;
+
+  &:hover {
+    color: var(--ink);
+  }
+
+  svg {
+    color: var(--muted);
+  }
+}
+
+.orientation {
+  right: 17px;
+  top: 75px;
+  width: 96px;
+  height: 96px;
+  cursor: grab;
+  border-radius: 50%;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  &:hover {
+    background: #16233538;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.settings .surfaceModes button:focus-visible,
+.segment button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.orientation .axis {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 1px 2px #12212d70);
+  overflow: visible;
+}
+
+.axisEnd {
+  cursor: pointer;
+
+  &:hover .ball {
+    stroke: white;
+    stroke-width: 2.7;
+  }
+
+  text {
+    pointer-events: none;
+  }
+}
+
+.detail .orientation {
+  width: 80px;
+  height: 80px;
+  right: 8px;
+  top: 8px;
+}
+
+#desk .stage .viewport:has(.partBadge) .scene {
+  --padT: 130px;
+}
+
+.cameraPanel {
+  width: min(354px, 94vw);
+  max-height: min(780px, 94vh);
+  inset: auto auto 3vh 2vw;
+
+  .dialogBody {
+    padding: 16px 20px;
+  }
+
+  .cameraChoices button {
+    justify-content: space-between;
+    min-height: 36px;
+    font-size: 13px;
+  }
+}
+
+.cameraChoices kbd {
+  font-size: 11px;
+  background: var(--rail);
+}
+
+.cameraPanel {
+  .cameraChoices {
+    gap: 6px;
+  }
+
+  .opacityField {
+    margin-top: 14px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+.opacityField label {
+  font-weight: 550;
+}
+
+#gridValue {
+  font: 13px var(--mono);
+  color: var(--second);
+}
+
+#gridAlpha {
+  appearance: auto;
+  min-height: 32px;
+  vertical-align: middle;
+}
+
+.cameraPanel .moveSets {
+  justify-content: space-between;
+  margin: 0 0 16px;
+
+  h3 {
+    margin-top: 14px;
+  }
+}
+
+.lensOptions .segment button {
+  padding-inline: 4px;
+}
+
+.helpRow {
+  kbd {
+    display: inline-block;
+    white-space: normal;
+    text-align: right;
+    max-width: 56%;
+    padding-block: 3px;
+  }
+
+  > span {
+    line-height: 1.4;
+  }
+}
+
+.lookStatus {
+  display: flex;
+  position: absolute;
+  top: 94px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92%;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  background: var(--glass);
+  color: var(--ink);
+  border: 1px solid var(--glassEdge);
+  border-radius: 8px;
+  z-index: 4;
+  pointer-events: none;
+
+  span {
+    white-space: nowrap;
+  }
+
+  small {
+    color: var(--second);
+  }
+}
+
+@media (max-height: 820px) {
+  .orientation {
+    top: 53px;
+    right: 10px;
+    transform: scale(0.88);
+  }
+
+  #desk .stage .viewport:has(.partBadge) .scene {
+    --padT: 110px;
+  }
+}
+
+@media (max-height: 650px) {
+  .orientation {
+    top: 40px;
+    right: 7px;
+    transform: scale(0.74);
+  }
+
+  #desk .stage .viewport:has(.partBadge) .scene {
+    --padT: 98px;
+  }
+
+  .cameraPanel {
+    width: min(530px, 94vw);
+
+    .dialogBody {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 16px;
+      align-items: start;
+
+      > h3 {
+        margin: 0;
+      }
+    }
+
+    .lensOptions,
+    .opacityField,
+    .dialogBody > h3,
+    .cameraChoices {
+      grid-column: 1;
+    }
+
+    .opacityField {
+      margin: 0;
+    }
+
+    .cameraChoices button {
+      padding: 0 7px;
+    }
+
+    .moveSets {
+      grid-column: 2;
+      grid-row: 1/5;
+      align-self: center;
+      gap: 5px;
+    }
+
+    .moveZoom {
+      grid-column: 2;
+      grid-row: 4;
+      align-self: end;
+    }
+  }
+
+  .arrows {
+    grid-template-columns: repeat(3, 35px);
+    grid-template-rows: repeat(3, 35px);
+
+    button {
+      min-width: 32px;
+      width: 35px;
+      height: 35px;
+    }
+  }
+}
+
+@media (max-width: 690px), (min-width: 1081px) and (max-width: 1220px) {
+  .orientation {
+    width: 83px;
+    height: 83px;
+  }
+
+  .projectionButton {
+    font-size: 12px;
+    padding-inline: 9px;
+    gap: 6px;
+
+    svg {
+      display: none;
+    }
+  }
+
+  .projectionButton {
+    max-width: 155px;
+  }
+
+  .pair .toggle {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 540px) {
+  .tools {
+    gap: 4px;
+  }
+
+  .projectionButton {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+
+    span {
+      display: none;
+    }
+
+    svg {
+      display: block;
+    }
+  }
+
+  .orientation {
+    width: 74px;
+    height: 74px;
+    top: 64px;
+    right: 5px;
+  }
+
+  #desk .stage .viewport:has(.partBadge) .scene {
+    --padT: 121px;
+  }
+
+  .cameraPanel {
+    inset: auto 3vw 3vh 3vw;
+
+    .dialogBody {
+      display: block;
+    }
+
+    .moveSets {
+      justify-content: space-evenly;
+    }
+
+    .cameraChoices {
+      margin-top: 8px;
+    }
+
+    .opacityField {
+      margin-block: 12px;
+    }
+  }
+
+  .lookStatus small {
+    display: none;
+  }
+}
+
+@media (max-width: 375px) {
+  .settings .surfaceModes button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+
+  .orientation {
+    right: 1px;
+    transform: scale(0.84);
+  }
+}
+
+.paging {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--second);
+  border-top: 1px solid var(--line);
+
+  button {
+    min-width: 32px;
+    font-size: 20px;
+  }
+}
+
+#launch:empty {
+  display: none;
+}

@@ -1,0 +1,177 @@
+@media (forced-colors: active) {
+  .panelGrip {
+    &::after {
+      background: ButtonText;
+    }
+
+    &:is(:focus-visible, .moving)::before {
+      background: Highlight;
+      outline: 1px solid Highlight;
+    }
+  }
+}
+
+.panelGrip {
+  &[tabindex]:focus-visible {
+    outline: none;
+  }
+
+  &[tabindex]:focus-visible::after {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+body[data-resizing] .panelGrip.moving::after {
+  outline: none;
+}
+
+@media (min-width: 671px) {
+  @container catalog (width < 659px) {
+    .browse {
+      .catalogHead {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 9px;
+        padding-block: 8px 10px;
+      }
+
+      .search {
+        width: 100%;
+        grid-row: 2;
+        grid-column: 1;
+      }
+
+      .filterTabs {
+        justify-self: stretch;
+        gap: 4px;
+
+        button {
+          padding-inline: 6px;
+          min-width: 0;
+        }
+      }
+
+      .catalogHead .line {
+        grid-column: 1;
+      }
+
+      .results {
+        grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+        gap: 11px;
+      }
+    }
+  }
+
+  @container catalog (width < 503px) {
+    .browse {
+      .catalogHead h2 {
+        font-size: 17px;
+        gap: 5px;
+      }
+
+      .filterGroup {
+        gap: 5px;
+
+        button {
+          font-size: 12px;
+          padding-inline: 8px;
+        }
+      }
+
+      .bankFilterButton span {
+        display: none;
+      }
+
+      .bankFilterButton {
+        min-width: 34px;
+        max-width: 37px;
+      }
+
+      .filterGroup [data-do="cover"] svg:first-child {
+        display: none;
+      }
+
+      .catalogHead .line {
+        gap: 4px;
+      }
+
+      .rowCopy {
+        grid-template-columns: minmax(0, 1fr);
+
+        .coverageTag {
+          grid-row: 4;
+          grid-column: 1;
+          padding-top: 0;
+        }
+      }
+    }
+  }
+
+  @container catalog (width < 352px) {
+    .browse {
+      .coverageFilterButton span {
+        max-width: 91px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .catalogHead {
+        padding-inline: 5px;
+
+        h2 {
+          font-size: 15px;
+        }
+      }
+    }
+  }
+}
+
+.comparisonLabels .paneLabel {
+  min-width: 0;
+
+  > span {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  small {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 570px) {
+  .comparisonLabels .paneLabel {
+    max-width: calc(50% - 24px);
+  }
+}
+
+@media (max-width: 385px) {
+  .comparisonLabels .paneLabel {
+    > span {
+      font-size: 12px;
+    }
+
+    small {
+      display: none;
+    }
+  }
+}
+
+.meshNote {
+  color: var(--second);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.4;
+
+  svg {
+    margin-top: 1px;
+    color: var(--muted);
+  }
+}
+
+@media (min-width: 691px) and (max-width: 1220px) {
+  .catalog.browse .catalogHead .line {
+    min-width: 0;
+  }
+}

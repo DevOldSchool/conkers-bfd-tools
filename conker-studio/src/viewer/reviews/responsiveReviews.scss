@@ -1,0 +1,542 @@
+@media (min-width: 1081px) and (max-width: 1280px) {
+  .filmBar {
+    gap: 6px;
+    padding-inline: 12px;
+
+    .soft {
+      padding-inline: 8px;
+    }
+
+    .search {
+      padding-inline: 7px;
+      gap: 4px;
+
+      input {
+        font-size: 12px;
+      }
+
+      .iconButton {
+        width: 22px;
+        min-width: 22px;
+      }
+    }
+  }
+
+  .filmCards {
+    padding-inline: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px;
+  }
+
+  .speed {
+    gap: 2px;
+  }
+
+  .clipTools {
+    gap: 0;
+  }
+
+  .transport .clip {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+
+  .partLayer .partRow .sample {
+    width: 28px;
+    height: 28px;
+  }
+
+  .mapBody {
+    padding-inline: 14px;
+  }
+
+  .studio {
+    &:has(.texturePanel) .modelTitle h1 {
+      font-size: 18px;
+    }
+
+    &:has(.texturePanel) .meta > span:last-child {
+      display: none;
+    }
+  }
+}
+
+@media (min-width: 1081px) and (max-width: 1160px) {
+  .filmBar {
+    .star span,
+    .search > .viewerIcon {
+      display: none;
+    }
+
+    .star {
+      min-width: 36px;
+    }
+
+    .search {
+      min-width: 110px;
+    }
+
+    h2 {
+      font-size: 14px;
+
+      .count {
+        font-size: 11px;
+      }
+    }
+  }
+
+  .transport {
+    gap: 4px;
+  }
+
+  .speed .iconButton {
+    width: 31px;
+    min-width: 31px;
+  }
+}
+
+@media (max-height: 820px) {
+  .inspectSwitch button,
+  .inspectSwitch button[aria-pressed="true"] {
+    min-height: 43px;
+    font-size: 13px;
+  }
+
+  .selectionTools {
+    gap: 6px;
+  }
+
+  .inspector > .line {
+    padding-block: 6px;
+  }
+
+  .mapBody {
+    gap: 9px;
+    padding-block: 8px;
+  }
+
+  .mapInfo {
+    padding: 0 0 5px;
+    gap: 5px;
+  }
+
+  .mapView {
+    height: clamp(118px, 19vh, 162px);
+  }
+
+  .mapToolbar {
+    padding-block: 3px;
+  }
+
+  .dropSection {
+    gap: 5px;
+  }
+
+  .dropArea {
+    padding-block: 9px;
+    min-height: 64px;
+  }
+
+  .filmstrip {
+    height: 213px;
+    gap: 8px;
+    padding-top: 9px;
+  }
+
+  .filmText {
+    padding-block: 7px;
+  }
+
+  .filmThumb {
+    height: 84px;
+  }
+
+  .stage {
+    &:has(.filmstrip) .scene {
+      --padT: 63px;
+      --padB: 62px;
+    }
+
+    &:has(.filmstrip) .stageTop {
+      padding-top: 9px;
+    }
+
+    &:has(.filmstrip) .dock {
+      bottom: 7px;
+    }
+
+    &:has(.filmstrip) .badgeBox {
+      top: 68px;
+    }
+
+    &:has(.filmstrip) .orientation {
+      top: 58px;
+    }
+  }
+}
+
+@media (max-width: 880px) {
+  .browse {
+    .bankFilterButton,
+    .coverageFilterButton {
+      gap: 5px;
+      padding-inline: 9px;
+      font-size: 12px;
+    }
+
+    .filterGroup {
+      gap: 5px;
+    }
+
+    .coverageFilterButton .viewerIcon:first-child {
+      display: none;
+    }
+
+    h2 {
+      font-size: 18px;
+    }
+
+    .rowCopy {
+      grid-template-columns: 1fr;
+      gap: 3px;
+
+      .coverageTag {
+        grid-row: 4;
+        grid-column: 1;
+        padding-top: 0;
+      }
+
+      .code {
+        grid-column: 1;
+      }
+    }
+  }
+}
+
+@media (min-width: 671px) and (max-width: 830px), (max-width: 445px) {
+  .browse {
+    .filterGroup button {
+      padding-inline: 7px;
+    }
+
+    .coverageFilterButton {
+      &:not([aria-pressed="true"]) span {
+        font-size: 0;
+      }
+
+      &:not([aria-pressed="true"]) span:after {
+        content: "HD";
+        font-size: 13px;
+      }
+    }
+
+    .bankFilterButton {
+      font-size: 0;
+      gap: 0;
+      width: 36px;
+
+      span {
+        display: none;
+      }
+    }
+
+    .coverageFilterButton[aria-pressed="true"] span {
+      max-width: 115px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    h2 {
+      white-space: nowrap;
+      font-size: 16px;
+    }
+  }
+}
+
+@media (max-width: 540px) {
+  .stageTop .meta {
+    font-size: 12px;
+  }
+
+  .transport {
+    gap: 3px;
+
+    .clip {
+      gap: 4px;
+      padding-inline: 6px;
+    }
+  }
+
+  .speed .iconButton,
+  .playback .iconButton:not(.play) {
+    width: 31px;
+    min-width: 31px;
+  }
+
+  .filmBar {
+    padding: 0 10px;
+    gap: 6px;
+
+    .soft {
+      padding-inline: 8px;
+      font-size: 12px;
+    }
+
+    .search {
+      padding-inline: 7px;
+      gap: 4px;
+
+      input {
+        font-size: 12px;
+      }
+    }
+
+    .star span {
+      display: none;
+    }
+
+    .star {
+      min-width: 34px;
+    }
+
+    .search .iconButton {
+      width: 23px;
+      min-width: 23px;
+    }
+  }
+
+  .filmCards {
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+    padding: 1px 10px 12px;
+    gap: 8px;
+  }
+
+  .filmstrip .filmBar .modalEdit {
+    display: inline-flex;
+  }
+
+  .inspectSwitch button,
+  .inspectSwitch button[aria-pressed="true"] {
+    min-height: 44px;
+  }
+
+  .inspectorDialog .mapBody {
+    padding-inline: 12px;
+  }
+
+  .editDialog .dialogBody,
+  .savedDialog .dialogBody,
+  .loopDialog .dialogBody {
+    padding-inline: 15px;
+  }
+
+  .checkField small,
+  .reviewFooter small {
+    font-size: 12px;
+  }
+
+  .formActions {
+    gap: 6px;
+
+    .labeled {
+      padding-inline: 12px;
+    }
+
+    .link:first-child {
+      margin-right: auto;
+      width: 100%;
+      justify-content: flex-start;
+      min-height: 29px;
+    }
+  }
+
+  .savedRow {
+    .thumb {
+      width: 38px;
+      height: 38px;
+    }
+
+    .restoreView {
+      gap: 8px;
+    }
+  }
+
+  .savedRow {
+    gap: 3px;
+  }
+
+  .loopFields {
+    gap: 8px;
+
+    .link {
+      white-space: normal;
+      text-align: left;
+    }
+  }
+}
+
+@media (max-width: 424px) {
+  .timeline .editClip {
+    display: none;
+  }
+
+  .transport .clip {
+    width: 100%;
+    justify-content: space-between;
+
+    svg:first-child {
+      display: none;
+    }
+  }
+
+  .speed button:last-child {
+    font-size: 12px;
+  }
+
+  .inspectorDialog .partLayer .partNumber {
+    display: none;
+  }
+
+  .partLayer .partRow {
+    .sample {
+      width: 27px;
+      height: 27px;
+    }
+
+    small {
+      font-size: 11px;
+    }
+  }
+
+  .mapToolbar,
+  .mapToolbar > div {
+    gap: 1px;
+  }
+
+  .mapToolbar button {
+    padding: 0 5px;
+    gap: 4px;
+  }
+
+  .mapBody .line {
+    .labeled {
+      font-size: 12px;
+    }
+
+    .toggle {
+      gap: 5px;
+      font-size: 12px;
+    }
+  }
+
+  .filmBar {
+    .modalEdit {
+      width: 28px;
+      min-width: 27px;
+    }
+
+    .search > .viewerIcon {
+      display: none;
+    }
+  }
+
+  .reviewFields label > small {
+    font-size: 11px;
+  }
+
+  .reviewFooter {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 369px) {
+  .transport {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 5px;
+
+    .speed .iconButton,
+    .playback .iconButton:not(.play) {
+      width: 28px;
+      min-width: 28px;
+      min-height: 34px;
+    }
+
+    .speed {
+      button:last-child {
+        min-width: 36px;
+      }
+
+      button:last-child svg {
+        display: none;
+      }
+    }
+
+    .speed .iconButton svg,
+    .playback .iconButton:not(.play) svg {
+      width: 16px;
+    }
+  }
+
+  .compareTop .openModel {
+    min-width: 0;
+  }
+
+  .browse .coverageFilterButton[aria-pressed="true"] span {
+    max-width: 81px;
+  }
+
+  .modelTitle .editName {
+    width: 27px;
+    min-width: 26px;
+  }
+
+  .mapToolbar {
+    button.textTool {
+      padding-inline: 4px;
+      font-size: 12px;
+    }
+
+    .iconButton {
+      width: 27px;
+      min-width: 26px;
+    }
+  }
+
+  .mapBody .orient button svg {
+    display: none;
+  }
+
+  .visibilityModes button {
+    font-size: 12px;
+  }
+
+  .inspectorDialog .partLayer {
+    grid-template-columns: 26px minmax(0, 1fr) 33px;
+  }
+
+  .partLayer .partRow {
+    gap: 6px;
+  }
+
+  .filmBar .search {
+    min-width: 92px;
+  }
+}
+
+@media (min-width: 541px) {
+  .filmBar .modalEdit {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .partLayer.marked,
+  .filmPick[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+
+  .selectWrap select {
+    appearance: auto;
+  }
+}

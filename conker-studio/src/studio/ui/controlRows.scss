@@ -1,0 +1,30 @@
+.workspace-content,
+.package-builder {
+  grid-row: 1;
+  grid-column: 3;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--header);
+  overflow: auto;
+}
+
+.workspace-content .studio-toolbar,
+.control-row {
+  flex-wrap: wrap;
+}
+
+.studio-toolbar select {
+  max-width: 110px;
+}
+
+.control-row {
+  > select {
+    width: auto;
+    flex: 1;
+  }
+
+  .navigation-link {
+    flex: 1;
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "conker-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run typecheck && vite build",
+    "tauri": "tauri",
+    "dev": "vite",
+    "mcp": "node mcp/server.ts",
+    "desktop": "tauri build --no-bundle",
+    "bundle": "tauri build",
+    "test": "npm run typecheck && node tests/model-names.ts && node tests/names.ts && node tests/workspace.ts && node tests/studio.ts && node tests/mcp-contract.ts",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,scss}\" \"tests/*.ts\" \"mcp/**/*.ts\" tsconfig.json package.json index.html"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@tauri-apps/api": "^2.13.0",
+    "fast-png": "^8.0.0",
+    "fflate": "^0.8.4",
+    "mpg123-decoder": "^1.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "sass": "^1.109.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

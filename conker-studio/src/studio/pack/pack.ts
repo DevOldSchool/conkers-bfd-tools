@@ -1,0 +1,381 @@
+import type { Asset, Catalog, Project } from "../types.ts";
+import { decode, encode, convertIndexedToRgb } from "fast-png";
+import { unzlibSync, zipSync, unzipSync, strToU8 } from "fflate";
+import { requireThat } from "../catalog.ts";
+
+type Texture = Pick<Asset, "kind" | "hashes" | "label" | "w" | "h">;
+type Progress = (progress: number, total: number) => void;
+export const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
+export async function digest(bytes: Uint8Array) {
+  return hex(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>),
+    ),
+  );
+}
+export function base64(data: Uint8Array) {
+  let out = "";
+  for (let i = 0; i < data.length; i += 24576)
+    out += btoa(String.fromCharCode(...data.subarray(i, i + 24576)));
+  return out;
+}
+export function unbase64(s: string) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
+  const raw = atob(s),
+    bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+const crcTable = Uint32Array.from({ length: 256 }, (_, v) => {
+  for (let i = 0; i < 8; i++) v = (v >>> 1) ^ (v & 1 ? 0xedb88320 : 0);
+  return v;
+});
+function nativePixels(
+  bytes: Uint8Array,
+  view: DataView,
+  width: number,
+  height: number,
+) {
+  if (
+    bytes.length < 57 ||
+    view.getUint32(0) !== 0x89504e47 ||
+    view.getUint32(4) !== 0x0d0a1a0a ||
+    view.getUint32(8) !== 13 ||
+    view.getUint32(12) !== 0x49484452 ||
+    view.getUint32(24) !== 0x08060000 ||
+    bytes[28] !== 0 ||
+    view.getUint32(37) !== 0x49444154 ||
+    view.getUint32(33) !== bytes.length - 57 ||
+    view.getUint32(bytes.length - 12) !== 0 ||
+    view.getUint32(bytes.length - 8) !== 0x49454e44
+  )
+    return;
+  for (const at of [8, 33, bytes.length - 12]) {
+    const end = at + 8 + view.getUint32(at);
+    let crc = -1;
+    for (let i = at + 4; i < end; i++)
+      crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
+    requireThat(~crc >>> 0 === view.getUint32(end), "Invalid PNG CRC");
+  }
+  const stride = width * 4 + 1;
+  const raw = unzlibSync(bytes.subarray(41, -16), {
+    out: new Uint8Array(stride * height + 1),
+  });
+  requireThat(raw.length === stride * height, "Invalid PNG data length");
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    if (raw[y * stride] !== 0) return;
+    data.set(raw.subarray(y * stride + 1, (y + 1) * stride), y * width * 4);
+  }
+  return { width, height, data, depth: 8 as const };
+}
+export function pixels(bytes: Uint8Array) {
+  requireThat(
+    bytes.length >= 33 && bytes.length <= 24 * 1024 * 1024,
+    "Choose a PNG up to 24 MiB",
+  );
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16),
+    height = view.getUint32(20);
+  requireThat(
+    width > 0 &&
+      height > 0 &&
+      width * height <= 16777216 &&
+      width <= 16384 &&
+      height <= 16384,
+    "Invalid dimensions or over 16 megapixels",
+  );
+  // Native PNGs have a single RGBA8 IDAT and unfiltered rows. Streaming
+  // inflate in fast-png can truncate the final row even on a successful
+  // decode. Use bounded one-shot inflate for this layout.
+  const png =
+    nativePixels(bytes, view, width, height) ??
+    decode(bytes, { checkCrc: true });
+  requireThat(
+    png.width === width &&
+      png.height === height &&
+      (("palette" in png && png.palette) || png.depth === 8),
+    "Use an 8-bit or indexed PNG",
+  );
+  const raw =
+      "palette" in png && png.palette ? convertIndexedToRgb(png) : png.data,
+    n = raw.length / (width * height);
+  const rgba = new Uint8Array(width * height * 4);
+  let alpha = false;
+  for (let i = 0, j = 0; i < raw.length; i += n, j += 4) {
+    rgba[j] = raw[i];
+    rgba[j + 1] = n >= 3 ? raw[i + 1] : raw[i];
+    rgba[j + 2] = n >= 3 ? raw[i + 2] : raw[i];
+    rgba[j + 3] = n === 4 || n === 2 ? raw[i + n - 1] : 255;
+    if (rgba[j + 3] < 255) alpha = true;
+  }
+  return {
+    width,
+    height,
+    data: rgba,
+    alpha,
+    channels: 4 as const,
+    depth: 8 as const,
+  };
+}
+export const flip = (bytes: Uint8Array) => flipImage(pixels(bytes));
+function flipImage(p: ReturnType<typeof pixels>) {
+  const stride = p.width * 4,
+    data = new Uint8Array(p.data.length);
+  for (let y = 0; y < p.height; y++)
+    data.set(
+      p.data.subarray(y * stride, (y + 1) * stride),
+      (p.height - y - 1) * stride,
+    );
+  return encode({ ...p, data });
+}
+function readTexture(t: Texture, bytes: Uint8Array, hash: string) {
+  requireThat(t?.kind === "texture", "Select a texture");
+  requireThat(
+    /^[a-f0-9]{16}$/.test(hash) && t.hashes.includes(hash),
+    "Choose a verified RT64 hash for " + t.label,
+  );
+  const p = pixels(bytes);
+  requireThat(
+    p.width % t.w === 0 && p.width / t.w === p.height / t.h,
+    "Use an equal integer scale of " + t.w + " × " + t.h,
+  );
+  return p;
+}
+export function validateTexture(t: Texture, bytes: Uint8Array, hash: string) {
+  const { width, height, alpha } = readTexture(t, bytes, hash);
+  return { width, height, alpha };
+}
+export async function replacement(
+  t: Texture & { hd?: string },
+  input: Uint8Array,
+  orientation = "preview",
+  hash = t.hd || t.hashes[0],
+) {
+  requireThat(
+    ["pack", "preview"].includes(orientation),
+    "Choose pack or preview orientation",
+  );
+  const bytes = orientation === "pack" ? flip(input) : input;
+  const details = validateTexture(t, bytes, hash);
+  return {
+    hash,
+    orientation,
+    ...details,
+    sha256: await digest(bytes),
+    png: base64(bytes),
+  };
+}
+export function plan(cat: Catalog, project: Project, name: string) {
+  const config = project.configs[name];
+  requireThat(
+    config && Object.hasOwn(project.configs, name),
+    "Unknown build configuration",
+  );
+  const files: {
+      id: string;
+      path: string;
+      hash: string;
+      sha256: string;
+      packSha256?: string;
+    }[] = [],
+    errors: string[] = [],
+    targets = new Map<string, string>(),
+    seen = new Set<string>(),
+    stack = new Set<string>(),
+    inputs = new Set<string>();
+  function visit(key: string) {
+    if (stack.has(key)) {
+      errors.push("Dependency cycle through " + key);
+      return;
+    }
+    if (seen.has(key)) return;
+    const c = project.configs[key];
+    if (!c || !Object.hasOwn(project.configs, key)) {
+      errors.push("Missing configuration " + key);
+      return;
+    }
+    if (c.target !== "rtz")
+      errors.push(
+        key +
+          (c.target === "scene"
+            ? " needs a verified scene loader"
+            : " needs a Recomp NRM toolchain"),
+      );
+    if (!/^\d+\.\d+\.\d+$/.test(c.version))
+      errors.push("Use a numeric major.minor.patch version");
+    stack.add(key);
+    c.dependencies.forEach(visit);
+    stack.delete(key);
+    seen.add(key);
+    c.inputs.forEach((id) => inputs.add(id));
+  }
+  visit(name);
+  for (const id of inputs) {
+    const value = project.edits[id],
+      t = cat.records.get(id);
+    if (!value || !t) {
+      errors.push("Missing input " + id);
+      continue;
+    }
+    if (t.kind !== "texture" || !value.png) {
+      errors.push("No RT64 loader for " + id);
+      continue;
+    }
+    if (targets.has(value.hash))
+      errors.push(
+        "Duplicate RT64 target " +
+          value.hash +
+          " in " +
+          targets.get(value.hash) +
+          " and " +
+          id,
+      );
+    targets.set(value.hash, id);
+    files.push({
+      id,
+      path: value.hash + ".png",
+      hash: value.hash,
+      sha256: value.sha256,
+    });
+  }
+  if (!files.length) errors.push("Select at least one staged texture");
+  const resolved = [...seen].map((key) => ({
+    configuration: key,
+    version: project.configs[key].version,
+  }));
+  return {
+    project: project.id,
+    revision: project.revision,
+    source: project.source,
+    configuration: name,
+    target: config.target,
+    version: config.version,
+    dependencies: config.dependencies,
+    resolved,
+    files,
+    errors,
+    entries: ["rt64.json", "manifest.json", ...files.map((f) => f.path)],
+  };
+}
+// Snapshot only selected PNGs and their validation metadata. No file paths,
+// projects, editor state or catalogue indexes are sent to the worker.
+export function preparePack(cat: Catalog, project: Project, name: string) {
+  const preview = plan(cat, project, name);
+  requireThat(
+    !preview.errors.length,
+    preview.errors.join(" • "),
+    "BUILD_BLOCKED",
+  );
+  const images = preview.files.map(({ id }) => {
+    const { kind, label, w, h, hashes } = cat.get(id);
+    return { kind, label, w, h, hashes, png: project.edits[id].png! };
+  });
+  return { preview, images };
+}
+export async function renderPack(
+  { preview, images }: ReturnType<typeof preparePack>,
+  signal?: AbortSignal | null,
+  progress: Progress = () => {},
+) {
+  const files: Record<string, Uint8Array> = {},
+    textures: { hashes: { rt64: string }; path: string }[] = [];
+  const settings = { configuration: { hashVersion: 5 }, textures };
+  for (const f of preview.files) {
+    signal?.throwIfAborted();
+    const item = images[textures.length],
+      bytes = unbase64(item.png);
+    const image = readTexture(item, bytes, f.hash);
+    requireThat(
+      (await digest(bytes)) === f.sha256,
+      "Replacement changed",
+      "STALE",
+    );
+    files[f.path] = flipImage(image);
+    f.packSha256 = await digest(files[f.path]);
+    textures.push({ hashes: { rt64: f.hash }, path: f.path });
+    progress(textures.length, preview.files.length);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  files["rt64.json"] = strToU8(JSON.stringify(settings));
+  files["manifest.json"] = strToU8(JSON.stringify(preview));
+  signal?.throwIfAborted();
+  const bytes = zipSync(files, { level: 0, mtime: new Date(2000, 0, 1) });
+  const check = unzipSync(bytes);
+  requireThat(
+    Object.keys(check).length === preview.entries.length,
+    "Incorrect archive entry count",
+  );
+  for (const entry of preview.entries)
+    requireThat(
+      check[entry] &&
+        (await digest(check[entry])) === (await digest(files[entry])),
+      "Archive mismatch " + entry,
+    );
+  signal?.throwIfAborted();
+  return { preview, bytes, sha256: await digest(bytes) };
+}
+
+// The writer uses fixed entry order, timestamps and orientation. Regenerating
+// the expected bytes lets us verify the entire container, including metadata
+// and unexpected extra entries, without extracting data from an untrusted ZIP.
+async function verifyWith(
+  build: (
+    cat: Catalog,
+    project: Project,
+    name: string,
+    signal?: AbortSignal,
+    progress?: Progress,
+  ) => ReturnType<typeof renderPack>,
+  cat: Catalog,
+  project: Project,
+  configuration: string,
+  input: Uint8Array,
+  signal?: AbortSignal,
+  progress?: Progress,
+) {
+  const actual = await digest(input);
+  const result = await build(cat, project, configuration, signal, progress);
+  signal?.throwIfAborted();
+  requireThat(
+    actual === result.sha256 && input.length === result.bytes.length,
+    "Archive differs from " +
+      configuration +
+      " at revision " +
+      project.revision +
+      ". Check the configuration, source and revision.",
+    "ARTIFACT_MISMATCH",
+  );
+  return { sha256: actual, bytes: input.length, manifest: result.preview };
+}
+
+export function packTools(render: typeof renderPack) {
+  async function buildPack(
+    cat: Catalog,
+    project: Project,
+    name: string,
+    signal?: AbortSignal,
+    progress?: Progress,
+  ) {
+    signal?.throwIfAborted();
+    return render(preparePack(cat, project, name), signal, progress);
+  }
+  return { buildPack, verifyPack: verifyWith.bind(null, buildPack) };
+}
+// The direct path is the reference used for byte parity in unit tests.
+export const { buildPack, verifyPack } = packTools(renderPack);
+export function packageName(project: Project, config: string) {
+  const stem =
+    project.name
+      .replace(/[^\w.-]+/g, "-")
+      .replace(/^[.-]+|[.-]+$/g, "")
+      .slice(0, 50) || "Project";
+  const suffix =
+    "-" +
+    config.replace(/ /g, "-") +
+    "-" +
+    project.configs[config].version.replace(/[^\w.-]/g, "-") +
+    ".rtz";
+  return stem.slice(0, 128 - suffix.length) + suffix;
+}

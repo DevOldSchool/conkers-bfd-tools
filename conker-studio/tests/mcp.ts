@@ -1,0 +1,778 @@
+import type { ToolResults } from "../mcp/server.ts";
+import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { validateBytes } from "gltf-validator";
+import { unzipSync } from "fflate";
+import { pixels, flip } from "../src/studio/pack/pack.ts";
+
+const rom = process.env.TEST_ROM,
+  pack = process.env.TEST_PACK;
+assert(rom, "Set TEST_ROM to a US image");
+const dir = await fs.mkdtemp(
+  path.join(process.env.TEST_ROOT || os.tmpdir(), "studio-"),
+);
+const file = (k: string) => path.join(dir, k),
+  projectPath = file("Editor.cstudio");
+const launch = async (args: string[] = []) => {
+  const t = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      "mcp/server.ts",
+      "--rom",
+      rom,
+      "--project",
+      projectPath,
+      "--input",
+      dir,
+      "--output",
+      dir,
+      ...args,
+    ],
+  });
+  const client = new Client({ name: "studio-test", version: "1.0.0" });
+  await client.connect(t);
+  const list = await client.listTools();
+  assert(list.tools.length >= 16);
+  type Failure = { error: { code: string; currentRevision?: number } };
+  type Args = Record<string, unknown>;
+  function call<N extends keyof ToolResults>(
+    name: N,
+    args?: Args,
+  ): Promise<ToolResults[N]>;
+  function call(
+    name: keyof ToolResults,
+    args: Args,
+    error: string,
+  ): Promise<Failure>;
+  async function call(
+    name: keyof ToolResults,
+    args: Args = {},
+    error: string | null = null,
+  ): Promise<unknown> {
+    const r = await client.callTool({ name, arguments: args });
+    const value = r.structuredContent;
+    if (error)
+      assert.equal(
+        (value as Failure)?.error?.code,
+        error,
+        JSON.stringify(r.content).slice(0, 450),
+      );
+    else
+      assert(!r.isError, name + " " + JSON.stringify(r.content).slice(0, 450));
+    return value;
+  }
+  return { client, call };
+};
+const uri = "conker://studio/session";
+const snapshot = async (client: Client) => {
+  const content = (await client.readResource({ uri })).contents[0];
+  assert("text" in content);
+  const text = content.text;
+  return JSON.parse(text);
+};
+const first = await launch(["--export", "--pack", file("absent.rtz")]);
+let source: string, id: string, refs;
+try {
+  const { call } = first;
+  const info = await call("catalog_open");
+  source = info.source;
+  assert(info.warnings.length && info.models === 1485);
+  const found = await call("asset_search", {
+    source,
+    kind: "texture",
+    query: "1693",
+  });
+  id = found.results.find((r) => r.label === "Texture 1693")!.id;
+  refs = await call("asset_references", { source, id, direction: "incoming" });
+  assert.deepEqual(
+    refs.edges.map((x) => x.from),
+    ["model:01-0112-00", "model:09-0113-00"],
+  );
+  await call("project_create", { source, name: "Read only" }, "DENIED");
+  await call(
+    "changes_preview",
+    {
+      source,
+      project: "readonly",
+      revision: 0,
+      changes: [
+        {
+          op: "replace",
+          target: id,
+          file: "nothing.png",
+          orientation: "preview",
+        },
+      ],
+    },
+    "DENIED",
+  );
+  await call(
+    "texture_export",
+    {
+      source,
+      id,
+      layer: "Original",
+      orientation: "preview",
+      file: "../outside.png",
+    },
+    "DENIED",
+  );
+  await call("asset_inspect", { source: "wrong", id }, "SOURCE_MISMATCH");
+  console.log(
+    "Read-only access, source binding and missing pack fallback passed",
+  );
+} finally {
+  await first.client.close();
+}
+const second = await launch([
+  "--write",
+  "--export",
+  "--build",
+  ...(pack ? ["--pack", pack] : []),
+]);
+try {
+  const { call, client } = second;
+  const list = await client.listResources();
+  assert(list.resources.some((r) => r.uri === uri));
+  let events = 0;
+  client.setNotificationHandler(ResourceUpdatedNotificationSchema, (e) => {
+    if (e.params.uri === uri) events++;
+  });
+  await client.subscribeResource({ uri });
+  assert.equal((await call("catalog_open")).source, source);
+  assert.deepEqual(
+    await call("asset_references", { source, id, direction: "incoming" }),
+    refs,
+  );
+  const fetch = async (kind: string, query = "") =>
+    (await call("asset_search", { source, kind, query, limit: 100 })).results;
+  const pages = new Set();
+  for (let i = 0; i < 1485; i += 100) {
+    const rows = await call("asset_search", {
+      source,
+      kind: "model",
+      offset: i,
+      limit: 100,
+    });
+    assert(rows.coverage);
+    rows.results.forEach((x) => pages.add(x.id));
+  }
+  assert.equal(pages.size, 1485);
+  const model = "model:01-0000-00";
+  const routes = [];
+  for (const [logical, sound, time] of [
+    [312, 1598, 5],
+    [313, 1599, 30],
+    [73, null, null],
+  ]) {
+    const row = (
+      await fetch(
+        "route",
+        "route:01-0000-00 anim_" + String(logical).padStart(4, "0"),
+      )
+    ).find((r) => r.id.endsWith(String(logical)));
+    assert(row);
+    routes.push(row.id);
+    const action = await call("asset_inspect", { source, id: row.id });
+    if (sound) {
+      assert(
+        action.record.events.some(
+          (e) => e.time === time && e.target === "sound:" + sound,
+        ),
+      );
+      const callers = await call("asset_references", {
+        source,
+        id: "sound:" + sound,
+        direction: "incoming",
+      });
+      assert(callers.edges.some((e) => e.from === row.id && e.time === time));
+    }
+  }
+  const eventPage = await call("event_commands", {
+    source,
+    id: routes[0],
+    limit: 1,
+  });
+  assert(
+    eventPage.more &&
+      eventPage.next === 1 &&
+      eventPage.results[0].target === "sound:1598",
+  );
+  const nextEvent = await call("event_commands", {
+    source,
+    id: routes[0],
+    offset: eventPage.next,
+    limit: 1,
+  });
+  assert.equal(nextEvent.results[0].attachments?.[0].entry, 17);
+  const callerPage = await call("reference_walk", {
+    source,
+    id: "sound:1598",
+    direction: "incoming",
+    depth: 2,
+    limit: 1,
+  });
+  assert(callerPage.more && callerPage.results[0].evidence === "decoded");
+  const programs = await call("event_commands", {
+    source,
+    id: "program:144",
+    limit: 100,
+  });
+  assert.equal(programs.total, 709);
+  assert(programs.results.some((op) => op.branches?.length === 2));
+  const pair = ":bank02_entry_0000_pair_0102_anim_0124";
+  for (const [name, table, arg] of [
+    ["01-0000-00", 0, 503316530],
+    ["01-0128-00", 128, 16777266],
+  ]) {
+    const { record } = await call("asset_inspect", {
+      source,
+      id: "route:" + name + pair,
+    });
+    assert.equal(record.table, table);
+    assert.equal(record.pair, 102);
+    assert.equal(record.events[2].time, 5);
+    assert.equal(record.events[2].arg, arg);
+  }
+  const trigger = (
+    await call("scene_records", { source, scene: 1, kind: "trigger" })
+  ).results[0];
+  assert.deepEqual(trigger.dimensions, [1494, 878, 652]);
+  assert.deepEqual(
+    trigger.bounds!.min.map((x) => Math.round(x * 100)),
+    [-16937, 55800, -125580],
+  );
+  const sphere = (
+    await call("scene_records", { source, scene: 1, kind: "sphere" })
+  ).results[0];
+  assert.equal(sphere.radius, 300);
+  assert.deepEqual(sphere.bounds!.min, [874, 867, -1278]);
+  assert.deepEqual(sphere.bounds!.max, [1474, 1467, -678]);
+  const level = await call("scene_records", {
+    source,
+    scene: 1,
+    kind: "placement",
+  });
+  assert(level.total);
+  const [a, b] = level.results;
+  assert.notEqual(a.id, b.id);
+  assert.equal(a.model, b.model);
+  assert.deepEqual(a.position, [1174, 1167, -978]);
+  assert.deepEqual(b.position, [611, 78, 112]);
+  for (const x of [a, b])
+    assert.deepEqual(
+      (await call("asset_inspect", { source, id: x.id })).record.position,
+      x.position,
+    );
+  const pos = level.results[0].position;
+  const exact = await call("scene_records", {
+    source,
+    scene: 1,
+    min: pos,
+    max: pos,
+  });
+  assert(exact.results.some((x) => x.id === level.results[0].id));
+  const pose = await call("model_pose", {
+    source,
+    id: model,
+    route: routes[0],
+    frame: 5,
+  });
+  assert(
+    pose.joints.length > 10 && pose.skinMatrices.length === pose.joints.length,
+  );
+  await fs.writeFile(file("pose.json"), JSON.stringify(pose));
+  const glb = await call("model_export", {
+    source,
+    id: model,
+    routes,
+    layer: "Original",
+    file: "three.glb",
+  });
+  const validation = await validateBytes(await fs.readFile(file(glb.file)));
+  assert.equal(validation.issues.numErrors, 0);
+  const compared = await call("model_compare", {
+    source,
+    id: model,
+    file: "three.glb",
+  });
+  assert.equal(compared.changed, 0);
+  const sound = await call("audio_export", {
+    source,
+    id: "sound:1598",
+    start: 15,
+    end: 2015,
+    file: "test.wav",
+  });
+  assert.equal(sound.frames, 2000);
+  assert.equal(sound.bytes, 4044);
+  const speech = await call("audio_export", {
+    source,
+    id: "stream:9",
+    file: "stream-9.wav",
+  });
+  assert(speech.cues > 0 && speech.channels > 0);
+  const via = await call("asset_references", {
+    source,
+    id: "stream:2",
+    direction: "incoming",
+  });
+  assert(
+    via.edges.some(
+      (e) =>
+        e.from === "program:10" &&
+        e.via === "script:6:7" &&
+        e.evidence === "inferred",
+    ),
+  );
+  const triggered = await call("asset_references", {
+    source,
+    id: "sequence:66",
+    direction: "outgoing",
+  });
+  assert.equal(triggered.total, 5);
+  const main = await call("audio_export", {
+    source,
+    id: "sequence:1",
+    file: "theme.wav",
+    end: 44100,
+  });
+  assert.equal(main.channels, 2);
+  assert.equal(main.frames, 44100);
+  const stems = [];
+  for (const mix of [undefined, "Vocals", "Instrumental"]) {
+    const name = (mix || "song") + ".wav";
+    const song = await call("audio_export", {
+      source,
+      id: "sequence:66",
+      mix,
+      file: name,
+      start: 31 * 22050,
+      end: 33 * 22050,
+    });
+    assert.equal(song.mix, mix || "Full mix");
+    assert.equal(song.vocalCues?.length, 8);
+    if (mix === "Instrumental") assert.deepEqual(song.subtitles, []);
+    else {
+      assert.equal(song.subtitleEvidence, "estimated");
+      assert.equal(
+        song.subtitles.filter(
+          (l) =>
+            l.script?.startsWith("script:53:") && l.script !== "script:53:6",
+        ).length,
+        27,
+      );
+      assert.equal(song.subtitles.filter((l) => l.descriptive).length, 2);
+      assert.equal(
+        song.subtitles.filter((l) => l.script === "script:53:6").length,
+        11,
+      );
+      const active = song.subtitles.filter((l) => l.trimmed);
+      assert.equal(active.length, 1);
+      assert.equal(active[0].script, "script:53:0");
+      assert.deepEqual(active[0].trimmed, [0, 2 * 22050]);
+      assert(
+        song.subtitles.every(
+          (l, i, all) => l.start < l.end && (!i || l.start >= all[i - 1].end),
+        ),
+      );
+    }
+    const pcm = await fs.readFile(file(name));
+    assert(pcm.subarray(44).some((v) => v));
+    stems.push(pcm);
+  }
+  for (let i = 44; i < stems[0].length; i += 2)
+    assert(
+      Math.abs(
+        stems[0].readInt16LE(i) -
+          stems[1].readInt16LE(i) -
+          stems[2].readInt16LE(i),
+      ) <= 1,
+    );
+  const dialogue = await call("asset_inspect", { source, id: "stream:19" });
+  assert.equal(dialogue.record.playbacks![0].lines[0].start, 0);
+  const links = await call("asset_references", {
+    source,
+    id: "stream:19",
+    direction: "incoming",
+  });
+  for (const from of ["script:1:3", "scene:1"])
+    assert(links.edges.some((e) => e.from === from));
+  await call(
+    "audio_export",
+    { source, id: "sequence:0", file: "fail.wav" },
+    "UNSUPPORTED",
+  );
+  await call("texture_export", {
+    source,
+    id,
+    layer: "Original",
+    orientation: "preview",
+    file: "sample.png",
+  });
+  const p = (await call("project_create", { source, name: "Testing" })).project;
+  assert(p);
+  const ctx = { source, project: p.id, revision: 0 };
+  const tex = {
+    op: "replace",
+    target: id,
+    file: "sample.png",
+    orientation: "preview",
+  };
+  const scene = {
+    op: "transform",
+    target: "trigger:1:0",
+    fields: { dimensions: [170, 270, 370] },
+  };
+  const move = {
+    op: "transform",
+    target: "placement:1:0",
+    fields: { position: [80, 120, 130] },
+  };
+  const preview = (...changes: object[]) =>
+    call("changes_preview", { ...ctx, changes });
+  const finish = (token: string, action: string) =>
+    call("changes_finish", { ...ctx, token, action });
+  await fs.writeFile(
+    file("timing.vtt"),
+    "WEBVTT\n\n00:00.000 --> 00:00.200\nStart\n\n00:01.000 --> 00:02.000\nMiddle",
+  );
+  const wav = {
+    op: "audio",
+    target: "stream:9",
+    subtitles: "timing.vtt",
+    file: "stream-9.wav",
+    trim: [128, speech.frames - 128],
+    loop: [400, 2400],
+  };
+  const soundEdit = { op: "audio", target: "sound:1598", trim: [1, 2000] };
+  await call(
+    "changes_preview",
+    { ...ctx, changes: [soundEdit, { ...wav, loop: [0, 20] }] },
+    "OUT_OF_RANGE",
+  );
+  const wavTx = await preview(wav, soundEdit);
+  assert(!Object.hasOwn(wavTx.changes[0].value!, "wav"));
+  await finish(wavTx.token, "rollback");
+  const firstTx = await preview(tex);
+  await finish(firstTx.token, "rollback");
+  await call(
+    "changes_preview",
+    {
+      ...ctx,
+      changes: [move, { ...scene, fields: { dimensions: [0, 1, 2] } }],
+    },
+    "OUT_OF_RANGE",
+  );
+  await call("changes_preview", { ...ctx, changes: [tex, tex] }, "CONFLICT");
+  const tx = await preview(tex, scene, move);
+  const accepted = await finish(tx.token, "commit");
+  assert.equal(accepted.project!.edits.length, 3);
+  await call("project_save", ctx, "STALE");
+  ctx.revision++;
+  const projectValidation = await call("project_validate", ctx);
+  assert.equal(projectValidation.validated, 3);
+  assert.deepEqual(projectValidation.previewOnly.sort(), [
+    "placement:1:0",
+    "trigger:1:0",
+  ]);
+  assert(
+    projectValidation.pending.includes("config:Release") &&
+      projectValidation.pending.includes(id),
+  );
+  assert.deepEqual(
+    projectValidation.configurations.find((c) => c.configuration === "Release")
+      ?.errors,
+    [],
+  );
+  assert.deepEqual((await call("project_save", ctx)).project?.pending, []);
+  await call("project_history", { ...ctx, direction: "undo" });
+  ctx.revision++;
+  await call("project_save", ctx);
+  assert.equal(
+    Object.keys(JSON.parse(await fs.readFile(projectPath, "utf8")).edits)
+      .length,
+    0,
+  );
+  await call("project_history", { ...ctx, direction: "redo" });
+  ctx.revision++;
+  await call("project_save", ctx);
+  const observed = await snapshot(client);
+  assert(events > 0 && observed.project.revision === ctx.revision);
+  await client.unsubscribeResource({ uri });
+  const config = { ...ctx, configuration: "Release" };
+  const proposed = (await call("build_preview", config)).preview;
+  assert.deepEqual(proposed.errors, []);
+  const build = await call("build_package", { ...config, file: "test.rtz" });
+  const checked = await call("build_verify", { ...config, file: "test.rtz" });
+  assert.equal(checked.sha256, build.sha256);
+  assert.deepEqual(checked.manifest, build.manifest);
+  const changed = await fs.readFile(file("test.rtz"));
+  changed[100] ^= 1;
+  await fs.writeFile(file("changed.rtz"), changed);
+  await call(
+    "build_verify",
+    { ...config, file: "changed.rtz" },
+    "ARTIFACT_MISMATCH",
+  );
+  const archive = unzipSync(await fs.readFile(file("test.rtz")));
+  assert.deepEqual(Object.keys(archive).sort(), proposed.entries.sort());
+  const image = archive[build.manifest.files[0].path];
+  assert.deepEqual(
+    pixels(flip(image)).data,
+    pixels(await fs.readFile(file("sample.png"))).data,
+  );
+  await call("build_package", { ...config, file: "test.rtz" }, "EXISTS");
+  const again = await call("project_open", { source });
+  assert.equal(again.project!.revision, 3);
+  assert.deepEqual(
+    (await call("asset_inspect", { source, id: scene.target })).override,
+    scene.fields,
+  );
+  const batch: {
+    op: string;
+    target: string;
+    hash: string;
+    file: string;
+    orientation: string;
+  }[] = [];
+  const keys = new Set([build.manifest.files[0].hash]);
+  for (const { id: target } of await fetch("texture")) {
+    const { record } = await call("asset_inspect", { source, id: target });
+    const hash = record.hd || record.hashes?.[0];
+    if (!hash || keys.has(hash)) continue;
+    keys.add(hash);
+    const file = "entry-" + batch.length + ".png";
+    await call("texture_export", {
+      source,
+      id: target,
+      layer: "Original",
+      orientation: "preview",
+      file,
+    });
+    batch.push({ op: "replace", target, hash, file, orientation: "preview" });
+    if (batch.length === 12) break;
+  }
+  assert.equal(batch.length, 12);
+  const more = await preview(...batch, {
+    op: "profile",
+    target: "config:Small",
+    inputs: [batch[0].target],
+    version: "2.1.0",
+  });
+  await finish(more.token, "commit");
+  ctx.revision++;
+  const minor = { ...ctx, configuration: "Small" };
+  const smallBuild = await call("build_package", {
+    ...minor,
+    file: "small.rtz",
+  });
+  assert.equal(smallBuild.manifest.version, "2.1.0");
+  assert.deepEqual(
+    smallBuild.manifest.files.map((x) => x.id),
+    [batch[0].target],
+  );
+  const release = { ...ctx, configuration: "Release" };
+  const expanded = (await call("build_preview", release)).preview;
+  assert.equal(expanded.files.length, 13);
+  await call(
+    "build_verify",
+    { ...release, file: "test.rtz" },
+    "ARTIFACT_MISMATCH",
+  );
+  const before = await fs.readFile(file("test.rtz"));
+  const abort = new AbortController();
+  const cancel = client.callTool(
+    {
+      name: "build_package",
+      arguments: { ...release, file: "test.rtz", overwrite: true },
+    },
+    undefined,
+    {
+      signal: abort.signal,
+      onprogress: (event) => {
+        if (event.progress > 0) abort.abort();
+      },
+    },
+  );
+  await assert.rejects(cancel);
+  assert(abort.signal.aborted);
+  for (let i = 0; i < 100 && (await snapshot(client)).task; i++)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await snapshot(client)).task, null);
+  assert.deepEqual(before, await fs.readFile(file("test.rtz")));
+  console.log(
+    "MCP package verification, two configurations and in-progress cancellation preserved the prior RTZ",
+  );
+  await call("project_history", { ...ctx, direction: "undo" });
+  ctx.revision++;
+  const audioChanges = await preview(wav, soundEdit);
+  await finish(audioChanges.token, "commit");
+  ctx.revision++;
+  const trim = await call("audio_export", {
+    ...ctx,
+    id: "stream:9",
+    layer: "Project",
+    file: "trim.wav",
+  });
+  assert.equal(trim.frames, speech.frames - 256);
+  assert.equal(trim.subtitles[0].clipped, true);
+  assert.deepEqual(trim.subtitles[0].trimmed, [0, 4410 - 128]);
+  assert.deepEqual(trim.subtitles[1].trimmed, [22050 - 128, 44100 - 128]);
+  const stride = trim.channels * 2;
+  assert.deepEqual(
+    (await fs.readFile(file("trim.wav"))).subarray(44),
+    (await fs.readFile(file("stream-9.wav"))).subarray(
+      44 + 128 * stride,
+      -128 * stride,
+    ),
+  );
+  const illegal = await preview({
+    op: "profile",
+    target: "config:Playtest",
+    inputs: ["stream:9"],
+    version: "1.0.1",
+  });
+  await finish(illegal.token, "commit");
+  ctx.revision++;
+  await call(
+    "build_package",
+    { ...ctx, configuration: "Playtest", file: "invalid.rtz" },
+    "BUILD_BLOCKED",
+  );
+  await call("project_save", ctx);
+  const edit = await preview({ ...scene, fields: { dimensions: [4, 5, 6] } });
+  const updated = JSON.parse(await fs.readFile(projectPath, "utf8"));
+  updated.revision++;
+  await fs.writeFile(projectPath, JSON.stringify(updated));
+  const stale = await call(
+    "changes_finish",
+    { ...ctx, token: edit.token, action: "commit" },
+    "STALE",
+  );
+  assert.equal(stale.error.currentRevision, updated.revision);
+  await finish(edit.token, "rollback");
+  await call("project_close", ctx);
+  const refreshed = await call("project_open", { source });
+  assert.equal(refreshed.project!.revision, updated.revision);
+  assert.deepEqual(JSON.parse(await fs.readFile(projectPath, "utf8")), updated);
+  console.log(
+    "Catalogue pagination, two route links, GLB, WAV, batch validation, undo/redo, save, RTZ pixels and stale rejection passed",
+  );
+} finally {
+  await second.client.close();
+}
+const third = await launch(["--pack", file("test.rtz")]);
+try {
+  const r = await third.call("asset_inspect", { source, id });
+  assert.equal(r.record.hd, "048bca7c11e0ba1d");
+  console.log("Built RTZ reopened in native reader");
+} finally {
+  await third.client.close();
+}
+if (pack) {
+  const fourth = await launch([
+    "--pack",
+    pack,
+    "--layer",
+    file("test.rtz"),
+    "--write",
+    "--export",
+  ]);
+  let order;
+  try {
+    const { call } = fourth;
+    const { packs } = await call("catalog_open");
+    assert.equal(packs.length, 2);
+    order = packs.map((p) => p.id);
+    const layers = () => call("texture_layers", { source, id });
+    const initial = await layers();
+    assert.equal(initial.layers.length, 3);
+    assert.equal(initial.winner, order[1]);
+    assert.notEqual(initial.layers[1].sha256, initial.layers[2].sha256);
+    await fourth.client.subscribeResource({ uri });
+    const { project } = await call("project_open", { source });
+    assert(project);
+    const observed = await snapshot(fourth.client);
+    assert.equal(observed.project.revision, project.revision);
+    const conflict = await call(
+      "project_history",
+      {
+        source,
+        project: project.id,
+        revision: project.revision - 1,
+        direction: "undo",
+      },
+      "STALE",
+    );
+    assert.equal(conflict.error.currentRevision, project.revision);
+    const ctx = { source, project: project.id, revision: project.revision };
+    const set = async (order: string[], disabled: string[] = []) => {
+      const { token } = await call("changes_preview", {
+        ...ctx,
+        changes: [{ op: "packs", target: "packs", order, disabled }],
+      });
+      await call("changes_finish", { ...ctx, action: "commit", token });
+      ctx.revision++;
+    };
+    await set(order);
+    assert.equal((await layers()).winner, order[0]);
+    await set(order, [order[0]]);
+    assert.equal((await layers()).winner, order[1]);
+    await set(order, order);
+    assert.equal((await layers()).winner, undefined);
+    const again = await call("texture_export", {
+      source,
+      id,
+      layer: "HD",
+      orientation: "preview",
+      file: "original.png",
+    });
+    assert.equal(again.resolved, "Original");
+    await set(order.slice().reverse());
+    assert.equal((await layers()).winner, order[1]);
+    await call("project_save", ctx);
+  } finally {
+    await fourth.client.close();
+  }
+  const fifth = await launch(["--pack", file("test.rtz"), "--layer", pack]);
+  try {
+    const { project } = await fifth.call("project_open", { source });
+    assert(project);
+    assert.deepEqual(project.packs, order.slice().reverse());
+    assert.equal(
+      (await fifth.call("texture_layers", { source, id })).winner,
+      order[1],
+    );
+    console.log(
+      "Pack ordering, disable, fallback, restore and independent reopen passed",
+    );
+  } finally {
+    await fifth.client.close();
+  }
+  const sixth = await launch([
+    "--pack",
+    file("missing.rtz"),
+    "--layer",
+    file("test.rtz"),
+  ]);
+  try {
+    const info = await sixth.call("catalog_open");
+    assert.equal(info.pack, null);
+    assert.equal(info.packs.length, 1);
+    assert(info.warnings.some((w) => w.includes("Optional pack missing")));
+    assert.equal(
+      (await sixth.call("texture_layers", { source, id })).winner,
+      info.packs[0].id,
+    );
+  } finally {
+    await sixth.client.close();
+  }
+}
+if (process.env.TEST_ROOT) console.log(dir);
+else await fs.rm(dir, { recursive: true });

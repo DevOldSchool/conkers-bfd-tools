@@ -1,0 +1,18 @@
+.animation-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+
+  button {
+    pointer-events: auto;
+    position: absolute;
+    transform: translateX(-50%);
+    color: var(--accent);
+    font-size: 12px;
+    background: var(--header);
+    height: 13px;
+    width: 13px;
+    padding: 0;
+  }
+}

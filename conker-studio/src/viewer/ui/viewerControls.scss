@@ -1,0 +1,103 @@
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+  scroll-padding: 5px;
+}
+
+.screenReaderOnly {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.iconButton {
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.labeled {
+  padding: 0 14px;
+  min-height: 38px;
+}
+
+.soft,
+.glass {
+  border: 1px solid var(--line2);
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glassEdge);
+}
+
+.primary,
+.play {
+  background: var(--accent);
+  color: var(--on);
+  font-weight: 620;
+
+  &:hover {
+    background: var(--accent);
+    color: var(--on);
+    filter: brightness(1.08);
+    box-shadow: 0 1px 7px var(--shade);
+  }
+}
+
+.link {
+  color: var(--accent);
+  font-size: 13px;
+  padding: 0 6px;
+}
+
+.rule {
+  display: block;
+  width: 1px;
+  height: 20px;
+  background: var(--rule);
+  margin-inline: 5px;
+  flex-shrink: 0;
+}
+
+.line,
+.labelRow,
+.catalogFoot,
+.helpRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.line {
+  min-height: 36px;
+}
+
+.count {
+  font-weight: 520;
+  font-size: 12px;
+  color: var(--second);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-width: 24px;
+  padding: 2px 6px;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.star {
+  &[aria-pressed="true"] {
+    color: var(--accent);
+  }
+
+  &[aria-pressed="true"] svg {
+    fill: currentColor;
+  }
+}

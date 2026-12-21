@@ -1,0 +1,19 @@
+.studio-ui {
+  .asset-row,
+  .navigation-link {
+    white-space: normal;
+    justify-content: flex-start;
+    text-align: left;
+    overflow-wrap: anywhere;
+    padding: 9px;
+    gap: 11px;
+    background: transparent;
+    border-color: transparent;
+    width: 100%;
+
+    small {
+      margin-top: 2px;
+      font-weight: 450;
+    }
+  }
+}

@@ -1,0 +1,73 @@
+.audio-player canvas {
+  width: 100%;
+  height: clamp(120px, 32vh, 350px);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--line) 0 1px,
+    transparent 1px 10%
+  );
+  border-block: 1px solid var(--line);
+  cursor: crosshair;
+}
+
+/* The playhead and its handle share one sample coordinate. The native
+   range keeps keyboard and drag behavior, including the two endpoints. */
+.audio-timeline {
+  position: relative;
+  flex: none;
+  --handle: 16px;
+  --seek-height: 26px;
+  --seek-gap: 15px;
+
+  canvas {
+    display: block;
+  }
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    left: var(--playhead);
+    transform: translateX(-50%);
+    pointer-events: none;
+    background: var(--ink);
+  }
+
+  &::before {
+    top: 0;
+    bottom: calc(var(--seek-height) + var(--seek-gap));
+    width: 2px;
+  }
+
+  &::after {
+    width: var(--handle);
+    height: var(--handle);
+    bottom: calc((var(--seek-height) - var(--handle)) / 2);
+    border-radius: 50%;
+  }
+}
+
+.studio-ui .audio-timeline input[type="range"] {
+  display: block;
+  width: calc(var(--duration) + var(--handle));
+  margin: var(--seek-gap) 0 0 calc(var(--handle) / -2);
+  height: var(--seek-height);
+  background: linear-gradient(var(--line2), var(--line2)) center /
+    calc(100% - var(--handle)) 3px no-repeat;
+}
+
+.audio-timeline input {
+  &::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--handle);
+    height: var(--handle);
+    background: transparent;
+  }
+
+  &::-moz-range-thumb {
+    width: var(--handle);
+    height: var(--handle);
+    border: none;
+    background: transparent;
+  }
+}

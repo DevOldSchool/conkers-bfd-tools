@@ -1,0 +1,36 @@
+.studio-ui {
+  .build-input,
+  .empty-build-inputs {
+    padding: 10px 14px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+  }
+
+  .build-input {
+    .navigation-link {
+      background: transparent;
+    }
+
+    .asset-thumbnail img {
+      max-width: 100%;
+      max-height: 36px;
+      object-fit: contain;
+    }
+  }
+}
+.studio-ui .package-builder details,
+.asset-library details {
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-ui {
+  summary {
+    cursor: pointer;
+  }
+
+  .package-builder .property-row b {
+    word-break: break-all;
+  }
+}

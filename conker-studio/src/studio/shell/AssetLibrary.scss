@@ -1,0 +1,11 @@
+.studio-ui .asset-library {
+  gap: 7px;
+  padding: 16px 12px;
+}
+
+.asset-library {
+  > h4,
+  > small {
+    margin: 4px 6px;
+  }
+}

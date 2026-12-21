@@ -1,0 +1,244 @@
+@media (max-width: 1200px) {
+  #top nav button {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .animation {
+    grid-template-columns: minmax(0, 1fr) clamp(236px, 28vw, 280px);
+
+    .stage {
+      grid-area: 1/1;
+    }
+
+    aside {
+      grid-area: 1/2;
+      border-right: none;
+      border-left: 1px solid var(--line);
+    }
+  }
+
+  .animationSideTabs {
+    display: flex;
+    margin: 12px 12px 0;
+  }
+
+  .animation {
+    &[data-side="local"] .animationSkeleton,
+    &[data-side="skeleton"] .animationClips {
+      display: none;
+    }
+
+    aside header {
+      padding: 9px 12px;
+      gap: 6px;
+    }
+
+    .jointRow {
+      gap: 6px;
+      padding-left: calc(6px + var(--depth) * 9px);
+
+      &::before {
+        left: calc(var(--depth) * 9px - 4px);
+      }
+    }
+  }
+}
+
+@media (max-width: 920px) {
+  #top .brand span {
+    display: none;
+  }
+}
+
+@container stage (max-width:715px) {
+  .curveControls {
+    gap: 6px;
+  }
+
+  .components {
+    gap: 3px;
+
+    button {
+      font-size: 11px;
+      gap: 3px;
+      padding: 0 4px;
+    }
+  }
+
+  .curveControls {
+    select {
+      font-size: 12px;
+    }
+
+    strong {
+      font-size: 12px;
+    }
+  }
+
+  .animation {
+    .timeline {
+      padding-inline: 12px;
+      --axisGap: 6px;
+      --valueColumn: 53px;
+      --rangeColumn: 96px;
+    }
+
+    .transport {
+      gap: 3px;
+    }
+  }
+}
+
+@container stage (max-width:570px) {
+  .components button {
+    padding: 0 4px;
+  }
+
+  .curveControls select {
+    padding: 3px;
+  }
+
+  .animation .clipTools .editClip {
+    display: none;
+  }
+}
+
+@media (max-height: 755px) {
+  .animation .timeline {
+    gap: 5px;
+    padding-block: 6px;
+  }
+
+  .curves {
+    padding-top: 5px;
+    gap: 6px;
+  }
+
+  .curveRow {
+    height: var(--curveHeight, 94px);
+  }
+
+  .curveBounds {
+    gap: 2px;
+  }
+
+  .animation {
+    .stageTop {
+      padding: 12px 14px 0;
+    }
+
+    .scene {
+      --padT: 64px;
+      --padB: 68px;
+    }
+  }
+}
+
+@media (max-height: 625px) {
+  .curveRow {
+    height: var(--curveHeight, 82px);
+  }
+
+  .jointInfo small {
+    margin: 4px 0;
+    font-size: 11px;
+  }
+
+  .curveBounds button {
+    min-height: 26px;
+    padding: 0 5px;
+  }
+
+  .animation {
+    .timeline {
+      gap: 3px;
+    }
+
+    .scene {
+      --padT: 54px;
+      --padB: 55px;
+    }
+  }
+}
+
+@media (max-width: 740px) {
+  .animation {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(530px, 67vh) minmax(310px, 1fr);
+    overflow-y: auto;
+
+    aside {
+      grid-area: 2/1;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .zen .animation {
+    grid-template-rows: 100%;
+  }
+
+  #top nav {
+    button {
+      padding-inline: 6px;
+    }
+
+    button svg {
+      display: none;
+    }
+  }
+}
+
+@media (max-width: 565px) {
+  #top .brand {
+    display: none;
+  }
+
+  #top {
+    padding: 0 4px;
+    grid-template-columns: 1fr auto;
+
+    nav {
+      justify-self: start;
+
+      button {
+        font-size: 12px;
+        gap: 0;
+        padding-inline: 5px;
+      }
+    }
+
+    .utilities button {
+      min-width: 27px;
+      width: 27px;
+    }
+  }
+
+  .animation .stage {
+    min-height: 620px;
+  }
+
+  .animation {
+    grid-template-rows: minmax(620px, 72vh) minmax(460px, 1fr);
+
+    .scene {
+      --padT: 64px;
+      --padB: 58px;
+    }
+  }
+
+  .curveRow {
+    height: 104px;
+  }
+
+  .curveControls {
+    flex-wrap: wrap;
+  }
+
+  .components {
+    justify-content: space-between;
+    width: 100%;
+  }
+}

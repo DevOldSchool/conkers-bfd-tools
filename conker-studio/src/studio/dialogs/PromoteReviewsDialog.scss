@@ -1,0 +1,19 @@
+.review-selection-list {
+  max-height: 45vh;
+  overflow: auto;
+  margin: 8px 0 12px;
+
+  label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 8px;
+    border-bottom: 1px solid #34383c;
+    overflow-wrap: anywhere;
+  }
+
+  small {
+    display: block;
+    margin-top: 4px;
+  }
+}

@@ -1,0 +1,36 @@
+.filmBar:has(#motionCategory, #uniqueClips) {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+
+#motionCategory {
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  padding: 0 5px;
+  height: 34px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.uniqueClips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+
+  input {
+    accent-color: var(--accent);
+    margin: 0;
+  }
+}
+
+.filmText small {
+  white-space: nowrap;
+}
+
+.filmstrip:has(#motionCategory) .filmCards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 146px), 1fr));
+}

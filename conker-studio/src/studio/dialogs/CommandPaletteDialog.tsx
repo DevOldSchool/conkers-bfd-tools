@@ -1,0 +1,143 @@
+import { useStudio } from "../StudioContext.ts";
+import { Button } from "../../components/Button/Button.tsx";
+import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { sceneAction } from "../scenes/scene-edit.tsx";
+import { useState } from "react";
+import { spaces } from "../catalog.ts";
+
+export function CommandPaletteDialog() {
+  const studio = useStudio();
+  const [query, setQuery] = useState("");
+  type Action = [
+    label: string,
+    run: () => unknown,
+    shortcut?: string | null,
+    disabledReason?: string,
+  ];
+  const actions: Action[] = [
+    ...spaces.map<Action>((key, i) => [
+      key,
+      () => studio.navigate({ space: i }),
+      "⌘ " + (i + 1),
+    ]),
+    ["Assets", () => studio.open("assets"), "⌘ K"],
+    ["Open project", () => studio.switchProject("open"), "⌘ O"],
+    ["Save", () => studio.save(), "⌘ S"],
+    ["Project changes", () => studio.open("changes")],
+    ["Settings", () => studio.open("layout"), "⌘ ,"],
+    ["Problems & output", () => studio.open("issues")],
+    ["New view", () => studio.navigate({ duplicate: true })],
+    [
+      "Close view",
+      () => {
+        studio.open(null);
+        studio.navigation.closeTab();
+      },
+      null,
+      studio.tabs[studio.space].length === 1 ? "Only view" : "",
+    ],
+    [
+      "Reopen view",
+      () => {
+        return studio.navigation.reopenClosedTab();
+      },
+      null,
+      !studio.navigation.history.closed.length ? "No closed views" : "",
+    ],
+    [
+      "Back",
+      () => {
+        studio.open(null);
+        studio.navigation.navigateHistory("back");
+      },
+      "⌥ ←",
+      !studio.navigation.history.back.length ? "No earlier view" : "",
+    ],
+    [
+      "Forward",
+      () => {
+        studio.open(null);
+        studio.navigation.navigateHistory("forward");
+      },
+      "⌥ →",
+      !studio.navigation.history.forward.length ? "No next view" : "",
+    ],
+  ];
+  const tabs = studio.tabs[studio.space],
+    idx = tabs.indexOf(studio.tab);
+  for (const n of [-1, 1]) {
+    actions.push([
+      "Move view " + (n < 0 ? "left" : "right"),
+      () => {
+        studio.navigation.moveTab(studio.tab.uid, idx + n);
+        studio.open(null);
+      },
+      "⌥ ⇧ " + (n < 0 ? "←" : "→"),
+      !tabs[idx + n] ? "At edge" : "",
+    ]);
+  }
+
+  if (studio.newWindow) {
+    actions.push([
+      "Move view to new window",
+      async () => {
+        await studio.newWindow();
+        if (tabs.length > 1) {
+          await studio.navigation.closeTab();
+        }
+      },
+      null,
+      tabs.length < 2 ? "Keep one view open" : "",
+    ]);
+  }
+
+  if (studio.space === 3) {
+    actions.push([
+      "Place asset",
+      () => sceneAction(studio, "place"),
+      (localStorage.getItem("studio-place") || "p").toUpperCase(),
+      studio.tab.edit ? "" : "Enter Edit first",
+    ]);
+  }
+
+  const results = actions.filter(([label]) =>
+    label.toLowerCase().includes(query.toLowerCase()),
+  );
+  return (
+    <>
+      <input
+        type="search"
+        aria-label="Search commands"
+        placeholder="Search commands"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !results.length) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          const [, run, , disabledReason] = results[0];
+          if (!disabledReason) {
+            studio.run(run);
+          }
+        }}
+      />
+      <ExpandableList
+        key={query}
+        rows={results}
+        render={([label, run, shortcut, disabledReason]) => (
+          <Button
+            key={label}
+            className="navigation-link"
+            disabled={!!disabledReason}
+            onClick={run}
+          >
+            {label} <span className="flexible-spacer" />
+            {disabledReason || shortcut}
+          </Button>
+        )}
+      />
+    </>
+  );
+}

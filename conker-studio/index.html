@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Conker Studio</title>
+    <link rel="stylesheet" href="/src/viewer/styles/viewer.scss" />
+  </head>
+  <body>
+    <div id="suite"></div>
+    <section id="models">
+      <header id="top"></header>
+      <main id="desk"></main>
+    </section>
+    <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+    <div
+      id="live"
+      class="screenReaderOnly"
+      role="status"
+      aria-live="polite"
+    ></div>
+    <div id="notice" role="status" hidden></div>
+    <input type="file" id="textureFile" accept="image/png" hidden />
+    <div id="launch"></div>
+    <script type="module" src="/src/startup.ts"></script>
+  </body>
+</html>

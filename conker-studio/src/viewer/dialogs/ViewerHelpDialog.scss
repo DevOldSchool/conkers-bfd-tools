@@ -1,0 +1,10 @@
+.helpRow {
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+  color: var(--second);
+  font-size: 13px;
+
+  + p {
+    margin-top: 14px;
+  }
+}

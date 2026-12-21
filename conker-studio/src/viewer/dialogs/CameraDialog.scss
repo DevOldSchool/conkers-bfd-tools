@@ -1,0 +1,62 @@
+.cameraPanel {
+  inset: auto auto 20px 20px;
+  margin: 0;
+  width: min(330px, 94vw);
+
+  &::backdrop {
+    backdrop-filter: none;
+    background: #03061026;
+  }
+}
+
+.cameraChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.moveSets,
+.moveZoom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  margin-block: 6px 20px;
+}
+
+.moveZoom {
+  margin: 0;
+  gap: 6px;
+}
+
+.arrows {
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(3, 40px);
+  gap: 2px;
+
+  button {
+    width: 40px;
+    height: 40px;
+
+    &:nth-child(1) {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    &:nth-child(2) {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    &:nth-child(3) {
+      grid-column: 3;
+      grid-row: 2;
+    }
+
+    &:nth-child(4) {
+      grid-column: 2;
+      grid-row: 3;
+    }
+  }
+}

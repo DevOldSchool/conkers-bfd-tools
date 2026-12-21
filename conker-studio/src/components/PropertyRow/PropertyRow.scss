@@ -1,0 +1,20 @@
+.property-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+
+  b {
+    color: var(--ink);
+    font-weight: 500;
+    max-width: 66%;
+    text-align: right;
+  }
+
+  input {
+    max-width: 95px;
+  }
+}

@@ -1,0 +1,51 @@
+/* The fourth workspace shares Studio's work surface and camera controls. */
+.animation {
+  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
+  grid-template-rows: 100%;
+}
+
+.zen .animation {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.animationClips,
+.animationSkeleton {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.animationClips {
+  border-right: 1px solid var(--line);
+}
+
+.animationSkeleton {
+  border-left: 1px solid var(--line);
+}
+
+.animation aside header {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.animationSideTabs {
+  display: none;
+}
+
+.animation aside header {
+  .soft {
+    font-size: 13px;
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .search {
+    min-width: 0;
+
+    input {
+      font-size: 13px;
+    }
+  }
+}

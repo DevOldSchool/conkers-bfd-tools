@@ -1,0 +1,17 @@
+.savedRow .thumb {
+  width: 77px;
+  height: 54px;
+
+  canvas {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}
+
+@media (max-width: 430px) {
+  .savedRow .thumb {
+    width: 55px;
+    height: 42px;
+  }
+}

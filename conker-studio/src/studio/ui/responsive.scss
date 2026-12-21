@@ -1,0 +1,65 @@
+@media (max-width: 1150px) {
+  .studio-ui {
+    .studio-brand {
+      font-size: 14px;
+    }
+
+    .workspace-navigation .studio-button,
+    .view-toolbar .studio-button {
+      padding: 4px 6px;
+      font-size: 12px;
+    }
+
+    .workspace-navigation .studio-button .studio-icon,
+    .view-toolbar .studio-button:not(:only-child) .studio-icon {
+      display: none;
+    }
+
+    .studio-button:has(> .studio-icon:only-child) .studio-icon {
+      display: flex;
+    }
+
+    .inspector-tabs {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .inspector-content,
+    .asset-library {
+      padding: 10px;
+    }
+
+    .view-toolbar .segmented-control .studio-button {
+      padding: 3px;
+    }
+  }
+}
+
+@media (max-width: 880px) {
+  .studio-ui {
+    .studio-brand {
+      display: none;
+    }
+
+    .status-bar {
+      small {
+        display: none;
+      }
+
+      .studio-button {
+        padding: 3px;
+        font-size: 11px;
+      }
+    }
+
+    .workspace-tabs {
+      min-width: 74px;
+    }
+
+    .workspace-layout {
+      grid-template-columns: min(var(--sl), 24vw) 1px minmax(0, 1fr) 1px min(
+          var(--sr),
+          29vw
+        );
+    }
+  }
+}

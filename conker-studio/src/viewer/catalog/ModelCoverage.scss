@@ -1,0 +1,52 @@
+.filterGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filterGroup .coverageFilterButton,
+.browse .bankFilterButton {
+  border-radius: 7px;
+  min-height: 36px;
+  padding-inline: 12px;
+  gap: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.coverageFilterButton[aria-pressed="true"],
+.browse .bankFilterButton[aria-pressed="true"],
+.clearCoverage,
+.mapToolbar button[aria-pressed="true"],
+.filmBar [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accentDim);
+  background: var(--accentSoft);
+}
+
+.coverageFilterButton:hover,
+.browse .bankFilterButton:hover,
+.soft:hover {
+  background: var(--hover);
+}
+
+.clearCoverage {
+  font-size: 12px;
+  padding-inline: 8px;
+  gap: 4px;
+}
+
+.coverageTag {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+
+  &.partial,
+  &.original {
+    color: var(--accent);
+    font-weight: 570;
+  }
+}

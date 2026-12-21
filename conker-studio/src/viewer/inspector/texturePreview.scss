@@ -1,0 +1,10 @@
+.trialActive {
+  background: var(--accentSoft);
+  color: var(--accent);
+  font-size: 13px;
+  margin-top: -8px;
+
+  svg:last-child {
+    margin-left: auto;
+  }
+}

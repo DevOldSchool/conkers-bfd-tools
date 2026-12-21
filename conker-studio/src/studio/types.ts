@@ -1,0 +1,403 @@
+import type { motionInfo } from "../models/animationNames.ts";
+export type Vertex = number[];
+export type Part = {
+  original?: {
+    data: Uint8Array | Uint8ClampedArray;
+    w: number;
+    h: number;
+  } | null;
+  indices: number[];
+  vertices: Vertex[];
+  image: string;
+  texture: number;
+  wrap: number[];
+  width?: number;
+  height?: number;
+};
+export type Mesh = {
+  parts: Part[];
+  id: string;
+  joints: [number, number[], number[]][];
+  clips: string[];
+};
+export interface Config {
+  version: string;
+  target: string;
+  dependencies: string[];
+  inputs: string[];
+}
+export interface Review {
+  name: string;
+  tags: string;
+  description: string;
+  confirmed: boolean;
+  author: string;
+}
+export interface Caption {
+  script?: string;
+  descriptive?: boolean;
+  stream?: string;
+  start: number;
+  end: number;
+  text: string;
+  index?: number;
+  page?: number;
+}
+export interface Pose {
+  position: number[];
+  rotation: number[];
+}
+export interface Member extends Pose {
+  id: string;
+  model: string;
+  scale: number[];
+}
+export interface Draft extends Pose {
+  scene: number;
+  members: Member[];
+}
+export interface AudioEdit {
+  kind: "audio";
+  rate: number;
+  frames: number;
+  channels: number;
+  wav: string | null;
+  sha256: string | null;
+  trim: number[];
+  loop: number[] | null;
+  subtitles?: Caption[];
+}
+export interface TextureEdit {
+  png: string;
+  sha256: string;
+  hash: string;
+  orientation: string;
+  width: number;
+  height: number;
+  alpha: boolean;
+}
+export interface MeshEdit {
+  kind: "mesh";
+  sha256: string;
+  points: number[][];
+}
+export interface Transform extends Pose {
+  scale: number[];
+  dimensions: number[];
+}
+type EditFields =
+  | keyof MeshEdit
+  | keyof TextureEdit
+  | keyof AudioEdit
+  | keyof Transform
+  | keyof Draft;
+type Only<T> = T & Partial<Record<Exclude<EditFields, keyof T>, never>>;
+// A persisted override belongs to one family only. The asset ID and validation determine which fields are present.
+export type Edit =
+  | Only<MeshEdit>
+  | Only<TextureEdit>
+  | Only<AudioEdit>
+  | Only<Partial<Transform>>
+  | Only<Draft>;
+export type Change = {
+  target: string;
+  value:
+    | Partial<Transform>
+    | Draft
+    | MeshEdit
+    | TextureEdit
+    | AudioEdit
+    | Config
+    | Omit<Review, "author">
+    | { order: string[]; disabled?: string[] }
+    | null;
+};
+export interface Project {
+  id: string;
+  format: number;
+  name: string;
+  revision: number;
+  source: string;
+  packs: string[];
+  disabledPacks: string[];
+  reviews: Record<string, Review>;
+  edits: Record<string, Edit>;
+  authors: Record<string, string>;
+  configs: Record<string, Config>;
+}
+export type HistoryEntry =
+  | Transaction
+  | { label: string; targets?: never; before?: never; after?: never };
+export interface Transaction {
+  before: Project;
+  after: Project;
+  targets: string[];
+  label: string;
+  author: string;
+}
+export interface Tab {
+  uid: number;
+  space: number;
+  id: string;
+  query: string;
+  scroll: number;
+  listLimit: number;
+  inspector: string;
+  layers: Record<string, boolean>;
+  zoom: number;
+  angle: number;
+  tilt: number;
+  config: string;
+  channel: string;
+  layer: string;
+  time: number;
+  kind?: string;
+  category?: string;
+  status?: string;
+  route?: string | null;
+  page?: string;
+  part?: number;
+  texture?: string;
+  edit?: boolean;
+  selection?: string[];
+  snap?: number;
+  locks?: string[];
+  model?: ReturnType<typeof import("./desktopViewer.ts").modelViewer> extends {
+    snapshot: () => infer S;
+  }
+    ? S
+    : never;
+  center?: number[] | null;
+  distance?: number | null;
+  previewModel?: string | null;
+  previewCamera?: Partial<Tab> | null;
+  surface?: string;
+  meshTemp?: Awaited<
+    ReturnType<typeof import("./models/mesh.ts").compareGlb>
+  > | null;
+  audioTemp?: AudioEdit | null;
+  audioLayer?: string | null;
+  range?: number[] | null;
+  timing?: Caption[] | null;
+  loop?: boolean;
+  mute?: boolean;
+  nativeEvent?: string;
+  temp?: TextureEdit | null;
+  paused?: boolean;
+  grid?: boolean;
+  original?: boolean;
+  axis?: "local" | "world";
+  tool?: "translate" | "rotate" | "scale";
+  faces?: string;
+  tiles?: boolean;
+  compare?: string[] | null;
+  bookmark?: Partial<Tab> | null;
+}
+export interface Layer {
+  error?: string;
+  id: string;
+  name: string;
+  selected: Record<string, string>;
+  matches?: Record<string, string[]>;
+}
+export interface Item {
+  linked: number;
+  tex: number[];
+  name: string;
+  nameHint?: string;
+  aliases?: string[];
+  materials: string[];
+  routes: string[];
+  total: number;
+  tris: number;
+  hd: number;
+  vertexCounts: number[];
+  routeTable?: number;
+  clips: string[];
+  model: string;
+}
+export interface Data {
+  items: Record<string, Item>;
+  png: Record<string, boolean> | string[];
+  sourceId: string;
+  source?: string;
+  problems: string[];
+  hashes: Record<string, string[]>;
+  selected?: Record<string, string>;
+  imageHashes?: Record<string, string[]>;
+  packId?: string;
+  layers?: Layer[];
+  hdFiles?: Record<string, string>;
+}
+export interface Edge {
+  from: string;
+  to: string;
+  role: string;
+  evidence: string;
+  event?: string | number;
+  part?: number;
+  time?: number;
+  tick?: number;
+  seconds?: number;
+  action?: number;
+  via?: string;
+  offset?: number;
+}
+export interface RouteEvent {
+  id: string;
+  time: number;
+  index: number;
+  op: number;
+  arg: number;
+  meaning: string;
+  flags?: number;
+  sound?: number;
+  target?: string;
+  attachments?: {
+    kind: number;
+    entry: number;
+    updater: number;
+    prop: string | null;
+  }[];
+}
+export interface Playback {
+  script: string;
+  scene: string;
+  event: string;
+  tick: number;
+  evidence: string;
+  speaker: null;
+  lines: Caption[];
+}
+export interface TextureInfo {
+  id: number;
+  name: string;
+  fmt: number;
+  size: number;
+  w: number;
+  h: number;
+  start: number;
+  palette: number | null;
+  loads: number[][];
+  opaque: boolean;
+}
+export interface AudioInfo {
+  book: number[];
+  order: number;
+  rate: number;
+  frames: number;
+  sample: string;
+  slot: number;
+  instrument: number;
+  format: string;
+  loop: number[];
+  keys: number[];
+  gain: number[];
+  envelope: number[];
+  bytes: number;
+  offset: number;
+  channels: number;
+  cues: number[];
+}
+// Flattened catalog projection. Consumers select by kind before accessing family-specific metadata.
+export interface Asset extends AudioInfo, Transform {
+  bank: number;
+  activation: number;
+  flags: number;
+  disabled: boolean;
+  heading: number;
+  id: string;
+  label: string;
+  kind: string;
+  space: number;
+  search: string;
+  review?: Review;
+  native: number;
+  key: string;
+  model: string;
+  tris: number;
+  parts: number;
+  clips: number;
+  archive: number;
+  pair: number;
+  logical: number | null;
+  table: number | null;
+  events: RouteEvent[];
+  eventStatus: string;
+  name: ReturnType<typeof motionInfo>;
+  image: string;
+  category: string;
+  hashes: string[];
+  hd?: string;
+  winner?: string;
+  candidates: { name: string; id: string; hash: string }[];
+  scenery?: boolean;
+  w: number;
+  h: number;
+  details: TextureInfo;
+  level: number;
+  frame: number;
+  family: string;
+  character: string;
+  bottom: boolean;
+  scene: number;
+  index: number;
+  verified: boolean;
+  parameter: number;
+  action: number;
+  initialState: number;
+  shape: number;
+  type: number;
+  mode: number;
+  radius: number;
+  angles: number[];
+  selector: number;
+  sprite: number;
+  handler: string;
+  callbacks: string[];
+  drawEnabled: boolean;
+  collisionIncluded: boolean;
+  spinRate: number;
+  rippleRadius: number;
+  tileOrbit: { rate: number; s: number; t: number };
+  tileScroll: { texture: number; s: number; t: number };
+  textureSequence: { frames: number[]; period: number; bounce: boolean };
+  members: Member[];
+  world: Member[];
+  playbacks?: Playback[];
+  eventsAudio: {
+    tick: number;
+    track: number;
+    position: number;
+    action: number;
+    op: number;
+    target: number;
+  }[];
+  texts: string[];
+  selectors: number[];
+  scenes: number[];
+  scriptRequests: number[][];
+  entrypoints: number[];
+  count: number;
+  file: string;
+  tracks: number;
+  programs: number;
+}
+type NativeScene = Pick<Asset, "kind" | "index" | "scene"> &
+  Partial<Omit<Asset, "members">> & { members?: number[][] };
+export interface NativeIndex {
+  source: string;
+  issues: string[];
+  textures: TextureInfo[];
+  pictures: Asset[];
+  audio: AudioInfo[];
+  logic: Asset[];
+  scenes: NativeScene[];
+  tables: Record<number, Record<number, [number, number[][]]>>;
+  attachments: Record<number, number[][]>;
+  level_faces: Record<string, number[]>;
+  level_decals: Record<string, number[]>;
+  pinned: Record<string, number[][]>;
+  scene_alpha: Record<string, Record<number, number[]>>;
+}
+export type Catalog = ReturnType<typeof import("./catalog.ts").createCatalog>;

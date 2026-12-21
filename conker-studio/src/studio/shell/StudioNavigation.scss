@@ -1,0 +1,66 @@
+@use "sass:meta";
+.studio-ui {
+  .workspace-navigation,
+  .view-toolbar,
+  .status-bar {
+    grid-column: 1;
+    gap: 5px;
+    background: var(--header);
+    scrollbar-width: none;
+  }
+
+  .workspace-navigation {
+    grid-row: 1;
+  }
+
+  .view-toolbar {
+    grid-row: 2;
+    background: var(--panel);
+  }
+
+  @include meta.load-css("StudioStatusBar");
+  :is(
+      .workspace-navigation,
+      .view-toolbar,
+      .status-bar,
+      .segmented-control,
+      .workspace-tabs
+    )
+    .studio-button {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  :is(
+      .workspace-navigation,
+      .view-toolbar,
+      .status-bar,
+      .segmented-control,
+      .workspace-tabs
+    )
+    .studio-button[aria-pressed="true"] {
+    background: var(--accentSoft);
+    border-color: var(--accentDim);
+  }
+
+  .workspace-navigation .studio-button {
+    min-height: 36px;
+    font-size: 14px;
+  }
+
+  .studio-brand {
+    font-size: 17px;
+    margin-right: 10px;
+    letter-spacing: -0.6px;
+    white-space: nowrap;
+    flex: none;
+  }
+}
+.studio-brand .studio-icon {
+  color: var(--accent);
+
+  svg {
+    height: 22px;
+    width: 22px;
+  }
+}

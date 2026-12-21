@@ -1,0 +1,186 @@
+/* Details, proposal review and bookmarks */
+.editDialog,
+.savedDialog {
+  width: min(510px, 94vw);
+}
+
+.editDialog .dialogBody,
+.savedDialog .dialogBody,
+.loopDialog .dialogBody {
+  padding: 18px 22px 20px;
+}
+
+.assetRef,
+.newView,
+.savedRow,
+.restoreView,
+.formActions,
+.checkField,
+.reviewFooter,
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.assetRef {
+  border-radius: 9px;
+  gap: 13px;
+  padding: 11px 13px;
+  background: var(--rail);
+  margin-bottom: 17px;
+
+  .refIcon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 41px;
+    height: 41px;
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--second);
+  }
+}
+
+.assetRef > div,
+.savedRow span:not(.thumb) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.assetRef small {
+  font: 12px/1.5 var(--mono);
+}
+
+.motionEvidence {
+  color: var(--second);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.reviewFields {
+  display: grid;
+  gap: 15px;
+}
+
+.reviewFields label,
+.loopFields label,
+#saveView label {
+  font-size: 13px;
+  font-weight: 570;
+  color: var(--ink);
+}
+
+.reviewFields label > small {
+  float: right;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.field {
+  display: block;
+  border-radius: 8px;
+  background: var(--rail);
+  border: 1px solid var(--edge);
+  margin-top: 6px;
+  padding: 9px 11px;
+  color: var(--ink);
+  min-height: 40px;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  resize: vertical;
+
+  &::placeholder {
+    color: var(--muted);
+  }
+}
+
+.suggestion {
+  margin-top: -15px;
+  margin-bottom: -9px;
+  font-size: 12.5px;
+  color: var(--muted);
+  gap: 4px;
+
+  button {
+    font-size: 12.5px;
+  }
+}
+
+.checkField {
+  align-items: start;
+  cursor: pointer;
+  gap: 10px;
+
+  input[type="checkbox"] {
+    margin: 1px 0 0;
+    flex-shrink: 0;
+  }
+
+  small {
+    display: block;
+    font-weight: 400;
+    margin-top: 2px;
+  }
+}
+
+.formActions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 4px;
+
+  .link {
+    margin-right: auto;
+  }
+}
+
+.reviewFooter {
+  border-top: 1px solid var(--line);
+  margin-top: 19px;
+  justify-content: space-between;
+  padding-top: 13px;
+
+  small {
+    font-size: 12px;
+  }
+
+  .link {
+    max-width: 50%;
+    min-height: 34px;
+    padding: 0 4px;
+  }
+}
+
+.proposalList,
+.savedList {
+  margin-bottom: 16px;
+}
+
+.savedList {
+  display: grid;
+  gap: 3px;
+}
+
+.proposalList {
+  > div {
+    display: grid;
+    gap: 4px;
+    border-block-start: 1px solid var(--line);
+    padding: 11px 0;
+    overflow-wrap: anywhere;
+  }
+
+  span {
+    font-size: 13px;
+    color: var(--second);
+  }
+
+  p {
+    white-space: pre-line;
+  }
+}

@@ -1,0 +1,24 @@
+.modelDialog {
+  .catalog {
+    border: none;
+    height: min(74vh, 660px);
+  }
+
+  .catalogHead > .line h2 {
+    font-size: 14px;
+  }
+}
+
+.modelDialog .dialogBody,
+.inspectorDialog .dialogBody {
+  padding: 0;
+}
+
+.inspectorDialog .inspector {
+  border: none;
+  max-height: 76vh;
+
+  > .line:first-child h2 {
+    font-size: 14px;
+  }
+}
