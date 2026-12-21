@@ -60,7 +60,21 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/vie
 npm run bundle
 ```
 
-The bundle target above is for macOS. Run `npm run tauri dev` for development. Keep ROMs, generated caches, exports and packs outside the checkout.
+The optional path remapping above uses a POSIX shell. In PowerShell run `npm ci` and `npm run bundle` without the export line. Run `npm run tauri dev` for development. Keep ROMs, generated caches, exports and packs outside the checkout.
+
+### Platform builds
+
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for the host OS. Use `npm run desktop` for an unpackaged release or `npm run bundle` to build the host package under `src-tauri/target/release/bundle/`.
+
+| Host | Build requirements | Package |
+| --- | --- | --- |
+| macOS | Xcode command line tools | `macos/Conker Studio.app`, ad hoc signed for local use |
+| Windows | MSVC C++ build tools, Windows SDK and WebView2 | `nsis/*.exe`, includes the WebView2 offline installer |
+| Ubuntu 24.04 | WebKitGTK 4.1, GTK and build libraries listed in the [desktop workflow](../.github/workflows/desktop.yml) | `deb/*.deb` |
+
+Windows and Linux targets are experimental. Packaging can download build tools and the WebView2 installer. Studio runs offline. Native menu integration is macOS-only. Live MCP attachment uses Unix sockets. Use standalone stdio on Windows.
+
+The workflow runs asset-free tests and packages each host without publishing installers. Before claiming runtime support, install the package on that OS and check file dialogs, WebGL rendering, audio, project save and recovery, export, and a second launch with a warm cache. Use disposable projects and locally supplied inputs.
 
 ## Finding animations
 

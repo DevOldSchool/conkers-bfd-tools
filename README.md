@@ -14,7 +14,7 @@ npm ci
 npm run tauri dev
 ```
 
-For a release executable use `npm run desktop`. On macOS, `npm run bundle` creates `src-tauri/target/release/bundle/macos/Conker Studio.app` with an ad hoc signature for local use. Choose your ROM, and optionally an RT64 v5 pack. You can inspect and export assets before creating a project.
+For a release executable use `npm run desktop`. For a native package use `npm run bundle` on the target OS. See [platform builds](conker-studio/README.md#platform-builds) for prerequisites, outputs and verification limits. Choose your ROM, and optionally an RT64 v5 pack. You can inspect and export assets before creating a project.
 
 - [Editor guide and file format](conker-studio/STUDIO.md) covers navigation, edits, validation, packaging and recovery.
 - [Model and animation guide](conker-studio/README.md) covers the Models workspace, decoder, GLB exports and regression checks.
