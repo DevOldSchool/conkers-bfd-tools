@@ -820,12 +820,14 @@ try {
   await wait(() => studio.revision === 2 && !studio.busy);
   await click("Inspect");
   await click("Mod Builder");
-  await page.evaluate(() => studio.edit("undo"));
+  await nativeMenu("undo");
+  await wait(() => studio.revision === 3 && !studio.busy);
   assert.equal(
     await page.evaluate(() => !!studio.edited["placement:1:0"]),
     false,
   );
-  await page.evaluate(() => studio.edit("redo"));
+  await nativeMenu("redo");
+  await wait(() => studio.revision === 4 && !studio.busy);
   assert.equal(
     await page.evaluate(() => studio.edited["placement:1:0"].position![0]),
     310,
@@ -1224,6 +1226,17 @@ try {
     "Five workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
-  library.close();
-  await browser.close();
+  // Drain pending asset requests before terminating the shared reader.
+  try {
+    await Promise.all(
+      browser
+        .contexts()
+        .flatMap((context) =>
+          context.pages().map((page) => page.unrouteAll({ behavior: "wait" })),
+        ),
+    );
+  } finally {
+    library.close();
+    await browser.close();
+  }
 }

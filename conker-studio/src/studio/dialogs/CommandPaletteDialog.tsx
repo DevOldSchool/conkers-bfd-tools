@@ -7,6 +7,9 @@ import { spaces } from "../catalog.ts";
 
 export function CommandPaletteDialog() {
   const studio = useStudio();
+  const mac = navigator.platform.startsWith("Mac");
+  const primary = mac ? "⌘ " : "Ctrl+";
+  const alt = mac ? "⌥ " : "Alt+";
   const [query, setQuery] = useState("");
   type Action = [
     label: string,
@@ -18,13 +21,13 @@ export function CommandPaletteDialog() {
     ...spaces.map<Action>((key, i) => [
       key,
       () => studio.navigate({ space: i }),
-      "⌘ " + (i + 1),
+      primary + (i + 1),
     ]),
-    ["Assets", () => studio.open("assets"), "⌘ K"],
-    ["Open project", () => studio.switchProject("open"), "⌘ O"],
-    ["Save", () => studio.save(), "⌘ S"],
+    ["Assets", () => studio.open("assets"), primary + "K"],
+    ["Open project", () => studio.switchProject("open"), primary + "O"],
+    ["Save", () => studio.save(), primary + "S"],
     ["Project changes", () => studio.open("changes")],
-    ["Settings", () => studio.open("layout"), "⌘ ,"],
+    ["Settings", () => studio.open("layout"), primary + ","],
     ["Problems & output", () => studio.open("issues")],
     ["New view", () => studio.navigate({ duplicate: true })],
     [
@@ -50,7 +53,7 @@ export function CommandPaletteDialog() {
         studio.open(null);
         studio.navigation.navigateHistory("back");
       },
-      "⌥ ←",
+      alt + "←",
       !studio.navigation.history.back.length ? "No earlier view" : "",
     ],
     [
@@ -59,7 +62,7 @@ export function CommandPaletteDialog() {
         studio.open(null);
         studio.navigation.navigateHistory("forward");
       },
-      "⌥ →",
+      alt + "→",
       !studio.navigation.history.forward.length ? "No next view" : "",
     ],
   ];
@@ -72,7 +75,7 @@ export function CommandPaletteDialog() {
         studio.navigation.moveTab(studio.tab.uid, idx + n);
         studio.open(null);
       },
-      "⌥ ⇧ " + (n < 0 ? "←" : "→"),
+      alt + (mac ? "⇧ " : "Shift+") + (n < 0 ? "←" : "→"),
       !tabs[idx + n] ? "At edge" : "",
     ]);
   }

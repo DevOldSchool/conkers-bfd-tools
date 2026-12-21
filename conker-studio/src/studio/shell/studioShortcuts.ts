@@ -11,6 +11,13 @@ export function handleStudioMenu(c: StudioController, action: string) {
   if (/^workspace-[1-5]$/.test(action))
     return c.navigate({ space: Number(action.at(-1)) - 1 });
   switch (action) {
+    case "undo":
+    case "redo":
+      if (c.session && !c.readOnly) {
+        return c.edit(action);
+      }
+
+      return;
     case "settings":
       return c.open("layout");
     case "new":
