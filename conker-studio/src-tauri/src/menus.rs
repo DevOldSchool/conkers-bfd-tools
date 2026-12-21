@@ -20,6 +20,7 @@ const WORKSPACES: &[Entry] = &[
     ("workspace-4", "Scenes", Some("CmdOrCtrl+4")),
     ("workspace-5", "Mod Builder", Some("CmdOrCtrl+5")),
 ];
+const CREDITS: &[Entry] = &[("credits", "Credits && Licenses…", None)];
 const TOOLS: &[Entry] = &[
     ("assets", "Find Asset…", Some("CmdOrCtrl+K")),
     ("commands", "Command Palette…", None),
@@ -62,6 +63,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             continue;
         }
         match sub.text()?.as_str() {
+            "Help" => insert(app, sub, 0, CREDITS)?,
             "File" => {
                 sub.insert(&PredefinedMenuItem::separator(app)?, 0)?;
                 insert(app, sub, 0, PROJECT)?;
@@ -110,6 +112,7 @@ fn build_desktop(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let about = AboutMetadata {
         name: Some(app.package_info().name.clone()),
         version: Some(app.package_info().version.to_string()),
+        copyright: app.config().bundle.copyright.clone(),
         ..Default::default()
     };
     let help = Submenu::with_items(
@@ -122,6 +125,7 @@ fn build_desktop(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             Some(about),
         )?],
     )?;
+    insert(app, &help, 0, CREDITS)?;
     Menu::with_items(app, &[&file, &edit, &view, &help])
 }
 

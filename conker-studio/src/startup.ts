@@ -7,6 +7,29 @@ window.addEventListener("error", (e) =>
 );
 window.addEventListener("unhandledrejection", (e) => report(String(e.reason)));
 
+window.addEventListener("studio-menu", (event) => {
+  if (!(event instanceof CustomEvent)) return;
+  if (event.detail === "credits") {
+    event.stopImmediatePropagation();
+    void import("./studio/dialogs/CreditsDialog.tsx").then((m) =>
+      m.showCredits(),
+    );
+  } else if (document.querySelector(".studio-credits[open]")) {
+    event.stopImmediatePropagation();
+  }
+});
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest(".studio-credits")
+    )
+      event.stopImmediatePropagation();
+  },
+  true,
+);
+
 // Ask Rust for its in-flight import while the GPU module is being fetched.
 // Only mount the picker for incomplete sources, errors or longer imports.
 async function initialCatalog(webgl2?: boolean): Promise<Catalog | null> {

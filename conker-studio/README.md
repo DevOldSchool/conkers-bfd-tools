@@ -4,6 +4,10 @@ This guide covers the Models workspace in Conker Studio. Start with the [editor 
 
 Open a US retail ROM locally and inspect the models in Gallery, Studio, Animation or synchronized Compare. The desktop app works offline. It includes a self-contained decoder. No separate Python installation, recomp process, prepared library or RT64 texture dump is needed.
 
+![The Models workspace with the library, viewport and parts inspector](docs/screenshots/models.png)
+
+See [game content and ownership](../README.md#game-content-and-ownership) for what Studio includes and what you supply locally.
+
 ## Getting started
 
 Choose **ROM & HD pack** to change inputs. The viewer reuses successful choices and checks the recomp data folder for a missing selection. It looks under the platform local data directory in `ConkersBadFurDayRecompiled/conker-recomp-data`, then in `conker-recomp-data` under the working directory and beside the executable.
@@ -30,6 +34,8 @@ The generator joins a gallery card to its validation render case and checks the 
 Run `node tests/model-names.ts` to check naming and search without a ROM. Run `python3 reader/model_names.py /path/to/conkers-bfd-decomp --check` to compare the bundled suggestions with the pinned source. Add `--cache /path/to/rom-cache` to check 31 identical export pairs and the two weapon alignments. Omit `--check` to regenerate `src-tauri/src/model_suggestions.json`.
 
 ## Animation workspace
+
+![Animation workspace showing the run cycle, joint hierarchy and translation curve](docs/screenshots/animation.png)
 
 Choose **Animation** in the top bar to inspect the current pose. Switching from Studio or Compare keeps the model, camera, clip, frame, playback speed and loop. Use **Models** to change models. The clip selector next to Play still opens the thumbnail browser. Narrow windows put **Clips** and **Skeleton** on the same side.
 
@@ -73,6 +79,25 @@ Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for
 | Ubuntu 24.04 | WebKitGTK 4.1, GTK and build libraries listed in the [release workflow](../.github/workflows/release.yml) | `deb/*.deb` |
 
 Windows and Linux targets are experimental. Packaging can download build tools and the WebView2 installer. Studio runs offline. Use Edit → Settings on Windows and Linux or the application menu on macOS. Live MCP attachment uses Unix sockets. Use standalone stdio on Windows.
+
+### Third-party notices
+
+Open **Help → Credits & Licenses** to read the notices offline or copy the source link for your version. No ROM is required. Each desktop package includes [THIRD-PARTY-NOTICES.txt](src-tauri/THIRD-PARTY-NOTICES.txt). On macOS, choose **Show Package Contents** and open `Contents/Resources`. On Windows, look beside the installed executable. On Debian, run `dpkg -L conker-studio | grep THIRD-PARTY-NOTICES` to find the file.
+
+The release workflow compares the packaged file with the checked-in copy before upload. After changing dependencies or bundled icons, run these commands from `conker-studio/` with Python 3.11 or newer.
+
+```sh
+npm ci
+cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+python3 scripts/notices.py
+python3 scripts/notices.py --check
+```
+
+Review the diff and commit the updated notices. The generator includes the entire Cargo lockfile, so some entries apply only to other platforms or build tools. Check [supplemental license sources](scripts/licenses/README.md) when updating embedded libraries or packages that omit their license text.
+
+For the LGPL 2.1 audio decoder, see [rebuilding Studio with a modified mpg123](MPG123.md). Release preparation verifies the npm decoder against the pinned wrapper and includes the library, wrapper and relinking instructions in the same source archive as Studio. Keep it available alongside the desktop downloads.
+
+### Runtime checks
 
 Models and Scenes use WebGL 2. On Linux, Studio checks the renderer before importing a source. If the initial context fails, Studio restarts once with Mesa software rendering for that process. A window may briefly reopen. An existing `LIBGL_ALWAYS_SOFTWARE` setting takes precedence. For a VM that consistently needs software rendering, launch with `LIBGL_ALWAYS_SOFTWARE=1 conker-studio` to skip the retry. Software rendering can be slower. If WebGL 2 is still unavailable, the main model viewport uses the CPU renderer and Scenes remains unavailable.
 

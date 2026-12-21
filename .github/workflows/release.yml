@@ -29,6 +29,12 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -p test_release.py
         working-directory: conker-studio
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+        working-directory: conker-studio
       - id: source
         working-directory: conker-studio
         env:
@@ -78,6 +84,11 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt
       - run: rustup override set stable
       - run: npm ci
+      - name: Verify desktop license notices
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+          python3 scripts/notices.py --check
       - run: npm run format:check
       - run: npm test
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
@@ -121,7 +132,7 @@ jobs:
           path: packages
           pattern: package-*
           merge-multiple: true
-      - name: Check all seven packages and generate checksums
+      - name: Check all seven downloads and generate checksums
         working-directory: packages
         run: |
           files=(Conker-Studio-"$VERSION"-{macos-{arm64,x64}.zip,windows-{arm64,x64}.exe,linux-{arm64,x64}.deb,source.tar.gz})

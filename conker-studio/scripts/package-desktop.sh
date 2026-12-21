@@ -5,6 +5,8 @@ shopt -s nullglob
 
 bundle=src-tauri/target/release/bundle
 output="packages/Conker-Studio-$VERSION-$PLATFORM-$ARCH"
+notices=THIRD-PARTY-NOTICES.txt
+test -s "src-tauri/$notices"
 mkdir packages
 
 one_package() {
@@ -30,11 +32,15 @@ case "$PLATFORM" in
     codesign --verify --deep --strict "$app"
     ditto -c -k --norsrc --keepParent "$app" "$output.zip"
     unzip -tq "$output.zip"
+    unzip -p "$output.zip" "Conker Studio.app/Contents/Resources/$notices" |
+      cmp "src-tauri/$notices" -
     ;;
   windows)
     test "$host" = "$cpu-pc-windows-msvc"
     installer=$(one_package "$bundle"/nsis/*_"$VERSION"_"$ARCH"-setup.exe)
     test "$(head -c 2 "$installer")" = MZ
+    # Inspect the NSIS payload without running the installer.
+    7z e -so -r "$installer" "$notices" | cmp "src-tauri/$notices" -
     cp "$installer" "$output.exe"
     ;;
   linux)
@@ -42,6 +48,11 @@ case "$PLATFORM" in
     package=$(one_package "$bundle"/deb/*.deb)
     test "$(dpkg-deb -f "$package" Architecture)" = "$deb"
     test "$(dpkg-deb -f "$package" Version)" = "$VERSION"
+    extracted=$(mktemp -d)
+    trap 'rm -rf -- "$extracted"' EXIT
+    dpkg-deb -x "$package" "$extracted"
+    installed=$(one_package "$extracted"/usr/lib/*/"$notices")
+    cmp "src-tauri/$notices" "$installed"
     cp "$package" "$output.deb"
     ;;
   *) exit 1 ;;

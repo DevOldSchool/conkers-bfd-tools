@@ -1,0 +1,67 @@
+dialog.studio-credits {
+  width: min(680px, 94vw);
+  padding: 22px;
+  overflow: auto;
+  gap: 10px;
+
+  .credits-header,
+  .credits-source {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: 19px;
+  }
+
+  p,
+  small {
+    color: var(--second);
+  }
+
+  label {
+    font-weight: 600;
+    margin-top: 6px;
+  }
+
+  textarea {
+    color: var(--ink);
+    background: var(--body);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    padding: 9px;
+    user-select: text;
+    resize: none;
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+    }
+  }
+
+  .credits-source textarea {
+    font: 13px/1.4 var(--sans);
+    overflow-wrap: anywhere;
+    flex: 1;
+    min-width: 0;
+  }
+
+  button {
+    background: var(--raised);
+    &:hover {
+      background: var(--lift);
+    }
+  }
+
+  .license-text {
+    margin-top: 6px;
+    min-height: 100px;
+    height: min(38vh, 340px);
+    font: 12px/1.5 monospace;
+  }
+}

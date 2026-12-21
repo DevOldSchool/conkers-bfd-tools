@@ -240,6 +240,19 @@ try {
         window.dispatchEvent(new CustomEvent("studio-menu", { detail })),
       detail,
     );
+  await nativeMenu("credits");
+  const credits = page.getByRole("dialog", { name: "Credits & Licenses" });
+  await credits.waitFor();
+  assert.match(
+    await credits.getByLabel("Studio and mpg123 source code").inputValue(),
+    /releases\/download\/v([0-9.]+)\/Conker-Studio-\1-source\.tar\.gz$/,
+  );
+  assert.match(
+    await credits.getByLabel("Third-party notices").inputValue(),
+    /GNU LESSER GENERAL PUBLIC LICENSE/,
+  );
+  await page.keyboard.press("Escape");
+  await credits.waitFor({ state: "hidden" });
   // The embedded model tools use Studio's compact row. Keep all four
   // modes and their actions accessible at the desktop minimum width.
   const toolbar = page.locator("#top");
