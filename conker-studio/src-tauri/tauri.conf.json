@@ -24,6 +24,8 @@
   },
   "bundle": {
     "active": true,
+    "copyright": "Conker Studio © 2026 DevOldSchool. mpg123 © 1995–2020 Michael Hipp and others. LGPL 2.1 – see THIRD-PARTY-NOTICES.txt.",
+    "resources": ["THIRD-PARTY-NOTICES.txt"],
     "targets": ["app"],
     "macOS": { "signingIdentity": "-" },
     "icon": ["icon.png"]

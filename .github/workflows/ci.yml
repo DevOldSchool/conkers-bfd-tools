@@ -36,6 +36,11 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt
       - run: rustup override set stable
       - run: npm ci
+      - name: Verify desktop license notices
+        run: |
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+          python3 scripts/notices.py --check
+          python3 -c 'from scripts.mpg123_source import verify_decoder; verify_decoder()'
       - run: npm run format:check
       - run: npm test
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check

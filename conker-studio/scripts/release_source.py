@@ -1,6 +1,9 @@
 """Validate release inputs and package the tracked Studio source at HEAD."""
 
+import gzip
 import json
+import shutil
+import tempfile
 import os
 from pathlib import Path
 import re
@@ -24,14 +27,25 @@ def release_version(studio: Path, ref: str, draft: bool) -> str:
     return version
 
 
-def archive_source(studio: Path, version: str) -> None:
+def archive_source(studio: Path, version: str, *, decoder) -> None:
     output = studio / "packages"
     output.mkdir()
     prefix = f"Conker-Studio-{version}"
-    archive = output / f"{prefix}-source.tar.gz"
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        archive = Path(temp) / "source.tar"
+        tracked_source(studio, archive, prefix)
+        with tarfile.open(archive, "a") as source:
+            decoder(source, prefix)
+        compressed = Path(temp) / "source.tar.gz"
+        with archive.open("rb") as raw, gzip.open(compressed, "wb") as dest:
+            shutil.copyfileobj(raw, dest)
+        compressed.rename(output / f"{prefix}-source.tar.gz")
+
+
+def tracked_source(studio, archive, prefix):
     subprocess.run(
         [
-            "git", "archive", "--format=tar.gz", f"--prefix={prefix}/",
+            "git", "archive", "--format=tar", f"--prefix={prefix}/",
             f"--output={archive}", "HEAD", "--", "LICENSE", "README.md",
             ".gitignore", ".gitattributes", ".github/workflows/ci.yml", ".github/workflows/release.yml", "AGENTS.md", "conker-studio",
         ],
@@ -52,6 +66,15 @@ def archive_source(studio: Path, version: str) -> None:
                 "conker-studio/src-tauri/icon.ico", "conker-studio/src-tauri/icon.png"
             }:
                 continue
+            if path.as_posix() in {
+                "conker-studio/docs/screenshots/models.png",
+                "conker-studio/docs/screenshots/animation.png",
+                "conker-studio/docs/screenshots/scenes.png",
+                "conker-studio/docs/screenshots/audio.png",
+            }:
+                if source.extractfile(member).read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise ValueError(f"Invalid screenshot: {path}")
+                continue
             if path.name not in {"LICENSE", ".gitignore", ".gitattributes"} and path.suffix not in {
                 ".c", ".html", ".json", ".lock", ".md", ".py", ".rs", ".scss",
                 ".sh", ".toml", ".ts", ".tsx", ".txt", ".yml",
@@ -64,8 +87,10 @@ def archive_source(studio: Path, version: str) -> None:
 
 
 if __name__ == "__main__":
+    from mpg123_source import add_decoder
+
     root = Path.cwd()
     version = release_version(root, os.environ["GITHUB_REF"], os.getenv("DRAFT") == "true")
-    archive_source(root, version)
+    archive_source(root, version, decoder=add_decoder)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
         print(f"version={version}", file=outputs)

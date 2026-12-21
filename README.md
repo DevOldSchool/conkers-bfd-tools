@@ -2,7 +2,20 @@
 
 An offline game editor for a locally supplied US retail copy of Conker’s Bad Fur Day. Browse models and animations, inspect scenes and scripts, compare original and replacement assets, and build RT64 texture packs. The desktop editor and the optional local MCP server use the same decoder and project format.
 
-The application lives in [conker-studio](conker-studio/). It keeps the existing viewer’s renderer, animation player, personal reviews, exports and cache. No game image, game assets, saves, editor projects or runtime are included.
+![Conker Studio showing the model library, a running pose and mesh parts](conker-studio/docs/screenshots/models.png)
+
+| [Animation](conker-studio/README.md#animation-workspace) | [Scenes](conker-studio/STUDIO.md) | [Audio](conker-studio/STUDIO.md) |
+| --- | --- | --- |
+| [![Skeleton and translation curve for a run cycle](conker-studio/docs/screenshots/animation.png)](conker-studio/docs/screenshots/animation.png) | [![Barn Boys level geometry in the scene inspector](conker-studio/docs/screenshots/scenes.png)](conker-studio/docs/screenshots/scenes.png) | [![Slingshot draw waveform and trim controls](conker-studio/docs/screenshots/audio.png)](conker-studio/docs/screenshots/audio.png) |
+| Step through a clip and inspect joint motion. | Explore a level and toggle objects, triggers and collision. | Select a sample range and preview a replacement. |
+
+## Game content and ownership
+
+*Conker’s Bad Fur Day* and its game code, artwork and audio belong to Rare and Microsoft. Conker Studio is an independent fan project with no affiliation with or endorsement from Rare or Microsoft.
+
+Bring your own legally obtained US retail ROM. Studio reads it locally. This repository includes format and layout tables, descriptive labels and screenshots showing the editor with a local ROM loaded. It includes no ROM, extracted game assets, HD packs or saves. The [MIT license](LICENSE) covers Studio’s own code and documentation and grants no rights to the game content shown here. Each desktop package includes [third-party notices](conker-studio/README.md#third-party-notices).
+
+Studio uses **mpg123** for MPEG audio. The library and its use are covered by the GNU LGPL 2.1. See the [license and instructions for rebuilding with a modified decoder](conker-studio/MPG123.md). The matching source is included in the Studio source archive on each release.
 
 ## Run locally
 
@@ -27,7 +40,7 @@ RTZ texture packs are the supported deployment format. Scene transforms, mesh ch
 
 [CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. One Ubuntu job checks formatting, types, compilation, tests and lockfiles. Pushing a feature branch without an open PR does not start a build.
 
-[Release](.github/workflows/release.yml) runs only on version tags and manual dispatch. It builds six desktop packages and a source archive. Download the `package-*` artifacts from the Actions run within three days. Neither workflow needs a ROM or a private asset repository.
+[Release](.github/workflows/release.yml) runs only on version tags and manual dispatch. It builds six desktop packages and one source archive containing Studio and mpg123. Download the `package-*` artifacts from the Actions run within three days. Neither workflow needs a ROM or a private asset repository.
 
 | Platform | x64 and ARM64 downloads |
 | --- | --- |
@@ -35,10 +48,10 @@ RTZ texture packs are the supported deployment format. Scene transforms, mesh ch
 | Windows | NSIS installer with offline WebView2 installation |
 | Linux | Debian package built on Ubuntu 24.04 |
 
-To prepare a release, set the same numeric version in `conker-studio/src-tauri/tauri.conf.json` and `conker-studio/src-tauri/Cargo.toml`, and update the package version in `Cargo.lock`. Merge the reviewed changes into `main`.
+To prepare a release, set the same numeric version in `conker-studio/src-tauri/tauri.conf.json` and `conker-studio/src-tauri/Cargo.toml`, update the package version in `Cargo.lock` and run `python3 scripts/notices.py` from `conker-studio/` to refresh the source link. Merge the reviewed changes into `main`.
 
 - For packages without a draft, choose **Release → Run workflow** and leave **Create a draft** unchecked.
 - To draft before tagging, run the workflow on **main** and check **Create a draft**.
 - To draft from a tag instead, push a matching tag such as `v0.1.0` at the reviewed commit. A mismatched version fails the run.
 
-Choose one draft method per version. After all six builds pass, the workflow attaches the packages, a tracked source archive and `SHA256SUMS.txt` to a draft with generated notes. It refuses to replace an existing draft or release. Review the notes, verify the checksums and test installation before publishing manually. The release workflow does not sign Windows installers or notarize the macOS app.
+Choose one draft method per version. After all six builds pass, the workflow attaches the packages, the combined source archive and `SHA256SUMS.txt` to a draft with generated notes. It refuses to replace an existing draft or release. Review the notes, verify the checksums and test installation before publishing manually. The release workflow does not sign Windows installers or notarize the macOS app.

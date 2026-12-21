@@ -6,6 +6,10 @@ conker_studio/
 *.png
 *.z64
 !src-tauri/icon.png
+!/docs/screenshots/models.png
+!/docs/screenshots/animation.png
+!/docs/screenshots/scenes.png
+!/docs/screenshots/audio.png
 src-tauri/binaries/
 reader/names.json
 __pycache__/

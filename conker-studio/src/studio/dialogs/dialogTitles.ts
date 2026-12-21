@@ -1,3 +1,5 @@
+export const creditsTitle = "Credits & Licenses";
+
 export const dialogTitles = {
   leave: "End active sessions?",
   promote: "Promote personal details",
