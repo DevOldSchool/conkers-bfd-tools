@@ -5,6 +5,27 @@ use tauri::{
 
 type Entry = (&'static str, &'static str, Option<&'static str>);
 
+const PROJECT: &[Entry] = &[
+    ("new", "New Project…", Some("CmdOrCtrl+N")),
+    ("open", "Open Project…", Some("CmdOrCtrl+O")),
+    ("recent", "Recent Projects…", None),
+    ("save", "Save Project", Some("CmdOrCtrl+S")),
+    ("save-as", "Save Project As…", Some("CmdOrCtrl+Shift+S")),
+];
+const SETTINGS: &[Entry] = &[("settings", "Settings…", Some("CmdOrCtrl+Comma"))];
+const WORKSPACES: &[Entry] = &[
+    ("workspace-1", "Models", Some("CmdOrCtrl+1")),
+    ("workspace-2", "Textures", Some("CmdOrCtrl+2")),
+    ("workspace-3", "Audio", Some("CmdOrCtrl+3")),
+    ("workspace-4", "Scenes", Some("CmdOrCtrl+4")),
+    ("workspace-5", "Mod Builder", Some("CmdOrCtrl+5")),
+];
+const TOOLS: &[Entry] = &[
+    ("assets", "Find Asset…", Some("CmdOrCtrl+K")),
+    ("commands", "Command Palette…", None),
+    ("issues", "Problems and Output…", None),
+];
+
 fn insert(
     app: &AppHandle,
     menu: &Submenu<tauri::Wry>,
@@ -15,10 +36,20 @@ fn insert(
         let item = MenuItem::with_id(app, format!("studio-{id}"), label, true, shortcut)?;
         menu.insert(&item, at + offset)?;
     }
-    menu.insert(&PredefinedMenuItem::separator(app)?, at + entries.len())
+    Ok(())
+}
+
+fn insert_view(app: &AppHandle, view: &Submenu<tauri::Wry>) -> tauri::Result<()> {
+    insert(app, view, 0, WORKSPACES)?;
+    view.insert(&PredefinedMenuItem::separator(app)?, WORKSPACES.len())?;
+    insert(app, view, WORKSPACES.len() + 1, TOOLS)
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    if !cfg!(target_os = "macos") {
+        return build_desktop(app);
+    }
+
     // Retain the system About, Services, Edit, Window and Quit actions.
     let menu = Menu::default(app)?;
     for (index, item) in menu.items()?.iter().enumerate() {
@@ -26,64 +57,93 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             continue;
         };
         if index == 0 {
-            insert(app, sub, 2, &[("settings", "Settings…", Some("Cmd+Comma"))])?;
-        } else {
-            match sub.text()?.as_str() {
-                "File" => insert(
-                    app,
-                    sub,
-                    0,
-                    &[
-                        ("new", "New Project…", Some("Cmd+N")),
-                        ("open", "Open Project…", Some("Cmd+O")),
-                        ("recent", "Recent Projects…", None),
-                        ("save", "Save Project", Some("Cmd+S")),
-                        ("save-as", "Save Project As…", Some("Cmd+Shift+S")),
-                    ],
-                )?,
-                "View" => {
-                    insert(
-                        app,
-                        sub,
-                        0,
-                        &[
-                            ("workspace-1", "Models", Some("Cmd+1")),
-                            ("workspace-2", "Textures", Some("Cmd+2")),
-                            ("workspace-3", "Audio", Some("Cmd+3")),
-                            ("workspace-4", "Scenes", Some("Cmd+4")),
-                            ("workspace-5", "Mod Builder", Some("Cmd+5")),
-                        ],
-                    )?;
-                    insert(
-                        app,
-                        sub,
-                        6,
-                        &[
-                            ("assets", "Find Asset…", Some("Cmd+K")),
-                            ("commands", "Command Palette…", None),
-                            ("issues", "Problems and Output…", None),
-                        ],
-                    )?;
-                }
-                _ => {}
+            sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
+            insert(app, sub, 2, SETTINGS)?;
+            continue;
+        }
+        match sub.text()?.as_str() {
+            "File" => {
+                sub.insert(&PredefinedMenuItem::separator(app)?, 0)?;
+                insert(app, sub, 0, PROJECT)?;
             }
+            "View" => {
+                sub.insert(&PredefinedMenuItem::separator(app)?, 0)?;
+                insert_view(app, sub)?;
+            }
+            _ => {}
         }
     }
     Ok(menu)
+}
+
+// Tauri's default Linux menu omits File, and neither Windows nor Linux supplies View.
+fn build_desktop(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::AboutMetadata;
+
+    let file = Submenu::new(app, "&File", true)?;
+    insert(app, &file, 0, PROJECT)?;
+    file.append(&PredefinedMenuItem::separator(app)?)?;
+    file.append(&MenuItem::with_id(
+        app,
+        "studio-close",
+        "Close Window",
+        true,
+        Some("Ctrl+W"),
+    )?)?;
+
+    let edit = Submenu::new(app, "&Edit", true)?;
+    insert(app, &edit, 0, SETTINGS)?;
+    edit.insert(&PredefinedMenuItem::separator(app)?, 0)?;
+    // Keep Ctrl+Z in the webview so text fields retain native undo.
+    insert(
+        app,
+        &edit,
+        0,
+        &[
+            ("undo", "Undo Project Change", None),
+            ("redo", "Redo Project Change", None),
+        ],
+    )?;
+
+    let view = Submenu::new(app, "&View", true)?;
+    insert_view(app, &view)?;
+    let about = AboutMetadata {
+        name: Some(app.package_info().name.clone()),
+        version: Some(app.package_info().version.to_string()),
+        ..Default::default()
+    };
+    let help = Submenu::with_items(
+        app,
+        "&Help",
+        true,
+        &[&PredefinedMenuItem::about(
+            app,
+            Some("About Conker Studio"),
+            Some(about),
+        )?],
+    )?;
+    Menu::with_items(app, &[&file, &edit, &view, &help])
 }
 
 pub fn dispatch(app: &AppHandle, event: MenuEvent) {
     let Some(action) = event.id().as_ref().strip_prefix("studio-") else {
         return;
     };
-    if let Some(view) = app
-        .webview_windows()
-        .values()
-        .find(|w| w.is_focused().unwrap_or(false))
-    {
-        let action = serde_json::json!(action);
-        let _ = view.eval(format!(
-            "window.dispatchEvent(new CustomEvent('studio-menu', {{detail:{action}}}))"
-        ));
+    let windows = app.webview_windows();
+    let Some(view) = windows.values().find(|w| w.is_focused().unwrap_or(false)) else {
+        return;
+    };
+    if action == "close" {
+        // Use CloseRequested so the main editor can save or cancel.
+        if let Err(error) = view.close() {
+            eprintln!("Could not close Studio window: {error}");
+        }
+        return;
+    }
+    let action = serde_json::json!(action);
+    if let Err(error) = view.eval(format!(
+        "window.dispatchEvent(new CustomEvent('studio-menu', {{detail:{action}}}))"
+    )) {
+        eprintln!("Could not deliver Studio menu command: {error}");
     }
 }

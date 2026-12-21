@@ -60,7 +60,23 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/vie
 npm run bundle
 ```
 
-The bundle target above is for macOS. Run `npm run tauri dev` for development. Keep ROMs, generated caches, exports and packs outside the checkout.
+The optional path remapping above uses a POSIX shell. In PowerShell run `npm ci` and `npm run bundle` without the export line. Run `npm run tauri dev` for development. Keep ROMs, generated caches, exports and packs outside the checkout.
+
+### Platform builds
+
+Install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for the host OS. Use `npm run desktop` for an unpackaged release or `npm run bundle` to build the host package under `src-tauri/target/release/bundle/`.
+
+| Host | Build requirements | Package |
+| --- | --- | --- |
+| macOS | Xcode command line tools | `macos/Conker Studio.app`, ad hoc signed for local use |
+| Windows | MSVC C++ build tools, Windows SDK and WebView2 | `nsis/*.exe`, includes the WebView2 offline installer |
+| Ubuntu 24.04 | WebKitGTK 4.1, GTK and build libraries listed in the [release workflow](../.github/workflows/release.yml) | `deb/*.deb` |
+
+Windows and Linux targets are experimental. Packaging can download build tools and the WebView2 installer. Studio runs offline. Use Edit → Settings on Windows and Linux or the application menu on macOS. Live MCP attachment uses Unix sockets. Use standalone stdio on Windows.
+
+Models and Scenes use WebGL 2. On Linux, Studio checks the renderer before importing a source. If the initial context fails, Studio restarts once with Mesa software rendering for that process. A window may briefly reopen. An existing `LIBGL_ALWAYS_SOFTWARE` setting takes precedence. For a VM that consistently needs software rendering, launch with `LIBGL_ALWAYS_SOFTWARE=1 conker-studio` to skip the retry. Software rendering can be slower. If WebGL 2 is still unavailable, the main model viewport uses the CPU renderer and Scenes remains unavailable.
+
+CI runs asset-free checks. Version tags and manual release runs build [packages for review](../README.md#builds-and-releases). Before claiming runtime support, install the package on that OS and check file dialogs, WebGL rendering, audio, project save and recovery, export, and a second launch with a warm cache. Use disposable projects and locally supplied inputs.
 
 ## Finding animations
 

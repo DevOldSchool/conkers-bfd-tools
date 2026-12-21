@@ -15,8 +15,8 @@ export type Catalog = Omit<Data, "png"> &
     started?: number;
     source: string;
   };
-export const select = (action: string) =>
-  invoke<Sources>("sources", { action });
+export const select = (action: string, webgl2?: boolean) =>
+  invoke<Sources>("sources", { action, webgl2 });
 
 export async function readCatalog(fresh: boolean): Promise<Catalog> {
   const bytes = await invoke<ArrayBuffer>("catalog", { fresh });

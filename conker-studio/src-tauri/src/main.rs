@@ -2,7 +2,6 @@
 mod agents;
 mod headless;
 mod layers;
-#[cfg(target_os = "macos")]
 mod menus;
 mod model_names;
 mod native;
@@ -422,11 +421,11 @@ fn main() {
     let context = tauri::generate_context!();
     let lib = Library::default();
     let session = Arc::new(sources::Session::new(&context.config().identifier));
+    #[cfg(not(target_os = "linux"))]
     sources::start(&session, lib.clone());
-    let builder = tauri::Builder::default();
-    #[cfg(target_os = "macos")]
-    let builder = builder.menu(menus::build).on_menu_event(menus::dispatch);
-    builder
+    tauri::Builder::default()
+        .menu(menus::build)
+        .on_menu_event(menus::dispatch)
         .manage(playtest::Playtest::default())
         .manage(agents::Agents::default())
         .manage(windows::Views::default())

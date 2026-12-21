@@ -85,7 +85,12 @@ function scheduleViewportRender() {
       if (opt.hd && window.studio?.projectLayer)
         opt.project = window.studio.pictures;
       const slot = c;
-      c = window.nativeViewer.draw(c, g, { ...opt, proj });
+      if (window.nativeViewer.webgl2) {
+        c = window.nativeViewer.draw(c, g, { ...opt, proj });
+      } else {
+        // Do not retry a rejected context on every animation frame.
+        drawSoftwareMesh(c, g, viewerCamera(), { ...opt, proj });
+      }
       if (slot !== c) {
         viewerResizeObserver.unobserve(slot);
         viewerResizeObserver.observe(c);

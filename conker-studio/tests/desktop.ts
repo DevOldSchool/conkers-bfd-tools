@@ -268,6 +268,19 @@ try {
     await page.evaluate(() => document.activeElement?.getAttribute("data-do")),
     "view:studio",
   );
+  for (const workspace of ["Textures", "Audio"]) {
+    await click(workspace);
+    const first = page.locator(".asset-library .asset-row").first();
+    await first.waitFor();
+    assert.equal(
+      await first.getAttribute("aria-pressed"),
+      "true",
+      workspace + " should open on the first visible asset",
+    );
+    console.log(workspace, await page.evaluate(() => studio.row?.label));
+  }
+  await click("Models");
+  await wait(() => studio.space === 0 && !studio.restoring);
   await nativeMenu("settings");
   const preferences = page.getByRole("dialog", { name: "Settings & layout" });
   await preferences.waitFor();
@@ -820,12 +833,14 @@ try {
   await wait(() => studio.revision === 2 && !studio.busy);
   await click("Inspect");
   await click("Mod Builder");
-  await page.evaluate(() => studio.edit("undo"));
+  await nativeMenu("undo");
+  await wait(() => studio.revision === 3 && !studio.busy);
   assert.equal(
     await page.evaluate(() => !!studio.edited["placement:1:0"]),
     false,
   );
-  await page.evaluate(() => studio.edit("redo"));
+  await nativeMenu("redo");
+  await wait(() => studio.revision === 4 && !studio.busy);
   assert.equal(
     await page.evaluate(() => studio.edited["placement:1:0"].position![0]),
     310,
@@ -1224,6 +1239,17 @@ try {
     "Five workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
-  library.close();
-  await browser.close();
+  // Drain pending asset requests before terminating the shared reader.
+  try {
+    await Promise.all(
+      browser
+        .contexts()
+        .flatMap((context) =>
+          context.pages().map((page) => page.unrouteAll({ behavior: "wait" })),
+        ),
+    );
+  } finally {
+    library.close();
+    await browser.close();
+  }
 }
