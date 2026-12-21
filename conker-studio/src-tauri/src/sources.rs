@@ -12,6 +12,8 @@ pub struct Sources {
 #[derive(Default)]
 pub struct Session {
     identifier: String,
+    #[cfg(target_os = "linux")]
+    graphics_startup: std::sync::Once,
     draft: Mutex<Sources>,
     startup: Mutex<Option<std::thread::JoinHandle<Result<Value, String>>>>,
     status: Mutex<String>,
@@ -152,9 +154,45 @@ pub fn catalog(app: &tauri::AppHandle, lib: Library, fresh: bool) -> Result<Valu
     import(&app.state::<Arc<Session>>(), lib, fresh)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn needs_software_retry(webgl2: Option<bool>, user_override: bool) -> bool {
+    webgl2 == Some(false) && !user_override
+}
+
+#[cfg(target_os = "linux")]
+fn start_linux(state: &Arc<Session>, window: &tauri::Window, webgl2: Option<bool>) {
+    use std::os::unix::process::CommandExt;
+
+    // Only the initial main window can retry, before any import or project.
+    // exec keeps the launcher PID and sets Mesa's override only for this app.
+    if window.label() != "main" {
+        return;
+    }
+    state.graphics_startup.call_once(|| {
+        if needs_software_retry(webgl2, env::var_os("LIBGL_ALWAYS_SOFTWARE").is_some()) {
+            eprintln!("WebGL 2 unavailable. Retrying Studio with Mesa software rendering.");
+            let error = std::process::Command::new("/proc/self/exe")
+                .args(env::args_os().skip(1))
+                .env("LIBGL_ALWAYS_SOFTWARE", "1")
+                .exec();
+            eprintln!("Could not restart Studio: {error}");
+        }
+        start(state, window.state::<Library>().inner().clone());
+    });
+}
+
 #[tauri::command]
-pub async fn sources(state: State<'_, Arc<Session>>, action: String) -> Result<Value, String> {
+pub async fn sources(
+    state: State<'_, Arc<Session>>,
+    window: tauri::Window,
+    action: String,
+    webgl2: Option<bool>,
+) -> Result<Value, String> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, webgl2);
     if action == "reset" {
+        #[cfg(target_os = "linux")]
+        start_linux(&state, &window, webgl2);
         if state.startup.lock().unwrap().is_none() {
             *state.draft.lock().unwrap() = defaults(&state)?;
         }
@@ -349,6 +387,14 @@ fn load(lib: Library, session: &Session, fresh: bool) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn software_retry_requires_a_failed_context_and_no_override() {
+        assert!(needs_software_retry(Some(false), false));
+        assert!(!needs_software_retry(Some(true), false));
+        assert!(!needs_software_retry(None, false));
+        assert!(!needs_software_retry(Some(false), true));
+    }
+
     #[test]
     #[ignore = "Requires TEST_ROM. Copies and moves only a disposable source."]
     fn isolated_switch_cancel_and_relink() {

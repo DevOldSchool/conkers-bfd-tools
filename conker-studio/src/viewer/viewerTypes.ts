@@ -196,6 +196,7 @@ export interface ViewerCanvas extends HTMLCanvasElement {
   };
 }
 export interface NativeViewer {
+  webgl2: boolean;
   read: (key: string) => Promise<ArrayBuffer>;
   save: (data: string) => Promise<unknown>;
   report: (data: unknown) => Promise<number>;

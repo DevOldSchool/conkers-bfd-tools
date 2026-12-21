@@ -9,10 +9,10 @@ window.addEventListener("unhandledrejection", (e) => report(String(e.reason)));
 
 // Ask Rust for its in-flight import while the GPU module is being fetched.
 // Only mount the picker for incomplete sources, errors or longer imports.
-async function initialCatalog(): Promise<Catalog | null> {
+async function initialCatalog(webgl2?: boolean): Promise<Catalog | null> {
   if (new URLSearchParams(location.search).has("secondary"))
     return readCatalog(false);
-  const sources = await select("reset").catch(() => null);
+  const sources = await select("reset", webgl2).catch(() => null);
   if (!sources?.rom || !(sources.original || sources.pack))
     return (await import("./sources/picker")).showPicker(
       false,
@@ -29,10 +29,10 @@ async function initialCatalog(): Promise<Catalog | null> {
     pending,
   });
 }
-async function catalog(change: boolean) {
+async function catalog(change: boolean, webgl2?: boolean) {
   const data = change
     ? await (await import("./sources/picker")).showPicker(true)
-    : await initialCatalog();
+    : await initialCatalog(webgl2);
   return data
     ? {
         ...data,
@@ -42,15 +42,21 @@ async function catalog(change: boolean) {
     : null;
 }
 async function startViewer() {
-  const pending = catalog(false);
+  // On Linux, probe the renderer before loading sources in case WebKit
+  // needs to restart with Mesa software rendering.
+  const pending = navigator.platform.startsWith("Linux")
+    ? null
+    : catalog(false);
   const { draw, prepareViewport, timerAvailable } =
     await import("./models/gpu");
+  let webgl2 = true;
   try {
     prepareViewport();
   } catch (e) {
+    webgl2 = false;
     console.warn(e);
   }
-  const data = await pending;
+  const data = await (pending ?? catalog(false, webgl2));
   if (!data) return;
   Object.assign(window, {
     nativeViewer: {
@@ -63,6 +69,7 @@ async function startViewer() {
         invoke<boolean>("save_export", data, {
           headers: { "x-filename": name },
         }),
+      webgl2,
       draw,
       timerAvailable,
       catalog,
