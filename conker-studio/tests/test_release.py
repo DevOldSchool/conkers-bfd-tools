@@ -32,7 +32,7 @@ class ReleaseTest(unittest.TestCase):
 
     def snapshot(self):
         for name in ("LICENSE", "README.md", "AGENTS.md", ".gitignore",
-                     ".gitattributes", ".github/workflows/desktop.yml"):
+                     ".gitattributes", ".github/workflows/ci.yml", ".github/workflows/release.yml"):
             path = self.studio.parent / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()

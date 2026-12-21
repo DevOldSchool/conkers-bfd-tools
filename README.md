@@ -25,7 +25,9 @@ RTZ texture packs are the supported deployment format. Scene transforms, mesh ch
 
 ## Builds and releases
 
-[Desktop builds and draft release](.github/workflows/desktop.yml) tests and packages Studio on pull requests, pushes to `main` and `codex/cross-platform-support`, version tags and manual runs. It needs no ROM or private asset repository. Download the `package-*` artifacts from the Actions run within three days.
+[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. One Ubuntu job checks formatting, types, compilation, tests and lockfiles. Pushing a feature branch without an open PR does not start a build.
+
+[Release](.github/workflows/release.yml) runs only on version tags and manual dispatch. It builds six desktop packages and a source archive. Download the `package-*` artifacts from the Actions run within three days. Neither workflow needs a ROM or a private asset repository.
 
 | Platform | x64 and ARM64 downloads |
 | --- | --- |
@@ -35,8 +37,8 @@ RTZ texture packs are the supported deployment format. Scene transforms, mesh ch
 
 To prepare a release, set the same numeric version in `conker-studio/src-tauri/tauri.conf.json` and `conker-studio/src-tauri/Cargo.toml`, and update the package version in `Cargo.lock`. Merge the reviewed changes into `main`.
 
-- For a build without a release, choose **Run workflow** and leave **Create a draft** unchecked.
+- For packages without a draft, choose **Release → Run workflow** and leave **Create a draft** unchecked.
 - To draft before tagging, run the workflow on **main** and check **Create a draft**.
 - To draft from a tag instead, push a matching tag such as `v0.1.0` at the reviewed commit. A mismatched version fails the run.
 
-Choose one draft method per version. After all six builds pass, the workflow attaches the packages, a tracked source archive and `SHA256SUMS.txt` to a draft with generated notes. It refuses to replace an existing draft or release. Review the notes, verify the checksums and test installation before publishing manually. CI does not sign Windows installers or notarize the macOS app.
+Choose one draft method per version. After all six builds pass, the workflow attaches the packages, a tracked source archive and `SHA256SUMS.txt` to a draft with generated notes. It refuses to replace an existing draft or release. Review the notes, verify the checksums and test installation before publishing manually. The release workflow does not sign Windows installers or notarize the macOS app.

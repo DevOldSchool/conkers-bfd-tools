@@ -1,9 +1,7 @@
-name: Desktop builds and draft release
+name: Release
 
 on:
-  pull_request:
   push:
-    branches: [main, 'codex/cross-platform-support']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -16,8 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   prepare:

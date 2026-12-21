@@ -33,7 +33,7 @@ def archive_source(studio: Path, version: str) -> None:
         [
             "git", "archive", "--format=tar.gz", f"--prefix={prefix}/",
             f"--output={archive}", "HEAD", "--", "LICENSE", "README.md",
-            ".gitignore", ".gitattributes", ".github/workflows/desktop.yml", "AGENTS.md", "conker-studio",
+            ".gitignore", ".gitattributes", ".github/workflows/ci.yml", ".github/workflows/release.yml", "AGENTS.md", "conker-studio",
         ],
         cwd=studio.parent,
         check=True,

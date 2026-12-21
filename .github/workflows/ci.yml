@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Studio checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: conker-studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Linux desktop libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            libxdo-dev librsvg2-dev libssl-dev build-essential file curl wget
+      - run: rustup toolchain install stable --profile minimal --component rustfmt
+      - run: rustup override set stable
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm test
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: python3 -m unittest discover -s tests -p test_release.py
+      - run: npm run build
+      - run: cargo build --locked --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
+      - run: git diff --exit-code -- package-lock.json src-tauri/Cargo.lock
