@@ -6,6 +6,7 @@ import tarfile
 import tempfile
 import unittest
 
+from scripts.notices import rust_texts
 from scripts.release_source import archive_source, release_version
 
 
@@ -36,6 +37,7 @@ class ReleaseTest(unittest.TestCase):
 
     def snapshot(self):
         for name in ("LICENSE", "README.md", "AGENTS.md", ".gitignore",
+                     "SECURITY.md", ".github/scripts/check_tree.py",
                      ".gitattributes", ".github/workflows/ci.yml", ".github/workflows/release.yml"):
             path = self.studio.parent / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,6 +69,8 @@ class ReleaseTest(unittest.TestCase):
             self.assertTrue(any(n.endswith("/Cargo.toml") for n in names))
             self.assertFalse(any(n.endswith("/scratch.txt") for n in names))
             self.assertIn("Conker-Studio-0.1.0/mpg123-source/Makefile", names)
+            self.assertIn("Conker-Studio-0.1.0/SECURITY.md", names)
+            self.assertIn("Conker-Studio-0.1.0/.github/scripts/check_tree.py", names)
 
     def test_unreviewed_screenshot_blocks_packaging(self):
         folder = self.studio / "docs/screenshots"
@@ -119,3 +123,29 @@ class DecoderSourceTest(unittest.TestCase):
                 prefix = "Conker-Studio-0.1.0/mpg123-source/"
                 self.assertEqual(archive.extractfile(prefix + "modules/mpg123/COPYING").read(), b"LGPL")
                 self.assertEqual(archive.extractfile(prefix + "Makefile").read(), b"wrapper")
+
+class LicenseNoticeTest(unittest.TestCase):
+    def test_keep_copyright_and_permission_but_omit_optional_contacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "AUTHORS").write_text("An author <author@example.invalid>")
+            (folder / "LICENSE").write_text(
+                "Copyright 2020 A. Writer <author@example.invalid> and contributors\n"
+                "Permission to use this software.\nOther contact <other@example.invalid>"
+            )
+            self.assertEqual(rust_texts("dbus", folder), [
+                "Copyright 2020 A. Writer and contributors\n"
+                "Permission to use this software.\nOther contact <other@example.invalid>"
+            ])
+            self.assertEqual(rust_texts("other", folder), [(folder / "LICENSE").read_text()])
+
+    def test_r_efi_preserves_terms_and_rejects_unrecognized_footer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            terms = "LICENSE: MIT\nCOPYRIGHT: (ordered alphabetically)\nCopyright 2020 Example\n"
+            authors = folder / "AUTHORS"
+            authors.write_text(terms + "\nAUTHORS: (ordered alphabetically)\nA. Writer <a@example.invalid>")
+            self.assertEqual(rust_texts("r-efi", folder), [terms])
+            authors.write_text(authors.read_text() + "\nAdditional terms")
+            with self.assertRaisesRegex(ValueError, "Review r-efi"):
+                rust_texts("r-efi", folder)

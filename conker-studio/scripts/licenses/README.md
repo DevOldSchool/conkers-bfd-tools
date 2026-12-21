@@ -2,6 +2,8 @@
 
 The generator reads license and copyright files from installed npm packages and Cargo registry sources. It reuses workspace licenses for subcrates that omit them. These files cover other missing texts and embedded libraries.
 
+The desktop notices retain copyright holders, years, license terms and disclaimers. They omit optional contact addresses and the trailing contributor directories in the two `r-efi` AUTHORS files. The local dlopen2 notice also omits the contact fields. The release archive preserves original upstream decoder sources, including their own notices.
+
 | File | Source |
 | --- | --- |
 | [dlopen2-LICENSE.txt](dlopen2-LICENSE.txt) | [dlopen2 workspace](https://github.com/OpenByteDev/dlopen2/blob/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE) |

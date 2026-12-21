@@ -10,7 +10,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = ROOT / "scripts/licenses"
 OUTPUT = ROOT / "src-tauri/THIRD-PARTY-NOTICES.txt"
-LICENSE = re.compile(r"^(licen[cs]e|copying|notice|copyright|authors|unlicense)", re.I)
+LICENSE = re.compile(r"^(licen[cs]e|copying|notice|copyright|unlicense)", re.I)
 VERSION = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())["version"]
 HEADER = f"""Conker Studio | Third-party notices
 
@@ -48,6 +48,38 @@ def read(path):
 
 def texts(folder):
     return [read(f) for f in sorted(folder.iterdir()) if f.is_file() and LICENSE.match(f.name)]
+
+
+def rust_texts(name, folder):
+    if name == "r-efi":
+        # Both locked versions put the actual license and copyrights in AUTHORS.
+        terms, marker, contacts = read(folder / "AUTHORS").partition(
+            "\nAUTHORS: (ordered alphabetically)\n"
+        )
+        if (
+            not marker
+            or "COPYRIGHT:" not in terms
+            or "copyright" in contacts.lower()
+            or any(line.strip() and "@" not in line for line in contacts.splitlines())
+        ):
+            raise ValueError("Review r-efi AUTHORS before updating notices")
+        return [terms, *texts(folder)]
+
+    licenses = texts(folder)
+    # Only remove optional contact fields from reviewed attributions. New
+    # addresses elsewhere must remain visible to the repository privacy check.
+    if name in {"adler2", "dbus", "libdbus-sys", "strsim", "webkit2gtk", "webkit2gtk-sys"}:
+        return [
+            re.sub(r"(?m)^([ \t]*Copyright [^\n<>]+) <[^<>\s]+@[^<>\s]+>", r"\1", text)
+            for text in licenses
+        ]
+    if name == "cesu8":
+        # Two addresses wrap onto the line after the credited name.
+        return [
+            re.sub(r"(Rich Geldreich|Jason Evans)\n +<[^<>\s]+@[^<>\s]+>", r"\1", text)
+            for text in licenses
+        ]
+    return licenses
 
 
 def javascript():
@@ -98,7 +130,7 @@ def rust():
         name = p["name"]
         if name == "conker-studio":
             continue
-        licenses = texts(Path(p["manifest_path"]).parent)
+        licenses = rust_texts(name, Path(p["manifest_path"]).parent)
         if not licenses:
             if name in siblings:
                 licenses = texts(folders[siblings[name]])
@@ -115,12 +147,17 @@ def rust():
 
 def generate():
     puff = read(ROOT / "node_modules/@wasm-audio-decoders/common/src/puff/puff.h")
+    # The final contact line follows all three zlib conditions. The original
+    # puff.h in the corresponding source archive stays byte-for-byte intact.
+    puff_notice = re.sub(
+        r"\n\n  Mark Adler +[^@\s]+@\S+\n \*/\Z", "\n */", puff[:puff.index("*/") + 2]
+    )
     groups = defaultdict(set)
     for component, licenses in [
         ("Lucide icons (ISC and MIT)", [read(ROOT / "src/components/Icon/lucide-license.txt")]),
         ("mpg123 (LGPL-2.1)", [read(EXTRA / "mpg-COPYING.txt")]),
         ("Emscripten runtime", [read(EXTRA / "emscripten.txt")]),
-        ("puff (zlib)", [puff[:puff.index("*/") + 2]]),
+        ("puff (zlib)", [puff_notice]),
         *javascript(), *rust(),
     ]:
         if not licenses or not all(t.strip() for t in licenses):

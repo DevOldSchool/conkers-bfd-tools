@@ -47,7 +47,8 @@ def tracked_source(studio, archive, prefix):
         [
             "git", "archive", "--format=tar", f"--prefix={prefix}/",
             f"--output={archive}", "HEAD", "--", "LICENSE", "README.md",
-            ".gitignore", ".gitattributes", ".github/workflows/ci.yml", ".github/workflows/release.yml", "AGENTS.md", "conker-studio",
+            ".gitignore", ".gitattributes", "SECURITY.md", ".github/scripts/check_tree.py",
+            ".github/workflows/ci.yml", ".github/workflows/release.yml", "AGENTS.md", "conker-studio",
         ],
         cwd=studio.parent,
         check=True,
