@@ -236,9 +236,8 @@ export class StudioController {
     if (!this.tabs) {
       const ids = [
         "model:" + modelViewer().selection().key,
-        this.cat.list.find((r) => r.kind === "texture" && r.native === 1693)
-          ?.id,
-        "sound:1598",
+        this.cat.list.find((r) => r.space === 1)?.id,
+        this.cat.list.find((r) => r.space === 2)?.id,
         "scene:1",
         "builder",
       ];

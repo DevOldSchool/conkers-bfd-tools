@@ -268,6 +268,19 @@ try {
     await page.evaluate(() => document.activeElement?.getAttribute("data-do")),
     "view:studio",
   );
+  for (const workspace of ["Textures", "Audio"]) {
+    await click(workspace);
+    const first = page.locator(".asset-library .asset-row").first();
+    await first.waitFor();
+    assert.equal(
+      await first.getAttribute("aria-pressed"),
+      "true",
+      workspace + " should open on the first visible asset",
+    );
+    console.log(workspace, await page.evaluate(() => studio.row?.label));
+  }
+  await click("Models");
+  await wait(() => studio.space === 0 && !studio.restoring);
   await nativeMenu("settings");
   const preferences = page.getByRole("dialog", { name: "Settings & layout" });
   await preferences.waitFor();
