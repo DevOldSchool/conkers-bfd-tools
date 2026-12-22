@@ -15,7 +15,7 @@
 
 .studio-ui {
   @include meta.load-css("../components/SegmentedControl/SegmentedControl");
-  @include meta.load-css("../components/WorkspaceTabs/WorkspaceTabs");
+  @include meta.load-css("shell/WorkspaceTabs");
   @include meta.load-css("shell/NavigationButtons");
   .flexible-spacer {
     flex: 1;
@@ -49,7 +49,7 @@
 }
 
 @include meta.load-css("shell/WorkspaceLayout");
-@include meta.load-css("../components/PanelSplitter/PanelSplitter");
+@include meta.load-css("shell/PanelSplitter");
 @include meta.load-css("ui/panelContent");
 @include meta.load-css("shell/AssetLibrary");
 @include meta.load-css("../components/AssetLink/AssetLink");
@@ -60,9 +60,10 @@
   @include meta.load-css("ui/controlRows");
   @include meta.load-css("../components/PropertyRow/PropertyRow");
   @include meta.load-css("../components/NumberField/NumberField");
-  @include meta.load-css("ui/inspector");
+  @include meta.load-css("shell/Inspector");
 }
-@include meta.load-css("textures/textures");
+@include meta.load-css("textures/ImagePanel");
+@include meta.load-css("textures/Textures");
 
 @include meta.load-css("audio/AudioWorkspace");
 @include meta.load-css("audio/AudioWaveform");
@@ -70,14 +71,15 @@
 .studio-ui {
   @include meta.load-css("scenes/SceneWorkspace");
 
-  @include meta.load-css("pack/builder");
+  @include meta.load-css("pack/Builder");
+  @include meta.load-css("pack/BuildTools");
 
   @include meta.load-css("dialogs/SettingsDialog");
 }
 
 @include meta.load-css("../components/ModalDialog/ModalDialog");
 
-@include meta.load-css("../components/StudioFailure/StudioFailure");
+@include meta.load-css("shell/StudioFailure");
 
 @include meta.load-css("models/AnimationEventMarkers");
 
@@ -86,9 +88,10 @@
 @include meta.load-css("shell/StudioShell");
 @include meta.load-css("dialogs/AgentAccessDialog");
 
-@include meta.load-css("scenes/programs");
+@include meta.load-css("inspector/ReferenceGraph");
+@include meta.load-css("scenes/Program");
 
-@include meta.load-css("models/mesh");
+@include meta.load-css("models/MeshUvMap");
 
 .studio-ui {
   @include meta.load-css("dialogs/AssetSearchDialog");

@@ -1,5 +1,5 @@
-import { useStudio } from "../../studio/StudioContext.ts";
-import { Button } from "../Button/Button.tsx";
+import { useStudio } from "../StudioContext.ts";
+import { Button } from "../../components/Button/Button.tsx";
 import { useLayoutEffect, useRef } from "react";
 
 const viewType = "application/x-studio-view";

@@ -1,10 +1,12 @@
 import type { ReactElement } from "react";
 import { ModalDialog } from "../../components/ModalDialog/ModalDialog.tsx";
 import { useStudio } from "../StudioContext.ts";
-import { MeshInspector } from "../models/mesh.tsx";
-import { Runtime } from "../runtime/runtime.tsx";
+import { MeshInspector } from "../models/MeshInspector.tsx";
+import { Runtime } from "../runtime/Runtime.tsx";
 import { PlacementDialog } from "../scenes/PlacementDialog.tsx";
-import { Changes, Events, References } from "../ui/inspect.tsx";
+import { Changes } from "../inspector/Changes.tsx";
+import { Events } from "../inspector/Events.tsx";
+import { References } from "../inspector/References.tsx";
 import { AgentAccessDialog } from "./AgentAccessDialog.tsx";
 import { AssetSearchDialog } from "./AssetSearchDialog.tsx";
 import { AudioImportDialog } from "./AudioImportDialog.tsx";

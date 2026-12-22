@@ -3,10 +3,7 @@ import { StudioController } from "./controller/StudioController.ts";
 import "./studio.scss";
 import { connectViews } from "./windows.ts";
 import { StudioShell } from "./shell/StudioShell.tsx";
-import {
-  StudioErrorBoundary,
-  StudioFailure,
-} from "../components/StudioFailure/StudioFailure.tsx";
+import { StudioErrorBoundary, StudioFailure } from "./shell/StudioFailure.tsx";
 import { handleStudioKey, handleStudioMenu } from "./shell/studioShortcuts.ts";
 
 export async function mount(data: import("./types.ts").Data) {

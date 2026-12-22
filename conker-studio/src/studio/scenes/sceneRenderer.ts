@@ -5,7 +5,7 @@ import { scrollTile, spin, loadSequences } from "./scenery-motion.ts";
 import { sequenceFrame, deformation } from "./liquids.ts";
 import { triggerOrientation, triggerSize } from "./volumes.ts";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import { transformChanges } from "./scene-edit.tsx";
+import { transformChanges } from "./sceneEdit.ts";
 import { selection, locked } from "./placements.ts";
 import * as T from "three";
 import { sceneFields } from "../project.ts";

@@ -20,7 +20,7 @@ import {
   buildPack,
   verifyPack,
 } from "../src/studio/pack/pack.ts";
-import { describeTransform } from "../src/studio/ui/describeTransform.ts";
+import { describeTransform } from "../src/studio/inspector/describeTransform.ts";
 import { wav, decodeWave } from "../src/studio/audio/audio.ts";
 
 const key = "bank02_entry_0000_pair_0108_anim_0073",

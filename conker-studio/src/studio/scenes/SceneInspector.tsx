@@ -5,7 +5,9 @@ import { Button } from "../../components/Button/Button.tsx";
 import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { volumeBounds } from "./volumes.ts";
-import { DraftTools, SelectionTools, transformChanges } from "./scene-edit.tsx";
+import { DraftTools } from "./DraftTools.tsx";
+import { SelectionTools } from "./SelectionTools.tsx";
+import { transformChanges } from "./sceneEdit.ts";
 import { selection, locked } from "./placements.ts";
 import { sceneFields, transformProblem } from "../project.ts";
 

@@ -1,4 +1,4 @@
-import { sceneAction } from "../scenes/scene-edit.tsx";
+import { sceneAction } from "../scenes/sceneEdit.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 
 export function handleStudioMenu(c: StudioController, action: string) {

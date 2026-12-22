@@ -2,7 +2,7 @@ import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
-import { sceneAction } from "../scenes/scene-edit.tsx";
+import { sceneAction } from "../scenes/sceneEdit.ts";
 import { useState } from "react";
 import { spaces } from "../catalog.ts";
 
