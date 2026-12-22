@@ -18,7 +18,7 @@ import { registerWindowTools } from "./tools/windowTools.ts";
 // never to a tool call or a saved project. No GUI selection is implicit.
 const options = parseOptions();
 const library = new Library(options);
-const server = new McpServer({ name: "conker-studio", version: "0.1.0" });
+const server = new McpServer({ name: "conker-studio", version: "0.2.0" });
 const registry = createToolRegistry(server, options, library);
 const registeredTools = [
   ...registerCatalogTools(registry),
