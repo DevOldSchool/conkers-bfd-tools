@@ -1,4 +1,5 @@
 import {
+  draggedScale,
   pickupRadius,
   pickupVolume,
   placementScale,
@@ -195,7 +196,10 @@ export function createSceneRenderer(
                 { ...row, ...studio.edited[row.id] },
                 object.scale.toArray(),
               ).map(Math.round)
-            : object.scale.toArray().map((value) => +value.toFixed(4));
+            : draggedScale(
+                { ...row!, ...studio.edited[object.userData.id] },
+                object.scale.toArray(),
+              ).map((value) => +value.toFixed(4));
     const changes = transformChanges(studio, tab, key, next);
     if (changes.length) {
       const expected = before;

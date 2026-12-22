@@ -22,7 +22,10 @@ import {
 } from "../src/studio/pack/pack.ts";
 import { describeTransform } from "../src/studio/inspector/describeTransform.ts";
 import { wav, decodeWave } from "../src/studio/audio/audio.ts";
-import { placementScale } from "../src/studio/scenes/collision.ts";
+import {
+  draggedScale,
+  placementScale,
+} from "../src/studio/scenes/collision.ts";
 import {
   createSceneMarker,
   outlineDistance,
@@ -948,6 +951,14 @@ assert.deepEqual(
 assert.deepEqual(
   placementScale({ callbacks: [], scale: [2, 3, 4] }),
   [2, 3, 4],
+);
+assert.deepEqual(
+  draggedScale({ callbacks: ["0x1511DF6C"], scale: [2, 3, 4] }, [2, 5, 2]),
+  [5, 5, 5],
+);
+assert.deepEqual(
+  draggedScale({ callbacks: [], scale: [2, 3, 4] }, [2, 5, 4]),
+  [2, 5, 4],
 );
 assert(offAtStart({ model: "03-0000-00", initialState: 1, disabled: false }));
 assert(!offAtStart({ model: "03-0000-00", initialState: 0, disabled: false }));
