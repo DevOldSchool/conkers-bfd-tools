@@ -4,12 +4,16 @@ use super::*;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::{
+    ffi::OsString,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     process::{Child, Command, Stdio},
-    thread::JoinHandle,
+    sync::mpsc::{channel, Receiver},
+    time::Duration,
 };
 
 const PROGRAM: &str = "ConkersBadFurDayRecompiled";
+const OUTPUT_LINE_LIMIT: u64 = 64 * 1024;
+const OUTPUT_DRAIN_TIME: Duration = Duration::from_millis(500);
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Probe {
@@ -184,7 +188,8 @@ impl Report {
 struct Run {
     // Keep the profile alive for precisely the lifetime of this child.
     child: Child,
-    reader: Option<JoinHandle<()>>,
+    // Disconnects once every writer has closed the game's output.
+    output_closed: Receiver<()>,
     profile: tempfile::TempDir,
     log_offset: u64,
 }
@@ -225,10 +230,47 @@ impl Drop for Run {
             let _ = self.child.kill();
         }
         let _ = self.child.wait();
-        if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
-        }
+        // Collect the last lines, but never wait for a helper process that
+        // inherited the pipe. The reader thread then ends with that helper.
+        let _ = self.output_closed.recv_timeout(OUTPUT_DRAIN_TIME);
     }
+}
+// Game output is not guaranteed to be UTF-8 or to contain line breaks. Closing
+// the pipe early would make the game's next write fail, so read to the end.
+fn read_output(output: impl Read, report: &Mutex<Report>) {
+    let mut output = BufReader::new(output);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match output
+            .by_ref()
+            .take(OUTPUT_LINE_LIMIT)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let text = String::from_utf8_lossy(&line);
+        report
+            .lock()
+            .unwrap()
+            .line(text.trim_end_matches(['\r', '\n']));
+    }
+}
+fn watch_output(output: impl Read + Send + 'static, report: Arc<Mutex<Report>>) -> Receiver<()> {
+    let (open, closed) = channel();
+    std::thread::spawn(move || {
+        read_output(output, &report);
+        drop(open);
+    });
+    closed
+}
+// Xlib falls back to ~/.Xauthority, which the private HOME hides from the game.
+fn x_authority(value: Option<OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
+    value
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(home?.join(".Xauthority")).filter(|path| path.is_file()))
 }
 #[derive(Default)]
 struct StateData {
@@ -385,6 +427,11 @@ fn start(
             cmd.env(name, v);
         }
     }
+    if cfg!(target_os = "linux") {
+        if let Some(path) = x_authority(env::var_os("XAUTHORITY"), dirs::home_dir()) {
+            cmd.env("XAUTHORITY", path);
+        }
+    }
     let mut s = state.0.lock().unwrap();
     ensure!(
         s.run.is_none() && s.runtime.as_ref().is_some_and(|r| r.digest == signature),
@@ -398,15 +445,10 @@ fn start(
     }));
     s.exit = None;
     s.package = Some(projects::fingerprint(bytes));
-    let report = s.report.clone();
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(Result::ok) {
-            report.lock().unwrap().line(&line);
-        }
-    });
+    let output_closed = watch_output(output, s.report.clone());
     s.run = Some(Run {
         child,
-        reader: Some(reader),
+        output_closed,
         profile,
         log_offset: 0,
     });
@@ -472,6 +514,61 @@ mod tests {
         }
         assert_eq!(r.branches.len(), 1);
         assert_eq!(r.branches[0].to, 118);
+    }
+    #[test]
+    fn output_survives_invalid_text_and_missing_line_breaks() {
+        let mut bytes = b"caf\xe9 \xff\r\n".to_vec();
+        bytes.extend(vec![b'x'; OUTPUT_LINE_LIMIT as usize * 2]);
+        bytes.extend(b"\n[conker] texture pack studio.rtz\r\n");
+        bytes.extend(b"[conker] inspect: picked PROP 10");
+        let report = Mutex::new(Report::default());
+        read_output(&bytes[..], &report);
+        let report = report.into_inner().unwrap();
+        assert_eq!(report.accepted, Some(true));
+        assert_eq!(report.picks[0].slot, Some(10));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn stopping_does_not_wait_for_a_helper_holding_the_pipe() {
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "sleep 5 & echo '[conker] texture pack studio.rtz'; wait",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let report = Arc::new(Mutex::new(Report::default()));
+        let output_closed = watch_output(child.stdout.take().unwrap(), report.clone());
+        while report.lock().unwrap().accepted.is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let run = Run {
+            child,
+            output_closed,
+            profile: tempfile::tempdir().unwrap(),
+            log_offset: 0,
+        };
+        let begin = Instant::now();
+        drop(run);
+        assert!(begin.elapsed() < Duration::from_secs(3));
+    }
+    #[test]
+    fn finds_the_x11_credentials_hidden_by_the_private_home() {
+        let home = tempfile::tempdir().unwrap();
+        let find = |value: Option<&str>| {
+            x_authority(value.map(OsString::from), Some(home.path().to_owned()))
+        };
+        assert_eq!(find(None), None);
+        let fallback = home.path().join(".Xauthority");
+        fs::write(&fallback, []).unwrap();
+        assert_eq!(find(None), Some(fallback.clone()));
+        assert_eq!(find(Some("")), Some(fallback));
+        assert_eq!(
+            find(Some("/run/user/1/xauth")),
+            Some("/run/user/1/xauth".into())
+        );
+        assert_eq!(x_authority(None, None), None);
     }
     #[test]
     fn incrementally_reads_bundled_runtime_log() {

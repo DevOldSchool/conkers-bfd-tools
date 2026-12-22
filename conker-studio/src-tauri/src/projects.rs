@@ -2,16 +2,24 @@
 // supply an arbitrary path to the save command.
 use super::*;
 use anyhow::{ensure, Context, Result};
+use serde::Serialize;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::{
+    io::{self, ErrorKind, Read, Write},
+    sync::atomic::{AtomicBool, Ordering},
+};
 
+const MAX_PROJECT_BYTES: usize = 128 * 1024 * 1024;
 const MAX_KEPT_COPIES: u32 = 999;
 
+// The open project, with its session lock unless another editor holds it.
+type ActiveProject = Option<(PathBuf, Option<fs::File>)>;
 #[derive(Default)]
 pub struct Projects {
     paths: Mutex<Vec<PathBuf>>,
-    active: Mutex<Option<(PathBuf, Option<fs::File>)>>,
-    pub dirty: std::sync::atomic::AtomicBool,
+    active: Mutex<ActiveProject>,
+    pub dirty: AtomicBool,
 }
 fn config() -> Result<PathBuf> {
     Ok(dirs::config_dir()
@@ -35,30 +43,98 @@ fn remember(path: &Path) -> Result<()> {
     atomic(&file, &serde_json::to_vec(&paths)?, false)
 }
 pub fn atomic(path: &Path, data: &[u8], new: bool) -> Result<()> {
-    publish(path, data, new, || Ok(()))
+    publish(path, data, new, path, || Ok(()))
 }
+// Recovery files and kept copies hold the project's contents, so they must
+// not be readable by more people than the project itself.
+fn atomic_beside(project: &Path, path: &Path, data: &[u8]) -> Result<()> {
+    publish(path, data, false, project, || Ok(()))
+}
+// `permissions_from` supplies the permissions if it exists. Otherwise the file
+// gets the same defaults as any other new file.
 fn publish(
     path: &Path,
     data: &[u8],
     new: bool,
+    permissions_from: &Path,
     before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     ensure!(!path.is_symlink(), "Choose a regular destination");
-    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("Invalid destination")?)?;
+    let parent = path.parent().context("Invalid destination")?;
+    let mut tmp = temporary_file(parent, permissions_from)?;
     tmp.write_all(data)?;
     tmp.as_file().sync_all()?;
     before_publish()?;
-    if new {
-        tmp.persist_noclobber(path)
-            .context("Choose a new file name")?;
-    } else {
-        tmp.persist(path)?;
+    if !new {
+        // PersistError still owns the temporary file. Drop it here because the
+        // headless save exits without running destructors.
+        tmp.persist(path).map_err(|e| e.error)?;
+        return Ok(());
     }
-    Ok(())
+
+    let created = match tmp.persist_noclobber(path) {
+        Err(e) if lacks_exclusive_rename(&e.error) => create_new(path, data),
+        result => result.map(drop).map_err(|e| e.error),
+    };
+    created.map_err(|e| {
+        if e.kind() == ErrorKind::AlreadyExists {
+            anyhow::Error::new(e).context("Choose a new file name")
+        } else {
+            e.into()
+        }
+    })
+}
+#[cfg(unix)]
+fn temporary_file(parent: &Path, permissions_from: &Path) -> Result<tempfile::NamedTempFile> {
+    use std::os::unix::fs::PermissionsExt;
+    let existing = match permissions_from.metadata() {
+        Ok(meta) => Some(meta.permissions().mode() & 0o777),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    // The process umask applies to this mode, as it does for any new file.
+    let tmp = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(existing.unwrap_or(0o666)))
+        .tempfile_in(parent)?;
+    if let Some(mode) = existing {
+        // Skip a needless change, which some filesystems reject.
+        if tmp.as_file().metadata()?.permissions().mode() & 0o777 != mode {
+            tmp.as_file()
+                .set_permissions(fs::Permissions::from_mode(mode))?;
+        }
+    }
+    Ok(tmp)
+}
+// Windows files inherit their access rules from the folder.
+#[cfg(not(unix))]
+fn temporary_file(parent: &Path, _: &Path) -> Result<tempfile::NamedTempFile> {
+    Ok(tempfile::NamedTempFile::new_in(parent)?)
+}
+// exFAT and some network drives support neither an exclusive rename nor the
+// hard link that tempfile tries instead.
+fn lacks_exclusive_rename(error: &io::Error) -> bool {
+    const MACOS_ENOTSUP: i32 = 45;
+    matches!(
+        error.kind(),
+        ErrorKind::Unsupported | ErrorKind::InvalidInput | ErrorKind::PermissionDenied
+    ) || cfg!(target_os = "macos") && error.raw_os_error() == Some(MACOS_ENOTSUP)
+}
+// Still never overwrites, but a crash can leave an incomplete new file.
+fn create_new(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let written = file.write_all(data).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    written
 }
 fn read(path: &Path) -> Result<Vec<u8>> {
     ensure!(
-        !path.is_symlink() && path.is_file() && path.metadata()?.len() <= 128 * 1024 * 1024,
+        !path.is_symlink() && path.is_file() && path.metadata()?.len() <= MAX_PROJECT_BYTES as u64,
         "Missing or oversized project"
     );
     Ok(fs::read(path)?)
@@ -69,28 +145,72 @@ pub(crate) fn fingerprint(b: &[u8]) -> String {
         .map(|x| format!("{x:02x}"))
         .collect()
 }
-fn lock(path: &Path) -> Result<fs::File> {
-    ensure!(!path.is_symlink(), "Invalid lock file");
+#[derive(Debug)]
+enum LockError {
+    // Another editor holds the lock.
+    Busy,
+    Io(io::Error),
+}
+impl From<io::Error> for LockError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+impl std::fmt::Display for LockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Busy => f.write_str("Another editor owns this project"),
+            Self::Io(error) => write!(f, "Could not lock the project: {error}"),
+        }
+    }
+}
+fn lock(path: &Path) -> Result<fs::File, LockError> {
+    if path.is_symlink() {
+        return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid lock file").into());
+    }
     let f = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
-    f.try_lock().context("Another editor owns this project")?;
-    Ok(f)
+    match f.try_lock() {
+        Ok(()) => Ok(f),
+        Err(fs::TryLockError::WouldBlock) => Err(LockError::Busy),
+        Err(fs::TryLockError::Error(error)) => Err(error.into()),
+    }
 }
-fn check(data: &[u8]) -> Result<()> {
+// The fields that identify a revision. Skipping the rest avoids building the
+// whole project in memory on every edit.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Header {
+    format: Value,
+    id: Value,
+    source: Value,
+    revision: Value,
+}
+impl Header {
+    fn parse(data: &[u8]) -> Result<Self> {
+        // Serde would also read these fields from an array.
+        ensure!(
+            data.trim_ascii_start().starts_with(b"{"),
+            "Unsupported project"
+        );
+        Ok(serde_json::from_slice(data)?)
+    }
+}
+fn check(data: &[u8]) -> Result<Header> {
     ensure!(
-        data.len() <= 128 * 1024 * 1024,
+        data.len() <= MAX_PROJECT_BYTES,
         "Maximum project size is 128 MiB"
     );
-    let row: Value = serde_json::from_slice(data)?;
+    let header = Header::parse(data)?;
     ensure!(
-        row["format"] == 1 && row["id"].is_string() && row["revision"].is_u64(),
+        header.format == 1 && header.id.is_string() && header.revision.is_u64(),
         "Unsupported project"
     );
-    Ok(())
+    Ok(header)
 }
 fn modified_ms(path: &Path) -> Option<u64> {
     let modified = path.metadata().ok()?.modified().ok()?;
@@ -120,7 +240,7 @@ fn set_aside(path: &Path, recovery: &Path) -> Result<Option<String>> {
         if target.is_symlink() || target.try_exists()? {
             continue;
         }
-        atomic(&target, &data, false)?;
+        atomic_beside(path, &target, &data)?;
         fs::remove_file(recovery)?;
         return Ok(Some(name));
     }
@@ -142,8 +262,12 @@ fn save_offline(path: &Path, expected: &str, data: &[u8]) -> Result<()> {
         path.extension().is_some_and(|e| e == "cstudio") && !path.is_symlink(),
         "DENIED"
     );
-    check(data)?;
-    let _session = lock(&path.with_extension("cstudio.session")).context("BUSY")?;
+    let next = check(data)?;
+    // The MCP server matches these codes.
+    let _session = lock(&path.with_extension("cstudio.session")).map_err(|e| match e {
+        LockError::Busy => anyhow::anyhow!("BUSY"),
+        LockError::Io(error) => anyhow::Error::new(error).context("IO_ERROR"),
+    })?;
     ensure!(
         !path.with_extension("cstudio.recovery").try_exists()?,
         "RECOVERY"
@@ -153,17 +277,16 @@ fn save_offline(path: &Path, expected: &str, data: &[u8]) -> Result<()> {
     } else {
         let old = read(path)?;
         ensure!(fingerprint(&old) == expected, "STALE");
-        check_update(&old, data)?;
+        check_update(&old, &next)?;
     }
     atomic(path, data, expected == "new")
 }
-fn check_update(old: &[u8], data: &[u8]) -> Result<()> {
-    let previous: Value = serde_json::from_slice(old)?;
-    let next: Value = serde_json::from_slice(data)?;
+fn check_update(old: &[u8], next: &Header) -> Result<()> {
+    let previous = Header::parse(old)?;
     ensure!(
-        next["id"] == previous["id"]
-            && next["source"] == previous["source"]
-            && next["revision"].as_u64() >= previous["revision"].as_u64(),
+        next.id == previous.id
+            && next.source == previous.source
+            && next.revision.as_u64() >= previous.revision.as_u64(),
         "STALE"
     );
     Ok(())
@@ -174,9 +297,67 @@ pub fn headless_save() -> Result<()> {
     let mut bytes = vec![];
     std::io::stdin()
         .lock()
-        .take(128 * 1024 * 1024 + 1)
+        .take(MAX_PROJECT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     save_offline(Path::new(&path), &stamp, &bytes)
+}
+// A project the webview already holds and the saved contents it last saw.
+#[derive(Debug, PartialEq)]
+struct Target {
+    handle: usize,
+    expected: String,
+}
+#[derive(Debug, PartialEq)]
+enum ProjectAction {
+    Recent,
+    Close,
+    Open,
+    Create { data: String },
+    LoadRecent { entry: usize },
+    Activate(Target),
+    // Opens the saved version and sets unused recovery work aside.
+    ActivateSaved(Target),
+    Snapshot { target: Target, data: String },
+    Save { target: Target, data: String },
+    Discard(Target),
+}
+impl ProjectAction {
+    fn parse(
+        action: &str,
+        handle: Option<usize>,
+        data: Option<String>,
+        expected: Option<String>,
+    ) -> Result<Self> {
+        let target = || -> Result<Target> {
+            Ok(Target {
+                handle: handle.context("Missing handle")?,
+                expected: expected.context("Missing saved version")?,
+            })
+        };
+        Ok(match action {
+            "recent" => Self::Recent,
+            "close" => Self::Close,
+            "open" => Self::Open,
+            "create" => Self::Create {
+                data: data.context("Missing data")?,
+            },
+            "loadRecent" => Self::LoadRecent {
+                entry: handle.context("Missing entry")?,
+            },
+            "activate" => Self::Activate(target()?),
+            "activateSaved" => Self::ActivateSaved(target()?),
+            "snapshot" => Self::Snapshot {
+                target: target()?,
+                data: data.context("Missing project")?,
+            },
+            "save" => Self::Save {
+                target: target()?,
+                data: data.context("Missing project")?,
+            },
+            "discard" => Self::Discard(target()?),
+            _ => anyhow::bail!("Unknown project operation"),
+        })
+    }
 }
 #[tauri::command]
 pub async fn project_file(
@@ -186,29 +367,24 @@ pub async fn project_file(
     data: Option<String>,
     expected: Option<String>,
 ) -> Result<Value, String> {
-    let picked = match action.as_str() {
-        "open" | "create" => {
-            let picker = rfd::AsyncFileDialog::new().add_filter("Conker Studio", &["cstudio"]);
-            let file = if action == "open" {
-                picker.pick_file().await
-            } else {
-                picker.set_file_name("Project.cstudio").save_file().await
-            };
-            let Some(file) = file else {
-                return Ok(Value::Null);
-            };
-            Some(file.path().to_owned())
-        }
+    let action =
+        ProjectAction::parse(&action, handle, data, expected).map_err(|e| e.to_string())?;
+    let picker = rfd::AsyncFileDialog::new().add_filter("Conker Studio", &["cstudio"]);
+    let picked = match action {
+        ProjectAction::Open => picker.pick_file().await,
+        ProjectAction::Create { .. } => picker.set_file_name("Project.cstudio").save_file().await,
         _ => None,
     };
+    if picked.is_none() && matches!(action, ProjectAction::Open | ProjectAction::Create { .. }) {
+        return Ok(Value::Null);
+    }
+    let picked = picked.map(|file| file.path().to_owned());
     tauri::async_runtime::spawn_blocking(move || {
         run_project_action(
-            &app,
-            &action,
+            &app.state::<Projects>(),
+            &app.state::<Library>(),
+            action,
             picked,
-            handle,
-            data.as_deref(),
-            expected.as_deref(),
         )
     })
     .await
@@ -218,150 +394,206 @@ pub async fn project_file(
 
 // File access and session locking must stay off the window event loop.
 fn run_project_action(
-    app: &tauri::AppHandle,
-    action: &str,
+    state: &Projects,
+    library: &Library,
+    action: ProjectAction,
     picked: Option<PathBuf>,
-    handle: Option<usize>,
-    data: Option<&str>,
-    expected: Option<&str>,
 ) -> Result<Value> {
-    let state = app.state::<Projects>();
     let mut paths = state.paths.lock().unwrap();
-    if action == "recent" {
-        return Ok(json!(recent()));
-    }
-    if action == "close" {
-        state.active.lock().unwrap().take();
-        state
-            .dirty
-            .store(false, std::sync::atomic::Ordering::Release);
-        return Ok(Value::Null);
-    }
-    let path = match picked {
-        Some(p) => p,
-        None if action == "loadRecent" => recent()
-            .get(handle.context("Missing entry")?)
-            .cloned()
-            .context("Recent project unavailable")?,
-        None => paths
-            .get(handle.context("Missing handle")?)
-            .cloned()
-            .context("Unknown project")?,
+    let known = |paths: &[PathBuf], target: &Target| -> Result<PathBuf> {
+        let path = paths.get(target.handle).context("Unknown project")?;
+        check_location(library, path)?;
+        Ok(path.clone())
     };
+    match action {
+        ProjectAction::Recent => Ok(json!(recent())),
+        ProjectAction::Close => {
+            state.active.lock().unwrap().take();
+            state.dirty.store(false, Ordering::Release);
+            Ok(Value::Null)
+        }
+        ProjectAction::Open => {
+            let path = picked.context("Choose a file")?;
+            check_location(library, &path)?;
+            open_project(&mut paths, path)
+        }
+        ProjectAction::Create { data } => {
+            let path = picked.context("Choose a file")?;
+            check_location(library, &path)?;
+            check(data.as_bytes())?;
+            ensure!(
+                !recovery_path(&path).try_exists()?,
+                "A recovery file already exists here"
+            );
+            atomic(&path, data.as_bytes(), true)?;
+            open_project(&mut paths, path)
+        }
+        ProjectAction::LoadRecent { entry } => {
+            let path = recent()
+                .get(entry)
+                .cloned()
+                .context("Recent project unavailable")?;
+            check_location(library, &path)?;
+            open_project(&mut paths, path)
+        }
+        ProjectAction::Activate(target) => {
+            let path = known(&paths, &target)?;
+            let result = activate(state, &path, &target.expected, false)?;
+            let _ = remember(&path);
+            Ok(result)
+        }
+        ProjectAction::ActivateSaved(target) => {
+            let path = known(&paths, &target)?;
+            let result = activate(state, &path, &target.expected, true)?;
+            let _ = remember(&path);
+            Ok(result)
+        }
+        ProjectAction::Snapshot { target, data } => {
+            snapshot(state, &known(&paths, &target)?, &target.expected, &data)?;
+            Ok(Value::Null)
+        }
+        ProjectAction::Save { target, data } => {
+            let path = known(&paths, &target)?;
+            Ok(json!(save(state, &path, &target.expected, &data)?))
+        }
+        ProjectAction::Discard(target) => {
+            discard(state, &known(&paths, &target)?, &target.expected)?;
+            Ok(json!(target.expected))
+        }
+    }
+}
+fn recovery_path(path: &Path) -> PathBuf {
+    path.with_extension("cstudio.recovery")
+}
+fn check_location(library: &Library, path: &Path) -> Result<()> {
     ensure!(
         path.extension().is_some_and(|e| e == "cstudio") && !path.is_symlink(),
         "Choose a .cstudio file"
     );
-    app.state::<Library>().allow_output(&path)?;
-    let recovery = path.with_extension("cstudio.recovery");
-    if matches!(action, "open" | "create" | "loadRecent") {
-        if action == "create" {
-            let bytes = data.context("Missing data")?.as_bytes();
-            check(bytes)?;
-            ensure!(
-                !recovery.try_exists()?,
-                "A recovery file already exists here"
-            );
-            atomic(&path, bytes, true)?;
-        }
-        let bytes = read(&path)?;
-        let (snapshot, modified) = if recovery.try_exists()? {
-            let text = String::from_utf8_lossy(&read(&recovery)?).into_owned();
-            (Some(text), modified_ms(&recovery))
-        } else {
-            (None, None)
-        };
-        let expected = fingerprint(&bytes);
-        let data = String::from_utf8(bytes)?;
-        let id = paths.len();
-        paths.push(path.clone());
-        return Ok(json!({
-            "handle": id,
-            "path": path,
-            "data": data,
-            "expected": expected,
-            "snapshot": snapshot,
-            "snapshotModified": modified,
-        }));
-    }
+    library.allow_output(path)
+}
+fn open_project(paths: &mut Vec<PathBuf>, path: PathBuf) -> Result<Value> {
+    let recovery = recovery_path(&path);
+    let bytes = read(&path)?;
+    let (snapshot, modified) = if recovery.try_exists()? {
+        let text = String::from_utf8_lossy(&read(&recovery)?).into_owned();
+        (Some(text), modified_ms(&recovery))
+    } else {
+        (None, None)
+    };
+    let expected = fingerprint(&bytes);
+    let data = String::from_utf8(bytes)?;
+    let handle = paths.len();
+    paths.push(path.clone());
+    Ok(json!({
+        "handle": handle,
+        "path": path,
+        "data": data,
+        "expected": expected,
+        "snapshot": snapshot,
+        "snapshotModified": modified,
+    }))
+}
+fn activate(
+    state: &Projects,
+    path: &Path,
+    expected: &str,
+    is_recovery_unused: bool,
+) -> Result<Value> {
     let mut active = state.active.lock().unwrap();
-    if matches!(action, "activate" | "activateSaved") {
-        let changed = active.as_ref().map(|s| &s.0) != Some(&path);
-        let session = if changed {
-            lock(&path.with_extension("cstudio.session")).ok()
-        } else {
-            None
-        };
-        ensure!(
-            expected == Some(&fingerprint(&read(&path)?)),
-            "File changed. Reopen it."
-        );
-        let writable = if changed {
-            session.is_some()
-        } else {
-            active.as_ref().is_some_and(|(_, lock)| lock.is_some())
-        };
-        // Only the lock owner may move recovery work. Do it before the switch
-        // so a failure leaves the current project active.
-        let kept = if action == "activateSaved" && writable {
-            set_aside(&path, &recovery)?
-        } else {
-            None
-        };
-        if changed {
-            *active = Some((path.clone(), session));
+    let changed = active.as_ref().is_none_or(|(current, _)| current != path);
+    // A project that cannot be locked still opens, but read-only.
+    let (session, problem) = if !changed {
+        (None, None)
+    } else {
+        match lock(&path.with_extension("cstudio.session")) {
+            Ok(session) => (Some(session), None),
+            Err(error) => (None, Some(error.to_string())),
         }
-        let _ = remember(&path);
-        state
-            .dirty
-            .store(false, std::sync::atomic::Ordering::Release);
-        return Ok(json!({"readOnly": !writable, "kept": kept}));
+    };
+    ensure!(
+        expected == fingerprint(&read(path)?),
+        "File changed. Reopen it."
+    );
+    let writable = if changed {
+        session.is_some()
+    } else {
+        active.as_ref().is_some_and(|(_, lock)| lock.is_some())
+    };
+    // Only the lock owner may move recovery work. Do it before the switch
+    // so a failure leaves the current project active.
+    let kept = if is_recovery_unused && writable {
+        set_aside(path, &recovery_path(path))?
+    } else {
+        None
+    };
+    if changed {
+        *active = Some((path.to_owned(), session));
     }
+    state.dirty.store(false, Ordering::Release);
+    Ok(json!({"readOnly": !writable, "readOnlyReason": problem, "kept": kept}))
+}
+// Returns the saved contents after checking that this process holds the lock
+// and nothing else has replaced the file.
+fn read_writable(active: &ActiveProject, path: &Path, expected: &str) -> Result<Vec<u8>> {
     ensure!(
         active
             .as_ref()
-            .is_some_and(|(p, l)| *p == path && l.is_some()),
+            .is_some_and(|(current, lock)| current == path && lock.is_some()),
         "Project closed or read-only"
     );
-    let saved = read(&path)?;
+    let saved = read(path)?;
     ensure!(
-        expected == Some(&fingerprint(&saved)),
+        expected == fingerprint(&saved),
         "File changed elsewhere. Save As to keep your edits."
     );
-    if action == "snapshot" || action == "save" {
-        let bytes = data.context("Missing project")?.as_bytes();
-        check(bytes)?;
-        check_update(&saved, bytes)?;
-        if action == "snapshot" {
-            let wrapper = serde_json::to_vec(
-                &json!({"expected":expected,"project":serde_json::from_slice::<Value>(bytes)?}),
-            )?;
-            ensure!(
-                wrapper.len() <= 128 * 1024 * 1024,
-                "Snapshot would exceed 128 MiB"
-            );
-            atomic(&recovery, &wrapper, false)?;
-            state
-                .dirty
-                .store(true, std::sync::atomic::Ordering::Release);
-            return Ok(Value::Null);
-        }
-        atomic(&path, bytes, false)?;
-    } else {
-        ensure!(action == "discard", "Unknown project operation")
+    Ok(saved)
+}
+fn snapshot(state: &Projects, path: &Path, expected: &str, data: &str) -> Result<()> {
+    #[derive(Serialize)]
+    struct Recovery<'a> {
+        expected: &'a str,
+        project: &'a RawValue,
     }
+    let active = state.active.lock().unwrap();
+    let saved = read_writable(&active, path, expected)?;
+    check_update(&saved, &check(data.as_bytes())?)?;
+    let wrapper = serde_json::to_vec(&Recovery {
+        expected,
+        project: serde_json::from_str(data)?,
+    })?;
+    ensure!(
+        wrapper.len() <= MAX_PROJECT_BYTES,
+        "Snapshot would exceed 128 MiB"
+    );
+    atomic_beside(path, &recovery_path(path), &wrapper)?;
+    state.dirty.store(true, Ordering::Release);
+    Ok(())
+}
+fn save(state: &Projects, path: &Path, expected: &str, data: &str) -> Result<String> {
+    let active = state.active.lock().unwrap();
+    let saved = read_writable(&active, path, expected)?;
+    check_update(&saved, &check(data.as_bytes())?)?;
+    atomic(path, data.as_bytes(), false)?;
     // A failed cleanup must not turn a successful save into an apparent
     // failure. The recovery fingerprint prevents reapplying it on reopen.
+    let _ = remove_recovery(path);
+    state.dirty.store(false, Ordering::Release);
+    Ok(fingerprint(&read(path)?))
+}
+fn discard(state: &Projects, path: &Path, expected: &str) -> Result<()> {
+    let active = state.active.lock().unwrap();
+    read_writable(&active, path, expected)?;
+    remove_recovery(path)?;
+    state.dirty.store(false, Ordering::Release);
+    Ok(())
+}
+fn remove_recovery(path: &Path) -> io::Result<()> {
+    let recovery = recovery_path(path);
     if recovery.is_file() && !recovery.is_symlink() {
-        let removed = fs::remove_file(recovery);
-        if action == "discard" {
-            removed?;
-        }
+        fs::remove_file(recovery)?;
     }
-    state
-        .dirty
-        .store(false, std::sync::atomic::Ordering::Release);
-    Ok(json!(fingerprint(&read(&path)?)))
+    Ok(())
 }
 #[tauri::command]
 pub fn finish_close(window: tauri::Window) -> Result<(), String> {
@@ -377,7 +609,7 @@ mod tests {
         let p = dir.path().join("test.cstudio");
         atomic(&p, b"original", true).unwrap();
         assert!(atomic(&p, b"collision", true).is_err());
-        assert!(publish(&p, b"interrupted", false, || anyhow::bail!(
+        assert!(publish(&p, b"interrupted", false, &p, || anyhow::bail!(
             "Interrupted before rename"
         ))
         .is_err());
@@ -388,6 +620,274 @@ mod tests {
         assert_eq!(read(&p).unwrap(), b"original");
         atomic(&p, b"saved", false).unwrap();
         assert_eq!(read(&p).unwrap(), b"saved");
+    }
+
+    fn project(revision: u32) -> String {
+        json!({"format":1,"id":"fixture","source":"a","revision":revision}).to_string()
+    }
+
+    #[test]
+    fn create_reports_only_real_name_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("test.cstudio");
+        create_new(&p, b"first").unwrap();
+        assert_eq!(
+            create_new(&p, b"second").unwrap_err().kind(),
+            ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            atomic(&p, b"third", true).unwrap_err().to_string(),
+            "Choose a new file name"
+        );
+        assert_eq!(read(&p).unwrap(), b"first");
+        let missing = dir.path().join("missing/test.cstudio");
+        assert_ne!(
+            atomic(&missing, b"x", true).unwrap_err().to_string(),
+            "Choose a new file name"
+        );
+        assert!(!lacks_exclusive_rename(&ErrorKind::AlreadyExists.into()));
+        assert!(!lacks_exclusive_rename(&ErrorKind::StorageFull.into()));
+    }
+
+    #[test]
+    fn failed_saves_leave_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder in the way makes the final rename fail.
+        let p = dir.path().join("test.cstudio");
+        fs::create_dir(&p).unwrap();
+        fs::write(p.join("occupied"), []).unwrap();
+        for new in [true, false] {
+            // Keep the error alive, as main does until it exits.
+            let _error = atomic(&p, b"data", new).unwrap_err();
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn lock_failures_are_not_reported_as_another_editor() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("test.cstudio");
+        fs::write(&p, project(1)).unwrap();
+        // A folder with the lock's name cannot be opened as a file.
+        fs::create_dir(p.with_extension("cstudio.session")).unwrap();
+        let hash = fingerprint(project(1).as_bytes());
+        assert_eq!(
+            save_offline(&p, &hash, project(2).as_bytes())
+                .unwrap_err()
+                .to_string(),
+            "IO_ERROR"
+        );
+        let opened = activate(&Projects::default(), &p, &hash, false).unwrap();
+        assert_eq!(opened["readOnly"], true);
+        assert!(opened["readOnlyReason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Could not lock the project"));
+    }
+
+    #[test]
+    #[ignore = "requires TEST_EXFAT, a writable folder on an exFAT drive"]
+    fn creates_projects_on_exfat() {
+        let dir = tempfile::tempdir_in(env::var_os("TEST_EXFAT").unwrap()).unwrap();
+        let p = dir.path().join("test.cstudio");
+        save_offline(&p, "new", project(1).as_bytes()).unwrap();
+        assert_eq!(
+            atomic(&p, b"collision", true).unwrap_err().to_string(),
+            "Choose a new file name"
+        );
+        save_offline(
+            &p,
+            &fingerprint(project(1).as_bytes()),
+            project(2).as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(read(&p).unwrap(), project(2).as_bytes());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_keep_or_inherit_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+        let ordinary = dir.path().join("ordinary");
+        fs::write(&ordinary, []).unwrap();
+        let p = dir.path().join("test.cstudio");
+        atomic(&p, b"new", true).unwrap();
+        assert_eq!(mode(&p), mode(&ordinary));
+
+        let recovery = recovery_path(&p);
+        for expected in [0o600, 0o664, 0o444] {
+            fs::set_permissions(&p, fs::Permissions::from_mode(expected)).unwrap();
+            atomic(&p, b"saved", false).unwrap();
+            assert_eq!(mode(&p), expected);
+            atomic_beside(&p, &recovery, b"recovery").unwrap();
+            assert_eq!(mode(&recovery), expected);
+        }
+    }
+
+    #[test]
+    fn actions_are_parsed_with_their_arguments() {
+        let parse = |action: &str, handle, data: Option<&str>, expected: Option<&str>| {
+            ProjectAction::parse(
+                action,
+                handle,
+                data.map(str::to_owned),
+                expected.map(str::to_owned),
+            )
+            .map_err(|e| e.to_string())
+        };
+        let target = || Target {
+            handle: 2,
+            expected: "hash".into(),
+        };
+        let data = || "{}".to_owned();
+        let full = |action| parse(action, Some(2), Some("{}"), Some("hash")).unwrap();
+        assert_eq!(full("recent"), ProjectAction::Recent);
+        assert_eq!(full("close"), ProjectAction::Close);
+        assert_eq!(full("open"), ProjectAction::Open);
+        assert_eq!(full("create"), ProjectAction::Create { data: data() });
+        assert_eq!(full("loadRecent"), ProjectAction::LoadRecent { entry: 2 });
+        assert_eq!(full("activate"), ProjectAction::Activate(target()));
+        assert_eq!(
+            full("activateSaved"),
+            ProjectAction::ActivateSaved(target())
+        );
+        assert_eq!(full("discard"), ProjectAction::Discard(target()));
+        assert_eq!(
+            full("snapshot"),
+            ProjectAction::Snapshot {
+                target: target(),
+                data: data()
+            }
+        );
+        assert_eq!(
+            full("save"),
+            ProjectAction::Save {
+                target: target(),
+                data: data()
+            }
+        );
+        for (result, message) in [
+            (
+                parse("erase", Some(2), Some("{}"), Some("hash")),
+                "Unknown project operation",
+            ),
+            (parse("create", None, None, None), "Missing data"),
+            (parse("loadRecent", None, None, None), "Missing entry"),
+            (parse("discard", None, None, None), "Missing handle"),
+            (
+                parse("activate", Some(2), None, None),
+                "Missing saved version",
+            ),
+            (
+                parse("save", Some(2), None, Some("hash")),
+                "Missing project",
+            ),
+        ] {
+            assert_eq!(result.unwrap_err(), message);
+        }
+    }
+
+    #[test]
+    fn project_headers_must_come_from_an_object() {
+        assert!(check(project(1).as_bytes()).is_ok());
+        for bad in [
+            r#"[1,"fixture","a",1]"#,
+            r#"{"format":2,"id":"fixture","revision":1}"#,
+            r#"{"format":1,"id":5,"revision":1}"#,
+            r#"{"format":1,"id":"fixture","revision":-1}"#,
+            r#"{"format":1,"id":"fixture","revision":1"#,
+            "",
+        ] {
+            assert!(check(bad.as_bytes()).is_err(), "{bad}");
+        }
+    }
+
+    // Stops short of Activate, which records the path in the real user config.
+    #[test]
+    fn desktop_actions_keep_revision_checks_and_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("test.cstudio");
+        let recovery = recovery_path(&p);
+        let state = Projects::default();
+        let library = Library::default();
+        let run = |action, picked| {
+            run_project_action(&state, &library, action, picked).map_err(|e| e.to_string())
+        };
+        let opened = run(ProjectAction::Create { data: project(1) }, Some(p.clone())).unwrap();
+        assert_eq!(opened["data"], project(1));
+        assert_eq!(opened["snapshot"], Value::Null);
+        let target = |expected: &Value| Target {
+            handle: 0,
+            expected: expected.as_str().unwrap().into(),
+        };
+        let expected = &opened["expected"];
+        let snapshot = |data| ProjectAction::Snapshot {
+            target: target(expected),
+            data,
+        };
+        assert_eq!(
+            run(snapshot(project(2)), None).unwrap_err(),
+            "Project closed or read-only"
+        );
+        assert!(activate(&state, &p, "other", false).is_err());
+        let active = activate(&state, &p, expected.as_str().unwrap(), false).unwrap();
+        assert_eq!(
+            active,
+            json!({"readOnly":false,"readOnlyReason":null,"kept":null})
+        );
+
+        run(snapshot(project(3)), None).unwrap();
+        assert!(state.dirty.load(Ordering::Acquire));
+        let wrapper: Value = serde_json::from_slice(&read(&recovery).unwrap()).unwrap();
+        assert_eq!(&wrapper["expected"], expected);
+        assert_eq!(wrapper["project"].to_string(), project(3));
+        assert_eq!(run(snapshot(project(0)), None).unwrap_err(), "STALE");
+        assert!(run(snapshot("{".into()), None).is_err());
+
+        let kept = activate(&state, &p, expected.as_str().unwrap(), true).unwrap();
+        assert_eq!(kept["kept"], "test (unsaved revision 3).cstudio");
+        assert!(!recovery.exists());
+
+        run(snapshot(project(3)), None).unwrap();
+        let save = |expected| ProjectAction::Save {
+            target: target(expected),
+            data: project(3),
+        };
+        let saved = run(save(expected), None).unwrap();
+        assert_eq!(saved, fingerprint(project(3).as_bytes()));
+        assert!(!recovery.exists());
+        assert!(!state.dirty.load(Ordering::Acquire));
+        assert!(run(save(expected), None)
+            .unwrap_err()
+            .starts_with("File changed elsewhere"));
+
+        fs::write(&recovery, b"{}").unwrap();
+        assert!(run(ProjectAction::Discard(target(expected)), None).is_err());
+        assert!(recovery.exists());
+        assert_eq!(
+            run(ProjectAction::Discard(target(&saved)), None).unwrap(),
+            saved
+        );
+        assert!(!recovery.exists());
+
+        // A second editor of the same file is read-only and moves nothing.
+        let second = Projects::default();
+        fs::write(&recovery, b"{}").unwrap();
+        let viewer = activate(&second, &p, saved.as_str().unwrap(), true).unwrap();
+        assert_eq!(
+            viewer,
+            json!({"readOnly":true,"readOnlyReason":"Another editor owns this project","kept":null})
+        );
+        assert!(recovery.exists());
+        run(ProjectAction::Close, None).unwrap();
+        assert!(run(save(&saved), None).is_err());
+        let unknown = ProjectAction::Discard(Target {
+            handle: 9,
+            expected: String::new(),
+        });
+        assert_eq!(run(unknown, None).unwrap_err(), "Unknown project");
     }
 
     #[test]

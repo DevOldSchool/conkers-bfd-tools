@@ -40,6 +40,7 @@ impl Seek for ArchiveReader<'_> {
 
 use zip::ZipArchive;
 const LIMIT: u64 = 67108864;
+const INDEXES: [&str; 2] = ["selected.json", "matches.json"];
 fn files(dir: &Path, list: &mut Vec<std::path::PathBuf>) -> Result<()> {
     for e in fs::read_dir(dir)? {
         let e = e?;
@@ -146,7 +147,7 @@ fn remembered(cache: &Path, stamp: &str) -> Option<String> {
     (prior == stamp
         && key.len() == 64
         && key.bytes().all(|c| c.is_ascii_hexdigit())
-        && cache.join(&key).join("matches.json").is_file())
+        && has_files(&cache.join(&key), &INDEXES))
     .then_some(key)
 }
 pub fn prepare(path: &Path, cache: &Path) -> Result<Prepared> {
@@ -219,13 +220,36 @@ pub fn prepare(path: &Path, cache: &Path) -> Result<Prepared> {
         reused: false,
     })
 }
+pub struct Loaded {
+    pub key: String,
+    // Distinct pack images that matched the game but could not be used.
+    pub unusable: usize,
+}
+impl Loaded {
+    // Caches written before this count existed have no record of it.
+    fn cached(cache: &Path, key: String) -> Self {
+        let unusable = fs::read(cache.join(&key).join("unusable.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or(0);
+        Self { key, unusable }
+    }
+}
+fn replacement(source: &Source, path: &str) -> Result<image::RgbaImage> {
+    let data = source.read(path)?;
+    let decoder = image::ImageReader::with_format(Cursor::new(&data), image::ImageFormat::Png)
+        .into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    ensure!(w as u64 * h as u64 <= 16777216, "Oversized pack image");
+    Ok(image::DynamicImage::from_decoder(decoder)?.into_rgba8())
+}
 pub fn load(
     prepared: Prepared,
     base: &Output,
     cache: &Path,
     tmp: &Path,
     progress: &Progress,
-) -> Result<String> {
+) -> Result<Loaded> {
     let Prepared {
         path,
         file,
@@ -235,7 +259,7 @@ pub fn load(
     } = prepared;
     if reused {
         progress(60, "Using verified HD cache".into())?;
-        return Ok(key);
+        return Ok(Loaded::cached(cache, key));
     }
     let remember = || {
         if base.ram.is_some() {
@@ -249,9 +273,9 @@ pub fn load(
             }
         }
     };
-    if cache.join(&key).join("matches.json").is_file() {
+    if has_files(&cache.join(&key), &INDEXES) {
         remember();
-        return Ok(key);
+        return Ok(Loaded::cached(cache, key));
     }
     progress(55, "Checking HD texture pack".into())?;
     let source = if let Some(file) = &file {
@@ -299,6 +323,7 @@ pub fn load(
     };
     let mut selected = BTreeMap::new();
     let mut matches = BTreeMap::new();
+    let mut unusable = BTreeSet::new();
     let mut items = mapping.iter().collect::<Vec<_>>();
     // Keep neighboring reads near each other in the archive, preserving
     // manifest priority within each image and sorted output indexes.
@@ -326,38 +351,36 @@ pub fn load(
                 let candidates: Vec<_> = keys.iter().filter(|k| lookup.contains_key(*k)).collect();
                 let mut order = candidates.clone();
                 order.sort_by_key(|k| lookup[*k].0);
+                let mut skipped = vec![];
                 for k in order.into_iter().rev() {
-                    let Ok(data) = source.read(&lookup[k].1) else {
+                    let path = lookup[k].1.as_str();
+                    let Ok(mut rgba) = replacement(&source, path) else {
+                        skipped.push(path);
                         continue;
                     };
-                    let Ok(decoder) = image::ImageReader::with_format(
-                        Cursor::new(&data),
-                        image::ImageFormat::Png,
-                    )
-                    .into_decoder() else {
-                        continue;
-                    };
-                    let (w, h) = decoder.dimensions();
-                    if w as u64 * h as u64 > 16777216 {
-                        continue;
-                    }
-                    let Ok(img) = image::DynamicImage::from_decoder(decoder) else {
-                        continue;
-                    };
-                    let mut rgba = img.into_rgba8();
+                    let (w, h) = rgba.dimensions();
                     image::imageops::flip_vertical_in_place(&mut rgba);
                     png(&target, name, w as usize, h as usize, &rgba)?;
-                    return Ok(Some((name, k, candidates)));
+                    return Ok((Some((name, k, candidates)), skipped));
                 }
-                Ok(None)
+                Ok((None, skipped))
             })
             .collect::<Result<Vec<_>>>()?;
-        for (name, k, keys) in results.into_iter().flatten() {
-            selected.insert(name, k);
-            matches.insert(name, keys);
+        for (found, skipped) in results {
+            unusable.extend(skipped);
+            if let Some((name, k, keys)) = found {
+                selected.insert(name, k);
+                matches.insert(name, keys);
+            }
         }
     }
+    let unusable = unusable.len();
+    ensure!(
+        !selected.is_empty() || unusable == 0,
+        "None of the {unusable} matching pack images could be read"
+    );
     ensure!(!selected.is_empty(), "No matching RT64 v5 PNG replacements");
+    target.json("unusable.json", unusable)?;
     target.json("selected.json", selected)?;
     target.json("matches.json", matches)?;
     if let Some(file) = file {
@@ -366,9 +389,9 @@ pub fn load(
             "Pack changed during import"
         );
     }
-    fs::rename(out, cache.join(&key))?;
+    publish_folder(&out, cache, &key, &INDEXES)?;
     remember();
-    Ok(key)
+    Ok(Loaded { key, unusable })
 }
 
 #[cfg(test)]
@@ -403,6 +426,80 @@ mod tests {
         Ok(())
     }
 
+    // A folder pack whose manifest maps each hash to one image path.
+    fn write_pack(dir: &Path, images: &[(&str, &str)]) {
+        let rows: Vec<_> = images
+            .iter()
+            .map(|(hash, path)| serde_json::json!({"hashes":{"rt64":hash},"path":path}))
+            .collect();
+        save(
+            dir.join("rt64.json"),
+            serde_json::json!({"configuration":{"hashVersion":5},"textures":rows}),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn unusable_images_are_counted_and_remembered() {
+        let root = tempfile::tempdir().unwrap();
+        let [pack, cache, base] = ["pack", "cache", "base"].map(|name| {
+            let dir = root.path().join(name);
+            fs::create_dir(&dir).unwrap();
+            dir
+        });
+        let [good, broken, missing] = ["0000000000000001", "0000000000000002", "0000000000000003"];
+        image::RgbaImage::new(2, 2)
+            .save(pack.join("good.png"))
+            .unwrap();
+        fs::write(pack.join("broken.png"), b"not a PNG").unwrap();
+        let images = [
+            (good, "good.png"),
+            (broken, "broken.png"),
+            (missing, "missing.png"),
+        ];
+        write_pack(&pack, &images);
+        // The broken image is preferred for a.png and is the only one for b.png.
+        save(
+            base.join("imageHashes.json"),
+            serde_json::json!({"a.png":[good, broken],"b.png":[broken],"c.png":[missing]}),
+        )
+        .unwrap();
+        let load_pack = || {
+            let temp = tempfile::tempdir_in(&cache).unwrap();
+            let base = Output {
+                dir: &base,
+                ram: None,
+                prefix: "",
+            };
+            load(
+                prepare(&pack, &cache).unwrap(),
+                &base,
+                &cache,
+                temp.path(),
+                &|_, _| Ok(()),
+            )
+        };
+        let first = load_pack().unwrap();
+        assert_eq!(first.unusable, 2);
+        let folder = cache.join(&first.key);
+        assert!(folder.join("a.png").is_file());
+        assert!(!folder.join("b.png").exists());
+        assert_eq!(load_pack().unwrap().unusable, 2);
+
+        // A cache folder without its indexes is rebuilt in place.
+        fs::remove_file(folder.join("matches.json")).unwrap();
+        assert_eq!(load_pack().unwrap().unusable, 2);
+        assert!(has_files(&folder, &INDEXES));
+
+        // Older caches have no count.
+        fs::remove_file(folder.join("unusable.json")).unwrap();
+        assert_eq!(load_pack().unwrap().unusable, 0);
+
+        write_pack(&pack, &images[1..]);
+        let error = load_pack().err().unwrap().to_string();
+        assert_eq!(error, "None of the 2 matching pack images could be read");
+    }
+
     #[test]
     fn archive_digest_detects_changes() {
         let tmp = tempfile::tempdir().unwrap();
@@ -413,7 +510,9 @@ mod tests {
         assert!(!original.reused);
         let folder = dir.join(&original.key);
         fs::create_dir(&folder).unwrap();
-        fs::write(folder.join("matches.json"), b"{}").unwrap();
+        for name in INDEXES {
+            fs::write(folder.join(name), b"{}").unwrap();
+        }
         let hint = dir.join("archive.json");
         if let Some(stamp) = original.stamp.as_ref() {
             save(&hint, (stamp, &original.key)).unwrap();

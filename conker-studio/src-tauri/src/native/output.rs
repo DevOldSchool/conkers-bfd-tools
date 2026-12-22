@@ -6,6 +6,9 @@ const RESIDENT_LIMIT: usize = 768 * 1024 * 1024;
 #[derive(Default)]
 pub struct Memory(Mutex<(usize, HashMap<String, Vec<u8>>)>);
 impl Memory {
+    pub(super) fn has_room(&self, size: usize) -> bool {
+        self.0.lock().unwrap().0 + size <= RESIDENT_LIMIT
+    }
     pub fn finish(self) -> HashMap<String, Vec<u8>> {
         self.0.into_inner().unwrap().1
     }
@@ -52,6 +55,26 @@ impl Output<'_> {
         }
         Ok(fs::read(self.dir.join(name))?)
     }
+}
+
+#[test]
+fn images_are_compressed_once_memory_is_full() {
+    let temp = tempfile::tempdir().unwrap();
+    let ram = Memory::default();
+    let target = Output {
+        dir: temp.path(),
+        ram: Some(&ram),
+        prefix: "hd/",
+    };
+    let pixels = vec![127; 64 * 64 * 4];
+    textures::png(&target, "resident.png", 64, 64, &pixels).unwrap();
+    ram.0.lock().unwrap().0 = RESIDENT_LIMIT;
+    textures::png(&target, "spilled.png", 64, 64, &pixels).unwrap();
+    assert!(target.read("resident.png").unwrap().len() > pixels.len());
+    let spilled = fs::read(temp.path().join("spilled.png")).unwrap();
+    assert!(spilled.len() < pixels.len() / 4);
+    let decoded = image::load_from_memory(&spilled).unwrap().into_rgba8();
+    assert_eq!(decoded.into_raw(), pixels);
 }
 
 #[test]

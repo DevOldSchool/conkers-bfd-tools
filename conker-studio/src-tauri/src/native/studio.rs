@@ -239,7 +239,7 @@ fn routes(rom: &[u8], table: usize) -> Result<Vec<Value>> {
 // Serialize once. json! would recursively clone all of the scene,
 // texture, audio and motion metadata before constructing the IPC bytes.
 #[derive(Serialize)]
-struct StudioIndex {
+pub(super) struct StudioIndex {
     source: &'static str,
     tables: BTreeMap<usize, Vec<Value>>,
     scenes: Vec<Value>,
@@ -250,7 +250,7 @@ struct StudioIndex {
     pictures: Vec<Value>,
     logic: Vec<Value>,
     attachments: Value,
-    issues: Vec<String>,
+    pub(super) issues: Vec<String>,
 }
 
 #[derive(Default)]
@@ -362,7 +362,8 @@ impl Studio {
     pub fn picture(&self, key: &str) -> Option<Result<Vec<u8>>> {
         self.pictures.png(key)
     }
-    pub fn decode(rom: &[u8]) -> Result<Self> {
+    // The caller serializes the index once every import issue is known.
+    pub(super) fn decode(rom: &[u8]) -> Result<(Self, StudioIndex)> {
         let mut out = Self::default();
         let mut issues = vec![];
         let game = &rom[271440..];
@@ -409,7 +410,7 @@ impl Studio {
             }
         }
         let attachments = logic::attachments(&data, &actions)?;
-        out.index = serde_json::to_vec(&StudioIndex {
+        let index = StudioIndex {
             source: US,
             tables,
             materials: scene_materials(rom, &layouts, &scenes, &mut out.model_culling)?,
@@ -420,8 +421,8 @@ impl Studio {
             logic,
             attachments,
             issues,
-        })?;
-        Ok(out)
+        };
+        Ok((out, index))
     }
 
     fn audio(&mut self, rom: &[u8]) -> Result<Vec<Value>> {

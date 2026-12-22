@@ -17,17 +17,24 @@ pub struct Texture {
     opaque: bool,
 }
 pub fn png(dir: &Output, name: &str, w: usize, h: usize, rgba: &[u8]) -> Result<()> {
-    let mut bytes = Vec::with_capacity(rgba.len() + h + rgba.len() / 1000 + 256);
-    PngEncoder::new_with_quality(
-        &mut bytes,
-        if dir.ram.is_some() {
-            CompressionType::Uncompressed
-        } else {
-            CompressionType::Fast
-        },
-        FilterType::NoFilter,
-    )
-    .write_image(rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8)?;
+    let raw_size = rgba.len() + h + rgba.len() / 1000 + 256;
+    let mut bytes = Vec::with_capacity(raw_size);
+    // Compression only costs time while a session stays in memory. Output past
+    // the budget goes to the temporary disk, where raw images from a large pack
+    // take many gigabytes. The fast encoder needs row filters to shrink them.
+    let (compression, filter) = match dir.ram {
+        None => (CompressionType::Fast, FilterType::NoFilter),
+        Some(ram) if ram.has_room(raw_size) => {
+            (CompressionType::Uncompressed, FilterType::NoFilter)
+        }
+        Some(_) => (CompressionType::Fast, FilterType::Adaptive),
+    };
+    PngEncoder::new_with_quality(&mut bytes, compression, filter).write_image(
+        rgba,
+        w as u32,
+        h as u32,
+        image::ExtendedColorType::Rgba8,
+    )?;
     dir.write(name, bytes)?;
     Ok(())
 }

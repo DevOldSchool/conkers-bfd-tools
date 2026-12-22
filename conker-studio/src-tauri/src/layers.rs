@@ -4,7 +4,13 @@ use super::*;
 use anyhow::{ensure, Context, Result};
 use std::collections::BTreeMap;
 
-pub fn load(lib: &Library, path: &Path, cache: &Path, expected: Option<&str>) -> Result<Value> {
+pub fn load(
+    lib: &Library,
+    path: &Path,
+    cache: &Path,
+    expected: Option<&str>,
+    progress: &native::Progress,
+) -> Result<Value> {
     let hashes = {
         let assets = lib.0.lock().unwrap();
         assets
@@ -15,7 +21,7 @@ pub fn load(lib: &Library, path: &Path, cache: &Path, expected: Option<&str>) ->
             .unwrap_or_else(|| fs::read(assets.root.join("imageHashes.json")))?
     };
     let source = path.canonicalize()?;
-    let id = native::additional_pack(path, cache, &hashes)?;
+    let id = native::additional_pack(path, cache, &hashes, progress)?;
     ensure!(
         expected.is_none_or(|key| key == id),
         "This pack changed. Link the original or add the changed file as a new layer."
@@ -81,7 +87,7 @@ pub async fn attach_pack(
         let path = picked
             .or_else(|| paths.get(id.as_ref()?).cloned())
             .context("Locate the missing pack")?;
-        let layer = load(&lib, &path, &cache, id.as_deref())?;
+        let layer = load(&lib, &path, &cache, id.as_deref(), &|_, _| Ok(()))?;
         if save {
             paths.insert(layer["id"].as_str().unwrap().into(), path);
             fs::create_dir_all(config.parent().unwrap())?;
