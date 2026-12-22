@@ -99,7 +99,10 @@ try:
         for frame in range(frames):
             raw = payload[frame * length : (frame+1) * length]
             for fmt, png in sprite_codec.decode_frame(raw, width, height).items():
-                compare(f"sprite-{entry.index}-{frame}-{fmt.upper()}.png", Image.open(io.BytesIO(png)))
+                # The reference keeps rows in storage order, which starts at the bottom of
+                # the sprite. Studio shows sprites upright.
+                reference = Image.open(io.BytesIO(png)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                compare(f"sprite-{entry.index}-{frame}-{fmt.upper()}.png", reference)
     glyphs, _ = font_assets.parse_font_table(rom, layout["font_start"], layout["font_count"],
                                              layout["font_storage_end"])
     for glyph in glyphs:
