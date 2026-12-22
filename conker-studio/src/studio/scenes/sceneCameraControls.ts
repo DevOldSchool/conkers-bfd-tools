@@ -3,7 +3,7 @@ import type { Tab } from "../types.ts";
 import type { TransformControls } from "three/addons/controls/TransformControls.js";
 import { toggleSelection } from "./placements.ts";
 import * as THREE from "three";
-import { radians } from "./sceneGeometry.ts";
+import { outlineDistance, radians } from "./sceneGeometry.ts";
 
 // World units per second, independent of the orbit radius and framing.
 const walkSpeed = 1340;
@@ -241,14 +241,28 @@ export function attachSceneCameraControls({
       ),
       camera,
     );
+    const visible = root.children.filter((object) => object.visible);
+    const isTrigger = (object: THREE.Object3D) =>
+      controller.catalog.records.get(object.userData.id)?.kind === "trigger";
     const hit = ray
       .intersectObjects(
-        root.children.filter((object) => object.visible),
+        visible.filter((object) => !isTrigger(object)),
         true,
       )
       .find((object) => object.object instanceof THREE.Mesh);
-    if (hit && !tab.previewModel)
-      toggleSelection(controller, hit.object.userData.id, event.shiftKey);
+    let id: string | undefined = hit?.object.userData.id,
+      nearest = hit?.distance ?? Infinity;
+    // Allow a click to miss an outline by five pixels.
+    const tolerance = (10 * Math.tan(radians(camera.fov) / 2)) / box.height;
+    for (const object of visible.filter(isTrigger)) {
+      const distance = outlineDistance(ray.ray, object, tolerance);
+      if (distance < nearest) {
+        nearest = distance;
+        id = object.userData.id;
+      }
+    }
+    if (id && !tab.previewModel)
+      toggleSelection(controller, id, event.shiftKey);
   };
   function zoom(factor: number) {
     tab.distance = Math.max(

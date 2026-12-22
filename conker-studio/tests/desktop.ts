@@ -594,11 +594,11 @@ try {
         await showLayers();
         const pickup = await toggle("Collision", true);
         assert(pickup !== plain);
-        const both = await toggle("Stored scene bounds", true);
+        const both = await toggle("Look-at points", true);
         assert(both !== pickup);
         const stored = await toggle("Collision", false);
         assert(stored !== both && stored !== plain);
-        assert((await toggle("Stored scene bounds", false)) === plain);
+        assert((await toggle("Look-at points", false)) === plain);
         assert((await toggle("Collision triangles", true)) !== plain);
         assert((await toggle("Collision triangles", false)) === plain);
         if (process.env.TEST_SCENE_DIR) {
@@ -662,6 +662,14 @@ try {
   assert.equal(await showsTriggers(), false, "Triggers start hidden");
   await page.evaluate(() => studio.go("trigger:1:0"));
   assert(await showsTriggers(), "Opening a trigger shows its layer");
+  await page
+    .locator("details", { hasText: "Viewport layers" })
+    .evaluate((details) => details.setAttribute("open", ""));
+  const kinds = page.getByLabel("Trigger kind");
+  await kinds.selectOption("8");
+  assert.equal(await page.evaluate(() => studio.tab.triggerKind), 8);
+  await kinds.selectOption("");
+  assert.equal(await page.evaluate(() => studio.tab.triggerKind), null);
   const angle = page
     .locator(".workspace-inspector .property-row")
     .filter({ hasText: "Angles Y" })

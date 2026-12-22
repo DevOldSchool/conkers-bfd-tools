@@ -95,6 +95,7 @@ export function SceneWorkspace() {
     [
       selected.id,
       JSON.stringify(tab.layers),
+      tab.triggerKind,
       studio.revision,
       tab.edit,
       tab.tool,

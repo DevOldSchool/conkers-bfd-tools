@@ -490,7 +490,7 @@ export function createCatalog(
           : record.kind === "spriteSlot"
             ? "Sprite slot"
             : record.kind === "sphere"
-              ? "Stored scene bound"
+              ? "Look-at point"
               : cap(record.kind))) +
       " · " +
       record.index;

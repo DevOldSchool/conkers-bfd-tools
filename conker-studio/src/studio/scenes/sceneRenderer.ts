@@ -1,9 +1,19 @@
-import { pickupRadius, pickupVolume, collisionSurface } from "./collision.ts";
+import {
+  pickupRadius,
+  pickupVolume,
+  placementScale,
+  collisionSurface,
+} from "./collision.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import type { Tab, Asset, Part } from "../types.ts";
 import { scrollTile, spin, loadSequences } from "./scenery-motion.ts";
 import { sequenceFrame, deformation } from "./liquids.ts";
-import { triggerOrientation, triggerSize } from "./volumes.ts";
+import {
+  triggerDimensions,
+  triggerOrientation,
+  triggerScale,
+  triggerShown,
+} from "./volumes.ts";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { transformChanges } from "./sceneEdit.ts";
 import { selection, locked } from "./placements.ts";
@@ -164,13 +174,13 @@ export function createSceneRenderer(
       return;
     }
     const mode = handles.mode;
-    const kind = studio.row?.kind;
+    const row = studio.row;
     const key =
       mode === "rotate"
         ? "rotation"
         : mode === "translate"
           ? "position"
-          : kind === "trigger"
+          : row?.kind === "trigger"
             ? "dimensions"
             : "scale";
     const next =
@@ -180,11 +190,12 @@ export function createSceneRenderer(
           ? [object.rotation.x, object.rotation.y, object.rotation.z].map(
               (angle) => Math.round(THREE.MathUtils.radToDeg(angle)),
             )
-          : object.scale
-              .toArray()
-              .map((value) =>
-                key === "dimensions" ? Math.round(value) : +value.toFixed(4),
-              );
+          : row?.kind === "trigger"
+            ? triggerDimensions(
+                { ...row, ...studio.edited[row.id] },
+                object.scale.toArray(),
+              ).map(Math.round)
+            : object.scale.toArray().map((value) => +value.toFixed(4));
     const changes = transformChanges(studio, tab, key, next);
     if (changes.length) {
       const expected = before;
@@ -277,7 +288,9 @@ export function createSceneRenderer(
         });
 
       sceneObject.visible =
-        (row.kind === "preview" || !!tab.layers[row.kind]) &&
+        (row.kind === "trigger"
+          ? triggerShown(row, tab, ids)
+          : row.kind === "preview" || !!tab.layers[row.kind]) &&
         !(row.kind === "initial" && row.index === 3) &&
         !(tab.original && row.kind === "draft") &&
         (row.drawEnabled !== false || !!tab.layers.hidden || ids.includes(id));
@@ -291,7 +304,7 @@ export function createSceneRenderer(
         );
       if (row.spinRate)
         sceneObject.userData.baseRotation = sceneObject.rotation.clone();
-      if (row.scale) sceneObject.scale.fromArray(row.scale);
+      if (row.scale) sceneObject.scale.fromArray(placementScale(row));
       const pickup = pickups.get(id);
       if (pickup) {
         pickup.position.copy(sceneObject.position);
@@ -317,8 +330,14 @@ export function createSceneRenderer(
         surface.scale.copy(sceneObject.scale);
       }
       if (row.kind === "trigger") {
-        sceneObject.scale.fromArray(triggerSize(row));
+        sceneObject.scale.fromArray(triggerScale(row));
         sceneObject.rotation.copy(triggerOrientation(row));
+        // Hide the fill but keep drawing the outline, which is a child.
+        if (
+          sceneObject instanceof THREE.Mesh &&
+          sceneObject.material instanceof THREE.Material
+        )
+          sceneObject.material.visible = ids.includes(id);
       }
       if (row.kind === "sphere") sceneObject.scale.setScalar(row.radius);
       if (ids.includes(id) && sceneObject.visible) {
@@ -356,8 +375,11 @@ export function createSceneRenderer(
     draw();
   }
   function fit(all: boolean) {
-    const target = all ? root : entries.get(tab.id) || root;
-    const bounds = new THREE.Box3().setFromObject(target);
+    const target = all ? null : entries.get(tab.id);
+    const bounds = new THREE.Box3();
+    // Hidden layers, such as large trigger zones, must not push the camera out.
+    for (const object of target ? [target] : root.children)
+      if (target || object.visible) bounds.expandByObject(object);
     if (bounds.isEmpty()) return;
     tab.center = bounds.getCenter(new THREE.Vector3()).toArray();
     tab.distance = Math.max(

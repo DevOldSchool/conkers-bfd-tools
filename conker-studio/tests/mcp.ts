@@ -257,7 +257,7 @@ try {
   assert.deepEqual(trigger.dimensions, [1494, 878, 652]);
   assert.deepEqual(
     trigger.bounds!.min.map((coordinate) => Math.round(coordinate * 100)),
-    [-16937, 55800, -125580],
+    [-91975, 99700, -158961],
   );
   const sphere = (
     await call("scene_records", { source, scene: 1, kind: "sphere" })

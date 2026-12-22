@@ -27,6 +27,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       hidden: false,
       // Trigger volumes cover most of a scene.
       trigger: false,
+      disabledTriggers: false,
       collision: true,
       surfaces: false,
       sphere: false,
