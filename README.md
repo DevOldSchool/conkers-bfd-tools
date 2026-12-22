@@ -17,6 +17,20 @@ Bring your own legally obtained US retail ROM. Studio reads it locally. This rep
 
 Studio uses **mpg123** for MPEG audio. The library and its use are covered by the GNU LGPL 2.1. See the [license and instructions for rebuilding with a modified decoder](conker-studio/MPG123.md). The matching source is included in the Studio source archive on each release.
 
+## Install
+
+Download Studio for your system from [Releases](https://github.com/DevOldSchool/conkers-bfd-tools/releases). You also need your own unmodified US retail ROM in `.z64`, `.v64` or `.n64` format. The `.z64` SHA-1 is `4cbadd3c4e0729dec46af64ad018050eada4f47a`. The other two formats have different file hashes, and Studio checks them after converting the byte order.
+
+The builds are not signed by Microsoft or notarized by Apple, so your system warns you the first time. Compare the SHA-256 of your download with `SHA256SUMS.txt` from the same release before continuing. Use `Get-FileHash` in PowerShell, `shasum -a 256` on macOS or `sha256sum` on Linux.
+
+- **Windows.** Run the `windows-x64.exe` installer, or `windows-arm64.exe` for Windows on ARM. If SmartScreen stops it, choose **More info**, then **Run anyway**. If that is not offered, tick **Unblock** in the file’s Properties and run it again.
+- **macOS.** Extract `macos-arm64.zip` for Apple silicon or `macos-x64.zip` for Intel. Move the app to Applications and open it once. When macOS blocks it, choose **Open Anyway** in System Settings → Privacy & Security.
+- **Linux.** On Ubuntu 24.04 or newer, run `sudo apt install ./` followed by the name of the downloaded `.deb` file.
+
+On first start choose your ROM, then an HD pack or **Original only**.
+
+An HD texture pack is available separately: see [conkers-bfd-hd-texture-pack](https://github.com/DevOldSchool/conkers-bfd-hd-texture-pack). Download `conkers-hd.rtz` from its latest release and choose it under **ROM & HD pack**. Studio finds it automatically if it is already in the recomp’s `texture_packs` folder.
+
 ## Run locally
 
 Install Node.js 24 or later, Rust and the Tauri 2 platform prerequisites. Use a recent stable Rust toolchain with standard library file locking support.
