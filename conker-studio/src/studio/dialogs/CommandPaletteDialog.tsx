@@ -1,6 +1,7 @@
 import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { sceneAction } from "../scenes/scene-edit.tsx";
 import { useState } from "react";
 import { spaces } from "../catalog.ts";
@@ -17,6 +18,10 @@ export function CommandPaletteDialog() {
     shortcut?: string | null,
     disabledReason?: string,
   ];
+  const undoBlocker = (step: "undo" | "redo") => {
+    if (studio.readOnly) return "Read only";
+    return studio.session?.[step].length ? "" : "Nothing to " + step;
+  };
   const actions: Action[] = [
     ...spaces.map<Action>((key, i) => [
       key,
@@ -26,6 +31,19 @@ export function CommandPaletteDialog() {
     ["Assets", () => studio.open("assets"), primary + "K"],
     ["Open project", () => studio.switchProject("open"), primary + "O"],
     ["Save", () => studio.save(), primary + "S"],
+    [
+      "Undo project change",
+      () => studio.edit("undo"),
+      primary + "Z",
+      undoBlocker("undo"),
+    ],
+    [
+      "Redo project change",
+      () => studio.edit("redo"),
+      primary + (mac ? "⇧ Z" : "Shift+Z"),
+      undoBlocker("redo"),
+    ],
+    ["Agent access (MCP)", () => studio.open("mcp")],
     ["Project changes", () => studio.open("changes")],
     ["Settings", () => studio.open("layout"), primary + ","],
     ["Problems & output", () => studio.open("issues")],
@@ -108,8 +126,7 @@ export function CommandPaletteDialog() {
   );
   return (
     <>
-      <input
-        type="search"
+      <SearchInput
         aria-label="Search commands"
         placeholder="Search commands"
         value={query}

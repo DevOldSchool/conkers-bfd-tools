@@ -93,7 +93,7 @@ function motionFilmstrip(modal = false) {
   return `<section class="filmstrip" aria-label="Animation browser">
  <div class="filmBar">
  ${modal ? "" : '<h2>Animations <span id="filmN" class="count"></span></h2>'}
- <div class="search">${viewerIcon("search", 16)}<input id="clipSearch" type="search" placeholder="Name, clip or pair" value="${escapeHtml(reviewState.search)}" aria-label="Find animations by name, clip, pair or tag" autocomplete="off">
+ <div class="search">${viewerIcon("search", 16)}<input id="clipSearch" type="search" autocorrect="off" autocapitalize="off" placeholder="Name, clip or pair" value="${escapeHtml(reviewState.search)}" aria-label="Find animations by name, clip, pair or tag" autocomplete="off">
  ${viewerButton("clearClips", "close", "Clear clip search", "", "" + (reviewState.search ? "" : "hidden"))}</div>
  ${motionTools(viewerModel())}
  ${viewerButton("clipStars", "star", "Show starred animations", "star soft", pressedAttribute(reviewState.onlyStars), "Starred")}

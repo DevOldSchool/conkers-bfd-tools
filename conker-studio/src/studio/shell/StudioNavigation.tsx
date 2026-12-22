@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon/Icon.tsx";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import { WorkspaceTabs } from "../../components/WorkspaceTabs/WorkspaceTabs.tsx";
+import { HistoryButtons } from "../ui/HistoryButtons.tsx";
 import { modelViewer } from "../desktopViewer.ts";
 import { spaces, textureId } from "../catalog.ts";
 import { auditionEventAudio } from "../audio/auditionEventAudio.ts";
@@ -50,6 +51,7 @@ export function StudioNavigation() {
           ))}
         </nav>
         <span className="flexible-spacer" />
+        {c.project && <HistoryButtons />}
         <Button
           icon="FolderOpen"
           className="project-button"
@@ -66,9 +68,18 @@ export function StudioNavigation() {
         >
           Search
         </Button>
-        <Button icon="Cable" active={!!c.grant} onClick={() => c.open("mcp")}>
-          {c.grant ? "MCP enabled" : "MCP"}
-        </Button>
+        {c.grant && (
+          <Button
+            className="agent-status"
+            icon="Cable"
+            active
+            aria-label="MCP enabled"
+            title="MCP enabled"
+            onClick={() => c.open("mcp")}
+          >
+            <span>MCP enabled</span>
+          </Button>
+        )}
       </Toolbar>
       <Toolbar className="view-toolbar">
         <Button

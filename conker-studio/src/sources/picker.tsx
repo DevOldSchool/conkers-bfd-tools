@@ -34,12 +34,15 @@ function Picker({
   const [elapsed, setElapsed] = useState(0);
   const meter = reading(stage, elapsed);
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   // A modal dialog keeps focus away from the workspace behind it.
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     return () => element.close();
   }, []);
+  // Each view replaces the controls of the last one, including the focused one.
+  useLayoutEffect(() => heading.current!.focus(), [busy]);
   // The first launch has nothing to return to, and an import has its own
   // Cancel button, so Escape only closes the picker while changing sources.
   function dismiss() {
@@ -122,7 +125,9 @@ function Picker({
     >
       <article className="sourceCard">
         <small>CONKER STUDIO</small>
-        <h1>{busy ? "Opening library" : "ROM & HD pack"}</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          {busy ? "Opening library" : "ROM & HD pack"}
+        </h1>
         {busy ? (
           <>
             <div className="meterTop">

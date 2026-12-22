@@ -84,7 +84,7 @@ function partInspector() {
   return `<aside class="inspector partEditor" aria-label="Inspector">${inspectorTop()}
   <div class="line"><h2>Parts <span class="count">${m.parts.length}</span></h2>${viewerButton("showParts", "reset", "Show all parts and reset selection", "link", "", "Reset")}</div>
   <div class="selectionTools">
-   <div class="search">${viewerIcon("search", 16)}<input id="findPart" type="search" autocomplete="off" value="${escapeHtml(reviewState.findPart)}" placeholder="Part or texture ID" aria-label="Filter parts">${viewerButton("emptyParts", "close", "Clear part search", "", reviewState.findPart ? "" : "hidden")}</div>
+   <div class="search">${viewerIcon("search", 16)}<input id="findPart" type="search" autocorrect="off" autocapitalize="off" autocomplete="off" value="${escapeHtml(reviewState.findPart)}" placeholder="Part or texture ID" aria-label="Filter parts">${viewerButton("emptyParts", "close", "Clear part search", "", reviewState.findPart ? "" : "hidden")}</div>
    <div class="selectLine"><strong>${active ? "One part isolated" : n ? n + " selected" : "Select parts"}</strong>${active ? viewerButton("part:-1", "", "Show all parts", "link", "", "Show all") : n ? viewerButton("unmark", "", "Clear part selection", "link", "", "Clear") : viewerButton("markVisible", "", "Select matching parts", "link", "", "Select all")}</div>
    ${segmentedOptions(
      "Part visibility",

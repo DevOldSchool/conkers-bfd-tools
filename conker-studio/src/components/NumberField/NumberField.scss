@@ -1,0 +1,18 @@
+.field-error {
+  flex-basis: 100%;
+  text-align: right;
+  color: var(--accent);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.property-row:has(.field-error:not(:empty)),
+label:has(.field-error:not(:empty)) {
+  flex-wrap: wrap;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--accent);
+}

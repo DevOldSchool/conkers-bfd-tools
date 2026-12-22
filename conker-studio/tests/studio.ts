@@ -8,6 +8,7 @@ import {
   createProject,
   copyProject,
   validateProject,
+  transformProblem,
   Session,
 } from "../src/studio/project.ts";
 import {
@@ -18,6 +19,7 @@ import {
   buildPack,
   verifyPack,
 } from "../src/studio/pack/pack.ts";
+import { describeTransform } from "../src/studio/ui/describeTransform.ts";
 import { wav, decodeWave } from "../src/studio/audio/audio.ts";
 
 const key = "bank02_entry_0000_pair_0108_anim_0073",
@@ -461,6 +463,23 @@ assert(copied.dirty);
 await validateProject(cat, structuredClone(copied.current));
 cat.syncDrafts(copied.current);
 assert.equal(cat.search({ query: "Example" }).results[0].id, modelId);
+// Every ID holds these letters. Only the review name holds them as a word.
+const namedLast = cat.list.at(-1)!;
+namedLast.review = { ...personal, name: "Example 0000", author: "Test" };
+assert.equal(cat.search({ query: "0000" }).results[0].id, namedLast.id);
+delete namedLast.review;
+for (const [key, accepted, rejected] of [
+  ["position", [-32768, 0, 32767], [-32769, 32768, 1.5, NaN]],
+  ["dimensions", [1, 32767], [0, -1, NaN]],
+  ["scale", [0.1, 1000], [0, 1000.1, NaN]],
+] as const) {
+  for (const n of accepted) assert.equal(transformProblem(key, n), null);
+  for (const n of rejected) assert.match(transformProblem(key, n)!, /^Enter /);
+}
+assert.equal(
+  describeTransform({ position: [1, -2, 3], scale: [1, 1, 1] }),
+  "Position 1, -2, 3 · Scale 1, 1, 1",
+);
 copied.step("undo", copied.current.id, 1);
 assert(!copied.dirty);
 cat.syncDrafts(copied.current);

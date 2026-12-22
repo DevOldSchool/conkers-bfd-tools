@@ -18,6 +18,14 @@ export function StudioStatusBar() {
             >
               {c.message}
             </Button>
+            {c.failedAction === "save" && !c.secondary && (
+              <Button
+                className="save-elsewhere"
+                onClick={() => c.switchProject("copy")}
+              >
+                Save As…
+              </Button>
+            )}
             <Button
               icon="X"
               aria-label="Dismiss error"

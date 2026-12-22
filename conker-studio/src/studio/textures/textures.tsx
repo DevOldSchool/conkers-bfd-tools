@@ -11,6 +11,7 @@ import { ZoomControls } from "../../components/ZoomControls/ZoomControls.tsx";
 import type { StudioController } from "../controller/StudioController.ts";
 import type { Asset } from "../types.ts";
 import React, { useEffect, useRef, useState } from "react";
+import { isFocusLost } from "../../components/useRestoredFocus.ts";
 import { pixels, replacement, unbase64, flip } from "../pack/pack.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 
@@ -281,7 +282,8 @@ export function TextureTools() {
   const c = useStudio(),
     r = c.cat.get(c.tab.id),
     t = c.tab,
-    upload = useRef<HTMLInputElement>(null);
+    upload = useRef<HTMLInputElement>(null),
+    importTools = useRef<HTMLDivElement>(null);
   const [orientation, setOrientation] = useState("preview"),
     [hash, setHash] = useState(r.hd || r.hashes[0]),
     [out, setOut] = useState("Original"),
@@ -322,8 +324,20 @@ export function TextureTools() {
         { target: r.id, value: temp },
       ])) &&
       t.temp === temp
-    )
+    ) {
       c.set({ temp: null, layer: "Project", compare: null }, t);
+      focusImport();
+    }
+  }
+  // The preview's own buttons disappear with it.
+  function focusImport() {
+    requestAnimationFrame(() => {
+      if (isFocusLost()) {
+        importTools.current
+          ?.querySelector<HTMLButtonElement>("button:enabled")
+          ?.focus();
+      }
+    });
   }
   function chooseKey(next: string) {
     setHash(next);
@@ -364,7 +378,6 @@ export function TextureTools() {
               {p.name} · {p.hash}
             </PropertyRow>
           ))}
-          <PropertyRow label="Orientation">Preview · upright</PropertyRow>
           <label>
             RT64 v5 key
             <select value={hash} onChange={(e) => chooseKey(e.target.value)}>
@@ -430,26 +443,29 @@ export function TextureTools() {
             ref={upload}
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) c.run(() => importFile(file));
+              if (file)
+                c.run(() => c.attempt("import", () => importFile(file)));
               e.target.value = "";
             }}
           />
-          <Button
-            primary={!t.temp}
-            icon="FileImage"
-            disabled={!hash}
-            onClick={() => upload.current?.click()}
-          >
-            Import PNG…
-          </Button>
-          <Button
-            disabled={c.readOnly || c.busy}
-            onClick={async () => {
-              if (await c.projects.ensureWritableProject()) c.open("batch");
-            }}
-          >
-            Batch import…
-          </Button>
+          <div className="control-row" ref={importTools}>
+            <Button
+              primary={!t.temp}
+              icon="FileImage"
+              disabled={!hash}
+              onClick={() => upload.current?.click()}
+            >
+              Import PNG…
+            </Button>
+            <Button
+              disabled={c.readOnly || c.busy}
+              onClick={async () => {
+                if (await c.projects.ensureWritableProject()) c.open("batch");
+              }}
+            >
+              Batch import…
+            </Button>
+          </div>
           {!hash && <p>No verified RT64 hash</p>}
           {t.temp && (
             <>
@@ -467,9 +483,10 @@ export function TextureTools() {
                 Stage preview
               </Button>
               <Button
-                onClick={() =>
-                  c.set({ temp: null, layer: "Compare", compare: null })
-                }
+                onClick={() => {
+                  c.set({ temp: null, layer: "Compare", compare: null });
+                  focusImport();
+                }}
               >
                 Discard preview
               </Button>

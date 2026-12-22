@@ -120,6 +120,14 @@ try {
       .first()
       .click();
   const wait = (fn: () => unknown) => page.waitForFunction(fn);
+  const showLayers = async () => {
+    const isShown = await page
+      .getByLabel("Collision", { exact: true })
+      .isVisible();
+    if (!isShown) {
+      await page.getByText(/^Viewport layers/).click();
+    }
+  };
   const waitForScene = async () =>
     page.evaluate(async () => {
       await studio.sceneReady;
@@ -547,6 +555,7 @@ try {
           await sceneFrame();
           return scenePixels();
         };
+        await showLayers();
         const pickup = await toggle("Collision", true);
         assert(pickup !== plain);
         const both = await toggle("Stored scene bounds", true);
@@ -783,6 +792,7 @@ try {
   await search.fill("");
   await click("Frame");
   await click("Orbit");
+  await showLayers();
   await page.getByLabel("Collision", { exact: true }).uncheck();
   await page.getByLabel("Find scene or placement").fill("03-0003");
   await page.keyboard.press("Tab");
@@ -847,8 +857,21 @@ try {
   await page.getByLabel("Position X", { exact: true }).fill("310");
   await page.keyboard.press("Tab");
   await wait(() => studio.revision === 2 && !studio.busy);
+  const focused = () =>
+    page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  assert.equal(await focused(), "Position Y");
+  const positionY = page.getByLabel("Position Y", { exact: true });
+  await positionY.fill("99999");
+  await page.keyboard.press("Tab");
+  await page
+    .getByText("Enter a whole number from -32,768 to 32,767.")
+    .waitFor();
+  assert.equal(await positionY.inputValue(), "99999");
+  assert.equal(await page.evaluate(() => studio.revision), 2);
+  await positionY.press("Escape");
   await click("Inspect");
   await click("Mod Builder");
+  assert(await page.getByRole("button", { name: "Recomp code" }).isDisabled());
   await nativeMenu("undo");
   await wait(() => studio.revision === 3 && !studio.busy);
   assert.equal(

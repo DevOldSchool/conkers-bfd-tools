@@ -9,9 +9,17 @@ import { useRef, useState } from "react";
 import { profile } from "../project.ts";
 import { plan, packageName } from "./pack.ts";
 const targets = {
-  rtz: ["RT64 pack", "Texture images · .rtz · v5"],
-  nrm: ["Recomp code", "NRM toolchain unavailable"],
-  scene: ["Scene patch", "No verified loader"],
+  rtz: { label: "RT64 pack", hint: "Texture images · .rtz · v5", ready: true },
+  nrm: {
+    label: "Recomp code",
+    hint: "Not available yet · Needs an NRM toolchain",
+    ready: false,
+  },
+  scene: {
+    label: "Scene patch",
+    hint: "Not available yet · No verified loader",
+    ready: false,
+  },
 };
 
 export function BuilderLeft() {
@@ -87,13 +95,13 @@ export function BuilderLeft() {
             </Button>
           </details>
           <h4>Build target</h4>
-          {Object.entries(targets).map(([target, [label, hint]]) => (
+          {Object.entries(targets).map(([target, { label, hint, ready }]) => (
             <Button
               key={target}
               active={config?.target === target}
               className="navigation-link"
               icon="Box"
-              disabled={blocked}
+              disabled={blocked || !ready}
               onClick={() =>
                 config &&
                 config.target !== target &&
@@ -235,8 +243,7 @@ export function Builder() {
                       : "Scene · No loader";
               return (
                 <div className="control-row build-input" key={id}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={"Include " + id}
                     disabled={locked || (!value?.png && !selected)}
                     checked={selected}

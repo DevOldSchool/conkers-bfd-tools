@@ -34,7 +34,7 @@ import {
 import { allModelIds, matchingModelIds } from "./modelSearch.ts";
 
 function modelSearchBox() {
-  return `<div class="search">${viewerIcon("search", 17)}<input id="query" type="search" placeholder="Name, ID or hash" aria-label="Search by name, ID or texture hash" autocomplete="off" spellcheck="false" value="${escapeHtml(viewerState.query)}"><kbd ${viewerState.query ? "hidden" : ""}>/</kbd><button data-do="clear" class="iconButton" ${accessibleLabel("Clear search")} ${viewerState.query ? "" : "hidden"}>${viewerIcon("close", 16)}</button></div>`;
+  return `<div class="search">${viewerIcon("search", 17)}<input id="query" type="search" autocorrect="off" autocapitalize="off" placeholder="Name, ID or hash" aria-label="Search by name, ID or texture hash" autocomplete="off" spellcheck="false" value="${escapeHtml(viewerState.query)}"><kbd ${viewerState.query ? "hidden" : ""}>/</kbd><button data-do="clear" class="iconButton" ${accessibleLabel("Clear search")} ${viewerState.query ? "" : "hidden"}>${viewerIcon("close", 16)}</button></div>`;
 }
 function modelFilters() {
   return segmentedOptions(

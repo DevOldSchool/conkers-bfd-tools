@@ -50,6 +50,18 @@ pub fn atomic(path: &Path, data: &[u8], new: bool) -> Result<()> {
 fn atomic_beside(project: &Path, path: &Path, data: &[u8]) -> Result<()> {
     publish(path, data, false, project, || Ok(()))
 }
+// Says why a project could not be written in words that help the user act.
+fn explain_write_failure(error: anyhow::Error) -> anyhow::Error {
+    let reason = match error.downcast_ref::<io::Error>().map(io::Error::kind) {
+        Some(ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem) => {
+            "Studio can’t write to this location."
+        }
+        Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => "The disk is full.",
+        Some(ErrorKind::NotFound) => "The project’s folder is missing or was moved.",
+        _ => return error,
+    };
+    error.context(reason)
+}
 // `permissions_from` supplies the permissions if it exists. Otherwise the file
 // gets the same defaults as any other new file.
 fn publish(
@@ -425,7 +437,7 @@ fn run_project_action(
                 !recovery_path(&path).try_exists()?,
                 "A recovery file already exists here"
             );
-            atomic(&path, data.as_bytes(), true)?;
+            atomic(&path, data.as_bytes(), true).map_err(explain_write_failure)?;
             open_project(&mut paths, path)
         }
         ProjectAction::LoadRecent { entry } => {
@@ -566,7 +578,7 @@ fn snapshot(state: &Projects, path: &Path, expected: &str, data: &str) -> Result
         wrapper.len() <= MAX_PROJECT_BYTES,
         "Snapshot would exceed 128 MiB"
     );
-    atomic_beside(path, &recovery_path(path), &wrapper)?;
+    atomic_beside(path, &recovery_path(path), &wrapper).map_err(explain_write_failure)?;
     state.dirty.store(true, Ordering::Release);
     Ok(())
 }
@@ -574,7 +586,7 @@ fn save(state: &Projects, path: &Path, expected: &str, data: &str) -> Result<Str
     let active = state.active.lock().unwrap();
     let saved = read_writable(&active, path, expected)?;
     check_update(&saved, &check(data.as_bytes())?)?;
-    atomic(path, data.as_bytes(), false)?;
+    atomic(path, data.as_bytes(), false).map_err(explain_write_failure)?;
     // A failed cleanup must not turn a successful save into an apparent
     // failure. The recovery fingerprint prevents reapplying it on reopen.
     let _ = remove_recovery(path);
@@ -661,6 +673,36 @@ mod tests {
             let _error = atomic(&p, b"data", new).unwrap_err();
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn write_failures_are_explained_without_system_codes() {
+        for (kind, expected) in [
+            (
+                ErrorKind::PermissionDenied,
+                "Studio can’t write to this location.",
+            ),
+            (ErrorKind::StorageFull, "The disk is full."),
+            (
+                ErrorKind::NotFound,
+                "The project’s folder is missing or was moved.",
+            ),
+        ] {
+            let error = explain_write_failure(io::Error::from(kind).into());
+            assert_eq!(error.to_string(), expected);
+        }
+        let other = anyhow::anyhow!("Choose a regular destination");
+        assert_eq!(
+            explain_write_failure(other).to_string(),
+            "Choose a regular destination"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("moved").join("test.cstudio");
+        let error = atomic(&missing, b"data", false).unwrap_err();
+        assert_eq!(
+            explain_write_failure(error).to_string(),
+            "The project’s folder is missing or was moved."
+        );
     }
 
     #[test]

@@ -76,7 +76,8 @@ export function AudioImportDialog() {
         multiple
         accept="audio/wav,.wav"
         onChange={(e) => {
-          c.run(() => inspect(Array.from(e.target.files ?? [])));
+          const files = Array.from(e.target.files ?? []);
+          c.run(() => c.attempt("import", () => inspect(files)));
           e.target.value = "";
         }}
       />

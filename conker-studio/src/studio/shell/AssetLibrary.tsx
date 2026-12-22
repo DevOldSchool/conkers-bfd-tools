@@ -4,6 +4,7 @@ import { AssetThumbnail } from "../../components/AssetThumbnail/AssetThumbnail.t
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { Icon } from "../../components/Icon/Icon.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 
 export function AssetLibrary() {
   const c = useStudio(),
@@ -63,8 +64,7 @@ export function AssetLibrary() {
   return (
     <>
       <h4>{texture ? "Texture" : "Sound"} library</h4>
-      <input
-        type="search"
+      <SearchInput
         aria-label={texture ? "Filter textures" : "Filter audio"}
         placeholder={
           texture ? "ID, size, hash or format" : "Name, bank, ID or format"

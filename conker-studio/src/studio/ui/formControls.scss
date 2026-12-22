@@ -15,6 +15,7 @@ select {
 input:not([type="checkbox"], [type="range"]),
 select {
   background: var(--body);
+  border-color: var(--edge);
   width: 100%;
   font-weight: 450;
   color: var(--ink);

@@ -82,7 +82,7 @@ function showCharacters(group: SharedMotion, match?: MotionRoute) {
     <p>Choose a character, then a clip ID. Names apply to that selection. Gameplay use may differ.</p>
     <div class="routePicker">
       <div class="chooseCharacter">
-        <label class="search">${viewerIcon("search", 16)}<input type="search" aria-label="Filter characters" placeholder="Character or model ID" autocomplete="off"></label>
+        <label class="search">${viewerIcon("search", 16)}<input type="search" autocorrect="off" autocapitalize="off" aria-label="Filter characters" placeholder="Character or model ID" autocomplete="off"></label>
         <div class="routeList" role="group" aria-label="Characters"></div>
       </div>
       <section class="routeDetails" aria-label="Available clips"></section>

@@ -3,6 +3,7 @@ import { chooseViewerSources } from "./catalog/catalogSelection.ts";
 import { modelName } from "./catalog/modelLabels.ts";
 import { selectModel, selectModelPart } from "./catalog/modelSelection.ts";
 import { showModelExportDialog } from "./dialogs/ModelExportDialog.ts";
+import { refreshInspector } from "./inspector/ModelInspector.ts";
 import { pausePlayback, selectAnimationClip } from "./playback/clipPlayback.ts";
 import { seekFrame } from "./playback/frameNavigation.ts";
 import { cameraProjection } from "./rendering/cameraProjection.ts";
@@ -161,6 +162,7 @@ function createModelDesk() {
     seek: (n: number) => seekFrame(n),
     reset: () => resetLayout(),
     draw: () => scheduleViewportRender(),
+    refreshInspector,
     library: () => chooseViewerSources(),
     title: (id: string) => modelName(id),
     animation: () => switchViewerPage("animation"),

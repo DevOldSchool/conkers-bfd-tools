@@ -4,6 +4,7 @@ import { AssetThumbnail } from "../../components/AssetThumbnail/AssetThumbnail.t
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { AssetCollection } from "../controller/StudioController.ts";
 import { updateStoredList } from "../storedList.ts";
 import type { Asset } from "../types.ts";
@@ -76,8 +77,7 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
     );
   return (
     <>
-      <input
-        type="search"
+      <SearchInput
         aria-label="Search all assets"
         placeholder="Search all assets by name, ID, type or hash"
         value={query}

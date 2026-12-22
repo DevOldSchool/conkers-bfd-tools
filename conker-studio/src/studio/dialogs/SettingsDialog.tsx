@@ -213,6 +213,9 @@ export function SettingsDialog() {
           Apply shortcut
         </Button>
       )}
+      <h4>Agent access</h4>
+      <p>Let a local MCP client inspect or edit the open project.</p>
+      <Button onClick={() => c.open("mcp")}>Agent access (MCP)…</Button>
       <p>
         Display preferences, personal reviews and saved views stay on this
         device.

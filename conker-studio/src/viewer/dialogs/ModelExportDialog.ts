@@ -44,7 +44,7 @@ function showModelExportDialog() {
    )
    .join("")}</div>
  <div id="pickClips" hidden>
- <div class="search">${viewerIcon("search", 16)}<input id="exportFilter" type="search" placeholder="Search clip, pair, name or tag" aria-label="Filter animations"></div>
+ <div class="search">${viewerIcon("search", 16)}<input id="exportFilter" type="search" autocorrect="off" autocapitalize="off" placeholder="Search clip, pair, name or tag" aria-label="Filter animations"></div>
  <div class="line"><button type="button" id="pickMatches" class="link">Select matches</button><button type="button" id="clearMatches" class="link">Clear matches</button><button type="button" id="clearPicks" class="link">Clear all</button></div>
  <div id="clipOptions"></div></div>
  <div id="clipSummary" aria-live="polite"></div></fieldset>`

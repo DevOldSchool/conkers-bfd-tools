@@ -20,6 +20,11 @@ const WORKSPACES: &[Entry] = &[
     ("workspace-4", "Scenes", Some("CmdOrCtrl+4")),
     ("workspace-5", "Mod Builder", Some("CmdOrCtrl+5")),
 ];
+// No shortcut: the webview handles it so text fields retain native undo.
+const HISTORY: &[Entry] = &[
+    ("undo", "Undo Project Change", None),
+    ("redo", "Redo Project Change", None),
+];
 const CREDITS: &[Entry] = &[("credits", "Credits && Licenses…", None)];
 const TOOLS: &[Entry] = &[
     ("assets", "Find Asset…", Some("CmdOrCtrl+K")),
@@ -68,6 +73,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 sub.insert(&PredefinedMenuItem::separator(app)?, 0)?;
                 insert(app, sub, 0, PROJECT)?;
             }
+            // Below the system Undo and Redo, which act on text only.
+            "Edit" => {
+                insert(app, sub, 2, HISTORY)?;
+                sub.insert(&PredefinedMenuItem::separator(app)?, 2)?;
+            }
             "View" => {
                 sub.insert(&PredefinedMenuItem::separator(app)?, 0)?;
                 insert_view(app, sub)?;
@@ -96,16 +106,7 @@ fn build_desktop(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let edit = Submenu::new(app, "&Edit", true)?;
     insert(app, &edit, 0, SETTINGS)?;
     edit.insert(&PredefinedMenuItem::separator(app)?, 0)?;
-    // Keep Ctrl+Z in the webview so text fields retain native undo.
-    insert(
-        app,
-        &edit,
-        0,
-        &[
-            ("undo", "Undo Project Change", None),
-            ("redo", "Redo Project Change", None),
-        ],
-    )?;
+    insert(app, &edit, 0, HISTORY)?;
 
     let view = Submenu::new(app, "&View", true)?;
     insert_view(app, &view)?;

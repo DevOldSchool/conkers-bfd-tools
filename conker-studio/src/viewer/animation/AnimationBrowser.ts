@@ -36,7 +36,7 @@ function animationSearchField(
   label: string,
   placeholder: string,
 ) {
-  return `<div class="search">${viewerIcon("search", 16)}<input type="search" id="${id}" autocomplete="off" spellcheck="false"
+  return `<div class="search">${viewerIcon("search", 16)}<input type="search" autocorrect="off" autocapitalize="off" id="${id}" autocomplete="off" spellcheck="false"
     aria-label="${label}" placeholder="${placeholder}" value="${escapeHtml(value)}">
     ${viewerButton("animClear:" + id, "close", "Clear search", "", value ? "" : "hidden")}</div>`;
 }

@@ -103,7 +103,7 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) c.run(() => load(file));
+          if (file) c.run(() => c.attempt("import", () => load(file)));
           e.target.value = "";
         }}
       />
@@ -169,7 +169,7 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) c.run(() => importTiming(file));
+          if (file) c.run(() => c.attempt("import", () => importTiming(file)));
           e.target.value = "";
         }}
       />

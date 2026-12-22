@@ -45,7 +45,6 @@ export function AgentAccessDialog() {
           }).map(([key, label]) => (
             <Checkbox
               key={key}
-
               checked={scopes.includes(key)}
               onChange={(checked) =>
                 set(

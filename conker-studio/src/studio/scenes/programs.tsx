@@ -4,6 +4,7 @@ import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { Asset } from "../types.ts";
 import { displayText } from "../audio/dialogue.ts";
 import { useState } from "react";
@@ -275,8 +276,7 @@ export function Program({ row }: { row: Asset }) {
         </>
       )}
       {list.length > 10 && (
-        <input
-          type="search"
+        <SearchInput
           placeholder="Operation, argument or evidence"
           aria-label="Filter commands"
           value={filter}

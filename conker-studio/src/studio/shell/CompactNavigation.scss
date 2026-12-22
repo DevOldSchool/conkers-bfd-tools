@@ -34,6 +34,17 @@
     row-gap: 4px;
   }
 
+  // The icon says enough here, and keeps the button on the bar.
+  .studio-ui .workspace-navigation .agent-status {
+    .studio-icon {
+      display: flex;
+    }
+
+    > span:not(.studio-icon) {
+      display: none;
+    }
+  }
+
   // The name truncates as block text, which would push the icon above it.
   .studio-ui .workspace-navigation .project-button .studio-icon:only-child {
     display: none;
@@ -53,7 +64,19 @@
       }
 
       .project-button {
+        flex-shrink: 1;
         max-width: 132px;
+      }
+
+      // Show the arrows alone. The words would push Search off the bar.
+      .history-buttons .studio-button {
+        .studio-icon {
+          display: flex;
+        }
+
+        > span:not(.studio-icon) {
+          display: none;
+        }
       }
     }
   }

@@ -77,8 +77,9 @@ function segmentedOptions(
   value: unknown,
   options: string[][],
   css = "",
+  unavailable: Record<string, string> = {},
 ) {
-  return `<div class="segment ${css}" role="group" aria-label="${label}">${options.map(([key, text, svg]) => `<button data-do="${cmd}:${key}" ${pressedAttribute(value === key)}>${svg ? viewerIcon(svg, 16) : ""}${text}</button>`).join("")}</div>`;
+  return `<div class="segment ${css}" role="group" aria-label="${label}">${options.map(([key, text, svg]) => `<button data-do="${cmd}:${key}" ${pressedAttribute(value === key)} ${unavailable[key] ? `disabled title="${unavailable[key]}"` : ""}>${svg ? viewerIcon(svg, 16) : ""}${text}</button>`).join("")}</div>`;
 }
 
 export {

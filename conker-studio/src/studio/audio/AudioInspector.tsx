@@ -3,6 +3,7 @@ import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { useState } from "react";
 import { AudioOverrideEditor } from "./AudioOverrideEditor.tsx";
 import { NativeSubtitleInspector } from "./NativeSubtitleInspector.tsx";
@@ -78,8 +79,7 @@ export function AudioInspector() {
         ))}
       <h4>Scripts & events · Callers</h4>
       <h3>What plays this sound?</h3>
-      <input
-        type="search"
+      <SearchInput
         value={query}
         placeholder="Filter callers"
         aria-label="Filter callers"

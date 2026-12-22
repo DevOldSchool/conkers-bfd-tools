@@ -90,6 +90,9 @@ export interface WindowActionRequest {
   space?: number;
   time?: number;
 }
+// Work whose error message is cleared once the same work succeeds.
+export type RetryableAction =
+  "save" | "edit" | "project" | "import" | "package" | "packs";
 type PromptAnswer = string | boolean;
 export interface AssetCollection {
   name: string;
@@ -187,7 +190,7 @@ export class StudioController {
   issues: string[] = [];
 
   pictures = new Map<string, ProjectPicture>();
-  projectLayer = false;
+  private isProjectLayerOn = false;
   modal: DialogName | null = null;
   busy = false;
   session: Session | null = null;
@@ -200,12 +203,23 @@ export class StudioController {
     | null = null;
   message = "";
   isError = false;
+  failedAction: RetryableAction | null = null;
+  private readonly actionsByError = new WeakMap<Error, RetryableAction>();
   // A dialog shows only what was reported after it opened.
   isMessageForDialog = false;
   job: { label: string; controller?: AbortController } | null = null;
   layouts = readStoredRecord<WorkspaceSize>("studio-layouts");
   collections = readStoredList<AssetCollection>("studio-collections");
   favorites = new Set(readStoredList<string>("studio-stars"));
+  get projectLayer() {
+    return this.isProjectLayerOn;
+  }
+  // The Models inspector offers the HD surface while this layer is on.
+  set projectLayer(isOn: boolean) {
+    if (isOn === this.isProjectLayerOn) return;
+    this.isProjectLayerOn = isOn;
+    modelViewer().refreshInspector();
+  }
   get tab() {
     return this.active[this.space];
   }
@@ -303,9 +317,15 @@ export class StudioController {
     this.report(msg, false);
     this.timeout = setTimeout(this.dismissMessage, 5000);
   }
-  // Errors stay until dismissed or replaced by a later result.
-  private report(message: string, isError: boolean) {
+  // Errors stay until dismissed, replaced by a later result, or the same
+  // action succeeds.
+  private report(
+    message: string,
+    isError: boolean,
+    failedAction: RetryableAction | null = null,
+  ) {
     clearTimeout(this.timeout);
+    this.failedAction = failedAction;
     this.message = message;
     this.isError = isError;
     this.isMessageForDialog = true;
@@ -315,8 +335,29 @@ export class StudioController {
     clearTimeout(this.timeout);
     this.message = "";
     this.isError = false;
+    this.failedAction = null;
     this.update();
   };
+  // Runs work that the user may retry. A `false` result means nothing was done.
+  async attempt<T>(
+    action: RetryableAction,
+    work: () => T | Promise<T>,
+  ): Promise<T> {
+    try {
+      const result = await work();
+      if (result !== false) this.resolveFailure(action);
+      return result;
+    } catch (e) {
+      // Native commands reject with plain strings.
+      const error = e instanceof Error ? e : Error(String(e));
+      if (!this.actionsByError.has(error))
+        this.actionsByError.set(error, action);
+      throw error;
+    }
+  }
+  resolveFailure(action: RetryableAction) {
+    if (this.failedAction === action) this.dismissMessage();
+  }
   fail = (error: unknown) => {
     const e = error as Error;
     if (e?.name === "AbortError") {
@@ -325,7 +366,9 @@ export class StudioController {
     }
     const text = e?.message || String(e);
     this.issues.unshift(text);
-    this.report(text, true);
+    const failedAction =
+      error instanceof Error ? this.actionsByError.get(error) : undefined;
+    this.report(text, true, failedAction);
   };
   run = <T>(fn: () => T) => {
     try {

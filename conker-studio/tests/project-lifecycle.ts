@@ -139,6 +139,8 @@ function openStudio(answers: Answer[]) {
     fail: (error: unknown) => {
       failures.push(error instanceof Error ? error.message : String(error));
     },
+    attempt: async <T>(_action: string, work: () => T | Promise<T>) => work(),
+    resolveFailure() {},
     update() {},
     open() {},
     refreshProjectViews() {},

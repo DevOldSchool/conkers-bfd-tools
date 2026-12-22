@@ -4,6 +4,7 @@
   padding: 6px 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
-  overflow: auto;
+  // Only the row scrolls. A pixel of extra height must not add a second bar.
+  overflow: auto hidden;
   scrollbar-width: thin;
 }

@@ -1,6 +1,7 @@
 import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { useState } from "react";
 import { modelViewer } from "../desktopViewer.ts";
 import { routeId } from "../catalog.ts";
@@ -41,8 +42,7 @@ export function PromoteReviewsDialog() {
         </p>
       ) : (
         <>
-          <input
-            type="search"
+          <SearchInput
             placeholder="Filter names, tags or IDs"
             aria-label="Filter personal details"
             value={query}

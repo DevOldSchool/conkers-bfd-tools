@@ -32,8 +32,13 @@
       font-weight: 650;
     }
 
-    .studio-button[aria-label] {
+    .studio-button[aria-label],
+    .save-elsewhere {
       flex-shrink: 0;
+    }
+
+    .save-elsewhere {
+      border-color: currentColor;
     }
   }
 

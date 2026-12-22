@@ -164,6 +164,14 @@ export function createProjectLifecycle(studio: StudioController) {
     }
   }
   async function switchProject(action: string, handle?: number) {
+    const isSwitched = await studio.attempt("project", () =>
+      openOrCloseProject(action, handle),
+    );
+    // Save As, or leaving the project, settles an earlier failed save.
+    if (isSwitched) studio.resolveFailure("save");
+    return isSwitched;
+  }
+  async function openOrCloseProject(action: string, handle?: number) {
     if (studio.test?.running) {
       studio.open("runtime");
       studio.note("Stop the playtest before switching projects.");
@@ -272,17 +280,26 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.session!.saved = studio.project!;
     }
   }
-  async function saveProject() {
+  function saveProject() {
+    return studio.attempt("save", writeProject);
+  }
+  async function writeProject() {
     if (studio.secondary) return studio.relay("save");
-    if (studio.busy) return;
+    if (studio.busy) return false;
     if (!studio.session) return switchProject("create");
     requireThat(!studio.readOnly, "Use Save As for read-only projects");
     studio.busy = true;
     studio.update();
     try {
-      await persistProject("save");
+      await persistProject("save").catch((e: unknown) => {
+        const reason = e instanceof Error ? e.message : String(e);
+        throw Error(`“${studio.project!.name}” wasn’t saved. ${reason}`, {
+          cause: e,
+        });
+      });
       studio.publish?.();
       studio.note("Saved revision " + studio.revision);
+      return true;
     } finally {
       studio.busy = false;
       studio.update();
@@ -290,6 +307,9 @@ export function createProjectLifecycle(studio: StudioController) {
   }
   function reportSkippedEdit() {
     studio.note("Change not applied. Studio was still working, so try again.");
+  }
+  function editProject(...args: Parameters<typeof applyProjectEdit>) {
+    return studio.attempt("edit", () => applyProjectEdit(...args));
   }
   async function applyProjectEdit(
     label: string,
@@ -375,7 +395,7 @@ export function createProjectLifecycle(studio: StudioController) {
     requestClose,
     switchProject,
     saveProject,
-    edit: applyProjectEdit,
+    edit: editProject,
     showRecentProjects,
   };
 }

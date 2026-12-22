@@ -28,6 +28,8 @@ const animationInspection = {
   scope: "local",
   queries: { local: "", shared: "" } as Record<string, string>,
   offset: 0,
+  // Unset until the user chooses. Short windows then start without the plot.
+  isCurvePlotOpen: null as boolean | null,
   rows: [] as SkeletonRow[],
   sharedRows: null as SharedMotionRows | null,
   hits: [] as { n?: number; group?: SharedMotion; route?: MotionRoute }[],
