@@ -33,10 +33,10 @@ function forgetFailure<T>(
 
 function loadViewerTexture(
   key: string,
-  lib = modelCatalog,
+  catalog = modelCatalog,
   cache = textureCache,
 ) {
-  if (!key || !Object.hasOwn(lib.png, key)) return Promise.resolve(null);
+  if (!key || !Object.hasOwn(catalog.png, key)) return Promise.resolve(null);
   if (cache.size >= 256 && !cache.has(key))
     cache.delete(cache.keys().next().value!);
   if (!cache.has(key))
@@ -44,35 +44,35 @@ function loadViewerTexture(
       cache,
       key,
       (async () => {
-        const im = new Image();
-        im.src = URL.createObjectURL(
+        const element = new Image();
+        element.src = URL.createObjectURL(
           new Blob(
-            [await window.nativeViewer.read(lib.hdFiles?.[key] || key)],
+            [await window.nativeViewer.read(catalog.hdFiles?.[key] || key)],
             {
               type: "image/png",
             },
           ),
         );
         try {
-          await im.decode();
-          const w = im.naturalWidth,
-            h = im.naturalHeight;
-          if (w * h > 16777216) throw Error("Image too large");
-          const c = document.createElement("canvas");
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext("2d", { willReadFrequently: true })!;
-          ctx.drawImage(im, 0, 0);
+          await element.decode();
+          const width = element.naturalWidth,
+            height = element.naturalHeight;
+          if (width * height > 16777216) throw Error("Image too large");
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+          ctx.drawImage(element, 0, 0);
           const result = {
-            w,
-            h,
-            data: ctx.getImageData(0, 0, w, h).data,
-            src: im.src,
+            w: width,
+            h: height,
+            data: ctx.getImageData(0, 0, width, height).data,
+            src: element.src,
           };
-          imageURLs.register(result, im.src);
+          imageURLs.register(result, element.src);
           return result;
         } catch {
-          URL.revokeObjectURL(im.src);
+          URL.revokeObjectURL(element.src);
           return null;
         }
       })(),
@@ -84,47 +84,49 @@ async function readViewerJson<T = ViewerModel>(key: string): Promise<T> {
     new TextDecoder().decode(await window.nativeViewer.read(key)),
   );
 }
-function validateModel(m: ViewerModel) {
-  const isVec = (v: unknown, n: number) =>
-    Array.isArray(v) && v.length >= n && v.every(Number.isFinite);
+function validateModel(model: ViewerModel) {
+  const isVec = (value: unknown, length: number) =>
+    Array.isArray(value) &&
+    value.length >= length &&
+    value.every(Number.isFinite);
   if (
-    !m ||
-    !Array.isArray(m.parts) ||
-    !m.parts.length ||
-    !Array.isArray(m.joints) ||
-    !Array.isArray(m.clips) ||
-    !m.clips.every((v) => typeof v === "string")
+    !model ||
+    !Array.isArray(model.parts) ||
+    !model.parts.length ||
+    !Array.isArray(model.joints) ||
+    !Array.isArray(model.clips) ||
+    !model.clips.every((clip) => typeof clip === "string")
   )
     throw Error("Incomplete preview");
   if (
-    !m.joints.every(
-      (j: SkeletonJoint, i: number) =>
-        Array.isArray(j) &&
-        Number.isInteger(j[0]) &&
-        j[0] < i &&
-        isVec(j[1], 3) &&
-        isVec(j[2], 3),
+    !model.joints.every(
+      (joint: SkeletonJoint, index: number) =>
+        Array.isArray(joint) &&
+        Number.isInteger(joint[0]) &&
+        joint[0] < index &&
+        isVec(joint[1], 3) &&
+        isVec(joint[2], 3),
     )
   )
     throw Error("Invalid joints");
-  for (const p of m.parts) {
+  for (const part of model.parts) {
     if (
-      !Number.isInteger(p.texture) ||
-      !(p.image == null || typeof p.image === "string") ||
-      !Array.isArray(p.wrap) ||
-      !Array.isArray(p.indices) ||
-      !p.indices.length ||
-      !Array.isArray(p.vertices) ||
-      p.indices.length % 3 ||
-      p.indices.some((i) => !Number.isInteger(i) || !p.vertices[i]) ||
-      !p.vertices.every((v) => isVec(v, 8))
+      !Number.isInteger(part.texture) ||
+      !(part.image == null || typeof part.image === "string") ||
+      !Array.isArray(part.wrap) ||
+      !Array.isArray(part.indices) ||
+      !part.indices.length ||
+      !Array.isArray(part.vertices) ||
+      part.indices.length % 3 ||
+      part.indices.some((i) => !Number.isInteger(i) || !part.vertices[i]) ||
+      !part.vertices.every((vertex) => isVec(vertex, 8))
     )
       throw Error("Invalid part");
   }
 }
 async function loadModelMesh(
   id: string,
-  lib = modelCatalog,
+  catalog = modelCatalog,
   cache = modelCache,
   textureLookup = textureCache,
 ) {
@@ -132,24 +134,24 @@ async function loadModelMesh(
     cache.delete(cache.keys().next().value!);
   if (!cache.has(id)) {
     const load = (async () => {
-      const rec = lib.items[id],
-        m = await readViewerJson(rec.model);
-      validateModel(m);
-      m.id = id;
-      m.rec = rec;
-      m.animations = new Map();
+      const item = catalog.items[id],
+        model = await readViewerJson(item.model);
+      validateModel(model);
+      model.id = id;
+      model.rec = item;
+      model.animations = new Map();
       // Culling is live ROM metadata, independent of the mesh cache.
       // Only B is proven back-culling. D and unknown inherit Show.
-      const flags = lib.modelCulling?.[id];
+      const flags = catalog.modelCulling?.[id];
       let cursor = 0;
       if (
         flags?.length ===
-        m.parts.reduce((sum, p) => sum + p.indices.length / 3, 0)
+        model.parts.reduce((sum, part) => sum + part.indices.length / 3, 0)
       ) {
-        for (const p of m.parts) {
-          const end = cursor + p.indices.length / 3;
+        for (const part of model.parts) {
+          const end = cursor + part.indices.length / 3;
           const span = flags.slice(cursor, end);
-          p.cullBack = !span.includes("B")
+          part.cullBack = !span.includes("B")
             ? false
             : /^B+$/.test(span)
               ? true
@@ -157,28 +159,34 @@ async function loadModelMesh(
           cursor = end;
         }
       }
-      m.tris = 0;
-      m.hdCount = m.parts.filter(
-        (p) => p.image && lib.png["hd/" + p.image],
+      model.tris = 0;
+      model.hdCount = model.parts.filter(
+        (part) => part.image && catalog.png["hd/" + part.image],
       ).length;
-      m.imageCount = m.parts.filter((p) => p.image).length;
+      model.imageCount = model.parts.filter((part) => part.image).length;
       // Let the selected clip and HD textures load alongside originals.
       // Gallery thumbnails only need the original textures.
-      m.originalReady = Promise.all(
-        m.parts.map(async (p, i) => {
-          p.index = i;
-          p.n = p.indices.length / 3;
-          m.tris += p.n;
-          p.original = await loadViewerTexture(p.image, lib, textureLookup);
+      model.originalReady = Promise.all(
+        model.parts.map(async (part, i) => {
+          part.index = i;
+          part.n = part.indices.length / 3;
+          model.tris += part.n;
+          part.original = await loadViewerTexture(
+            part.image,
+            catalog,
+            textureLookup,
+          );
         }),
       ).then(() => {
-        m.missing = m.parts.filter((p) => p.image && !p.original).length;
-        m.order = m.parts
+        model.missing = model.parts.filter(
+          (part) => part.image && !part.original,
+        ).length;
+        model.order = model.parts
           .slice()
-          .sort((a, b) => partDrawOrder(m, b) - partDrawOrder(m, a));
+          .sort((a, b) => partDrawOrder(model, b) - partDrawOrder(model, a));
       });
-      m.originalReady.catch(() => forgetFailure(cache, id, load));
-      return m;
+      model.originalReady.catch(() => forgetFailure(cache, id, load));
+      return model;
     })();
     cacheUntilFailure(cache, id, load);
   }
@@ -186,43 +194,43 @@ async function loadModelMesh(
   return cache.get(id)!;
 }
 async function loadViewerModel(...args: Parameters<typeof loadModelMesh>) {
-  const m = await loadModelMesh(...args);
-  await m.originalReady;
-  return m;
+  const model = await loadModelMesh(...args);
+  await model.originalReady;
+  return model;
 }
 async function loadHighResolutionTextures(
-  m: ViewerModel,
-  lib = modelCatalog,
+  model: ViewerModel,
+  catalog = modelCatalog,
   cache = textureCache,
 ) {
-  if (!m.hdReady) {
-    const version = m.layerVersion;
+  if (!model.hdReady) {
+    const version = model.layerVersion;
     let hasFailure = false;
     const ready = Promise.all(
-      m.parts.map(async (p) => {
-        const pic = p.image
-          ? await loadViewerTexture("hd/" + p.image, lib, cache).catch(
+      model.parts.map(async (part) => {
+        const image = part.image
+          ? await loadViewerTexture("hd/" + part.image, catalog, cache).catch(
               (error) => {
                 // The original image is shown instead.
-                console.warn("HD texture unavailable", p.image, error);
+                console.warn("HD texture unavailable", part.image, error);
                 hasFailure = true;
                 return null;
               },
             )
           : null;
-        if (m.layerVersion === version) p.hd = pic;
+        if (model.layerVersion === version) part.hd = image;
       }),
     ).then(() => {
-      m.hdCount = m.parts.filter((p) => p.hd).length;
-      if (hasFailure && m.hdReady === ready) m.hdReady = null;
+      model.hdCount = model.parts.filter((part) => part.hd).length;
+      if (hasFailure && model.hdReady === ready) model.hdReady = null;
     });
-    m.hdReady = ready;
+    model.hdReady = ready;
   }
-  await m.hdReady;
+  await model.hdReady;
 }
 
-const loadAnimationClip = (m: ViewerModel, n: number) =>
-  loadClip(m, n, window.nativeViewer.read);
+const loadAnimationClip = (model: ViewerModel, clipIndex: number) =>
+  loadClip(model, clipIndex, window.nativeViewer.read);
 
 export {
   loadHighResolutionTextures,

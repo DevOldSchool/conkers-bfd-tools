@@ -18,18 +18,20 @@ const workspaceIcons = [
 ] as const;
 
 export function StudioNavigation() {
-  const c = useStudio(),
-    t = c.tab,
-    i = c.space,
-    r = c.row,
-    texture = t.texture,
+  const studio = useStudio(),
+    tab = studio.tab,
+    i = studio.space,
+    row = studio.row,
+    texture = tab.texture,
     behavior =
       i === 0
-        ? c.cat.refs(t.id).outgoing.find((e) => e.to.startsWith("behavior:"))
+        ? studio.catalog
+            .refs(tab.id)
+            .outgoing.find((edge) => edge.to.startsWith("behavior:"))
         : undefined;
   function toggle(key: "hideLeft" | "hideRight") {
-    c.layout[key] = !c.layout[key];
-    c.update();
+    studio.layout[key] = !studio.layout[key];
+    studio.update();
   }
   return (
     <>
@@ -39,43 +41,43 @@ export function StudioNavigation() {
           Conker Studio
         </strong>
         <nav aria-label="Workspaces">
-          {spaces.map((s, j) => (
+          {spaces.map((space, index) => (
             <Button
-              key={s}
-              icon={workspaceIcons[j]}
-              active={i === j}
-              onClick={() => i !== j && c.navigate({ space: j })}
+              key={space}
+              icon={workspaceIcons[index]}
+              active={i === index}
+              onClick={() => i !== index && studio.navigate({ space: index })}
             >
-              {s}
+              {space}
             </Button>
           ))}
         </nav>
         <span className="flexible-spacer" />
-        {c.project && <HistoryButtons />}
+        {studio.project && <HistoryButtons />}
         <Button
           icon="FolderOpen"
           className="project-button"
-          active={c.dirty}
-          onClick={() => c.projects.showRecentProjects()}
+          active={studio.dirty}
+          onClick={() => studio.projects.showRecentProjects()}
         >
-          {c.project?.name || "Browsing ROM"}
-          {c.dirty ? " · Unsaved" : c.readOnly ? " · Read only" : ""}
+          {studio.project?.name || "Browsing ROM"}
+          {studio.dirty ? " · Unsaved" : studio.readOnly ? " · Read only" : ""}
         </Button>
         <Button
           icon="Search"
           aria-label="Search"
-          onClick={() => c.open("assets")}
+          onClick={() => studio.open("assets")}
         >
           Search
         </Button>
-        {c.grant && (
+        {studio.grant && (
           <Button
             className="agent-status"
             icon="Cable"
             active
             aria-label="MCP enabled"
             title="MCP enabled"
-            onClick={() => c.open("mcp")}
+            onClick={() => studio.open("mcp")}
           >
             <span>MCP enabled</span>
           </Button>
@@ -86,43 +88,44 @@ export function StudioNavigation() {
           icon="ArrowLeft"
           aria-label="Back"
           title={
-            c.navigation.history.back.length
-              ? "Back to " + spaces[c.navigation.history.back.at(-1)!.space]
+            studio.navigation.history.back.length
+              ? "Back to " +
+                spaces[studio.navigation.history.back.at(-1)!.space]
               : "No previous view"
           }
-          disabled={!c.navigation.history.back.length}
-          onClick={() => c.navigation.navigateHistory("back")}
+          disabled={!studio.navigation.history.back.length}
+          onClick={() => studio.navigation.navigateHistory("back")}
         />
         <Button
           icon="ChevronRight"
           aria-label="Forward"
-          disabled={!c.navigation.history.forward.length}
-          onClick={() => c.navigation.navigateHistory("forward")}
+          disabled={!studio.navigation.history.forward.length}
+          onClick={() => studio.navigation.navigateHistory("forward")}
         />
-        <Button icon="Boxes" onClick={() => c.open("assets")}>
+        <Button icon="Boxes" onClick={() => studio.open("assets")}>
           Assets
         </Button>
         <WorkspaceTabs />
         <Button
           icon="Plus"
           aria-label="New view"
-          onClick={() => c.navigate({ duplicate: true })}
+          onClick={() => studio.navigate({ duplicate: true })}
         >
           View
         </Button>
-        {c.tabs[i].length > 1 && (
+        {studio.tabs[i].length > 1 && (
           <Button
             icon="X"
             aria-label="Close view"
-            onClick={() => c.navigation.closeTab()}
+            onClick={() => studio.navigation.closeTab()}
           />
         )}
-        {c.newWindow && (
+        {studio.newWindow && (
           <Button
             icon="ArrowUpRight"
             aria-label="Open in new window"
             title="Open in new window"
-            onClick={() => c.newWindow()}
+            onClick={() => studio.newWindow()}
           />
         )}
         <span className="flexible-spacer" />
@@ -130,18 +133,18 @@ export function StudioNavigation() {
           <>
             <Button
               icon="Box"
-              active={!!t.meshTemp}
-              onClick={() => c.open("mesh")}
+              active={!!tab.meshTemp}
+              onClick={() => studio.open("mesh")}
             >
-              {t.meshTemp ? "Preview mesh" : "Mesh"}
+              {tab.meshTemp ? "Preview mesh" : "Mesh"}
             </Button>
-            {c.session && (
+            {studio.session && (
               <Button
                 icon="Layers"
-                active={c.projectLayer}
+                active={studio.projectLayer}
                 onClick={() => {
-                  c.projectLayer = !c.projectLayer;
-                  c.update();
+                  studio.projectLayer = !studio.projectLayer;
+                  studio.update();
                   modelViewer().draw();
                 }}
               >
@@ -149,84 +152,97 @@ export function StudioNavigation() {
               </Button>
             )}
             {texture && (
-              <Button icon="Images" onClick={() => c.go(textureId(texture))}>
+              <Button
+                icon="Images"
+                onClick={() => studio.go(textureId(texture))}
+              >
                 Texture
               </Button>
             )}
             {behavior && (
-              <Button onClick={() => c.go(behavior.to)}>Behavior</Button>
+              <Button onClick={() => studio.go(behavior.to)}>Behavior</Button>
             )}
-            {c.selected?.events?.some((e) => e.sound) && (
+            {studio.selected?.events?.some((event) => event.sound) && (
               <Button
                 icon="Volume2"
                 title="Audition base sounds at preview frames"
-                active={c.audition === c.selected?.id}
-                onClick={() => auditionEventAudio(c)}
+                active={studio.audition === studio.selected?.id}
+                onClick={() => auditionEventAudio(studio)}
               >
                 Event audio
               </Button>
             )}
-            {t.route && (
-              <Button icon="Activity" onClick={() => c.open("events")}>
-                Events · {c.selected?.events?.length || 0}
+            {tab.route && (
+              <Button icon="Activity" onClick={() => studio.open("events")}>
+                Events · {studio.selected?.events?.length || 0}
               </Button>
             )}
           </>
         )}
         {i === 1 && (
-          <Button icon="Layers" onClick={() => c.open("packs")}>
+          <Button icon="Layers" onClick={() => studio.open("packs")}>
             Packs
           </Button>
         )}
-        {i === 1 && r && !r.hd && (
+        {i === 1 && row && !row.hd && (
           <small
             title={
-              r.hashes.length
+              row.hashes.length
                 ? "No enabled pack matches this image"
                 : "No verified RT64 key for this source image"
             }
           >
-            Original · {r.hashes.length ? "No pack match" : "No pack key"}
+            Original · {row.hashes.length ? "No pack match" : "No pack key"}
           </small>
         )}
-        {i === 1 && r && r.hashes.length > 0 && (
+        {i === 1 && row && row.hashes.length > 0 && (
           <SegmentedControl
             values={[
               "Original",
-              ...(r.hd ? ["Pack"] : []),
-              ...(c.session ? ["Project"] : []),
-              ...(t.temp ? ["Temporary"] : []),
-              ...(r.hd || t.temp || c.edited[r.id] ? ["Compare"] : []),
+              ...(row.hd ? ["Pack"] : []),
+              ...(studio.session ? ["Project"] : []),
+              ...(tab.temp ? ["Temporary"] : []),
+              ...(row.hd || tab.temp || studio.edited[row.id]
+                ? ["Compare"]
+                : []),
             ]}
             value={
-              t.layer === "Compare" && !r.hd && !t.temp && !c.edited[r.id]
+              tab.layer === "Compare" &&
+              !row.hd &&
+              !tab.temp &&
+              !studio.edited[row.id]
                 ? "Original"
-                : t.layer === "HD"
-                  ? r.hd
+                : tab.layer === "HD"
+                  ? row.hd
                     ? "Pack"
                     : "Original"
-                  : t.layer
+                  : tab.layer
             }
             onChange={(layer) =>
-              c.set({ layer: layer === "Pack" ? "HD" : layer, compare: null })
+              studio.set({
+                layer: layer === "Pack" ? "HD" : layer,
+                compare: null,
+              })
             }
           />
         )}
-        {r && (
+        {row && (
           <>
-            <Button icon="Link" onClick={() => c.open("refs")}>
+            <Button icon="Link" onClick={() => studio.open("refs")}>
               References
             </Button>
             <Button
               icon="Lock"
-              active={!!c.pin}
+              active={!!studio.pin}
               onClick={() => {
-                c.pin = c.pin ? null : (c.selected?.id ?? r.id);
-                c.pinTab = "Metadata";
-                c.update();
+                studio.pin = studio.pin
+                  ? null
+                  : (studio.selected?.id ?? row.id);
+                studio.pinTab = "Metadata";
+                studio.update();
               }}
             >
-              {c.pin ? "Unpin" : "Pin"}
+              {studio.pin ? "Unpin" : "Pin"}
             </Button>
           </>
         )}

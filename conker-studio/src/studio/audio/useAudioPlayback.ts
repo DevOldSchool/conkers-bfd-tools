@@ -10,7 +10,7 @@ export function useAudioPlayback(
 ) {
   const studio = useStudio(),
     tab = studio.tab,
-    asset = studio.cat.get(tab.id);
+    asset = studio.catalog.get(tab.id);
   const player = useRef<AudioBufferSourceNode | null>(null),
     gain = useRef<GainNode | null>(null),
     animationFrame = useRef(0),
@@ -28,9 +28,9 @@ export function useAudioPlayback(
     range[0] >= 0 && range[1] <= sampleCount && range[1] > range[0]
       ? range
       : [0, sampleCount];
-  const setTime = (x: number) => {
-    tab.time = x;
-    seek(x);
+  const setTime = (sample: number) => {
+    tab.time = sample;
+    seek(sample);
   };
   function stop() {
     token.current++;
@@ -88,7 +88,7 @@ export function useAudioPlayback(
   }
   useEffect(() => {
     studio.stopAudio = stop;
-    studio.seekAudio = (x) => setTime(Math.min(sampleCount, x));
+    studio.seekAudio = (sample) => setTime(Math.min(sampleCount, sample));
     return () => {
       stop();
       studio.stopAudio = null;

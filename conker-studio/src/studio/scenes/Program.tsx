@@ -10,14 +10,17 @@ import { useState } from "react";
 import { readViewerBytes } from "../desktopViewer.ts";
 import { commands, observedBranches } from "./logic.ts";
 
-const hex = (n: number) => "0x" + n.toString(16).toUpperCase();
+const hex = (value: number) => "0x" + value.toString(16).toUpperCase();
 
 function args(row: Awaited<ReturnType<typeof commands>>[number]) {
   return row.args
-    .map((v) =>
-      typeof v === "object"
-        ? v.mode + " " + v.value + (v.text ? " · " + v.text : "")
-        : v,
+    .map((value) =>
+      typeof value === "object"
+        ? value.mode +
+          " " +
+          value.value +
+          (value.text ? " · " + value.text : "")
+        : value,
     )
     .join(" · ");
 }
@@ -32,15 +35,15 @@ function Branches({
   observed: ReturnType<typeof observedBranches>;
 }) {
   const [path, step] = useState([root]);
-  const at = path.at(-1)!,
-    row = list.find((x) => x.offset === at);
-  if (!row) return <p>Unresolved command address {hex(at)}.</p>;
+  const currentOffset = path.at(-1)!,
+    row = list.find((row) => row.offset === currentOffset);
+  if (!row) return <p>Unresolved command address {hex(currentOffset)}.</p>;
   return (
     <div className="record-card">
       <div className="control-row">
-        {path.map((p, i) => (
+        {path.map((offset, i) => (
           <Button key={i} onClick={() => step(path.slice(0, i + 1))}>
-            {hex(p)}
+            {hex(offset)}
           </Button>
         ))}
       </div>
@@ -48,25 +51,31 @@ function Branches({
         {row.meaning} · Operation {row.op}
       </strong>
       <p>{args(row)}</p>
-      {row.branches?.map((b) => {
-        const prev = path.indexOf(b.offset);
+      {row.branches?.map((target) => {
+        const previousStep = path.indexOf(target.offset);
         const scenes = observed
-          .filter((e) => e.from === at && e.to === b.offset)
-          .map((e) => e.scene);
+          .filter(
+            (edge) => edge.from === currentOffset && edge.to === target.offset,
+          )
+          .map((branch) => branch.scene);
         return (
           <Button
             className={scenes.length ? "observed-branch" : ""}
-            key={b.when}
-            disabled={path.length >= 30 && prev < 0}
+            key={target.when}
+            disabled={path.length >= 30 && previousStep < 0}
             onClick={() =>
-              step(prev < 0 ? [...path, b.offset] : path.slice(0, prev + 1))
+              step(
+                previousStep < 0
+                  ? [...path, target.offset]
+                  : path.slice(0, previousStep + 1),
+              )
             }
           >
-            {b.when} → {hex(b.offset)}{" "}
+            {target.when} → {hex(target.offset)}{" "}
             {scenes.length > 0 && (
               <small>Observed · Scene {scenes.join(", ")}</small>
             )}{" "}
-            {prev >= 0 ? "· Loop to step " + (prev + 1) : ""}
+            {previousStep >= 0 ? "· Loop to step " + (previousStep + 1) : ""}
           </Button>
         );
       })}
@@ -85,7 +94,7 @@ function Branches({
 }
 
 export function Program({ row }: { row: Asset }) {
-  const c = useStudio();
+  const studio = useStudio();
   const { value: list, error } = useResource(
     () => commands(row, readViewerBytes),
     [row],
@@ -94,22 +103,22 @@ export function Program({ row }: { row: Asset }) {
     [root, select] = useState<number | null>(null);
   if (error) return <p className="warning-message">{error}</p>;
   if (!list) return <p>Reading commands…</p>;
-  const build = c.testBuild,
-    test = c.test;
+  const build = studio.testBuild,
+    test = studio.test;
   const edges =
     build &&
     test?.report?.trace_enabled &&
     test.package === build.sha256 &&
-    build.source === c.cat.source &&
-    build.project === c.project?.id &&
+    build.source === studio.catalog.source &&
+    build.project === studio.project?.id &&
     row.kind === "program"
-      ? test.report.branches.filter((e) => e.program === row.native)
+      ? test.report.branches.filter((branch) => branch.program === row.native)
       : [];
   const observed = observedBranches(row, list, edges);
-  const stale = !test?.running || build?.revision !== c.revision;
+  const stale = !test?.running || build?.revision !== studio.revision;
   const rows = filter
-    ? list.filter((x) =>
-        JSON.stringify(x).toLowerCase().includes(filter.toLowerCase()),
+    ? list.filter((row) =>
+        JSON.stringify(row).toLowerCase().includes(filter.toLowerCase()),
       )
     : list;
   return (
@@ -127,9 +136,9 @@ export function Program({ row }: { row: Asset }) {
       {row.kind === "script" && row.texts?.length > 0 && (
         <details>
           <summary>Native text · {row.texts.length}</summary>
-          {row.texts.map((v, i) => (
+          {row.texts.map((text, i) => (
             <p key={i}>
-              {i} · {displayText(v)}
+              {i} · {displayText(text)}
             </p>
           ))}
         </details>
@@ -137,12 +146,12 @@ export function Program({ row }: { row: Asset }) {
       {row.kind === "program" && row.scriptRequests?.length > 0 && (
         <details>
           <summary>Conditional script calls</summary>
-          {c.cat
+          {studio.catalog
             .refs(row.id)
-            .outgoing.filter((e) => e.offset !== undefined)
-            .map((e, i) => (
-              <AssetLink key={i} id={e.to}>
-                {e.to} · {e.role}
+            .outgoing.filter((edge) => edge.offset !== undefined)
+            .map((edge, i) => (
+              <AssetLink key={i} id={edge.to}>
+                {edge.to} · {edge.role}
               </AssetLink>
             ))}
         </details>
@@ -156,9 +165,9 @@ export function Program({ row }: { row: Asset }) {
       {row.kind === "program" && (
         <>
           <div className="control-row">
-            {row.entrypoints.map((p, i) => (
-              <Button key={i} onClick={() => select(p)}>
-                Entry {i} · {hex(p)}
+            {row.entrypoints.map((entrypoint, i) => (
+              <Button key={i} onClick={() => select(entrypoint)}>
+                Entry {i} · {hex(entrypoint)}
               </Button>
             ))}
           </div>
@@ -166,7 +175,7 @@ export function Program({ row }: { row: Asset }) {
             <div className="record-card">
               <b>
                 {stale ? "Stale trace" : "Live trace"} · r{build.revision} ·{" "}
-                {test.report.version || c.runtime?.digest.slice(0, 12)}
+                {test.report.version || studio.runtime?.digest.slice(0, 12)}
               </b>
               <small>
                 {observed.length} verified transitions ·{" "}
@@ -196,7 +205,7 @@ export function Program({ row }: { row: Asset }) {
           placeholder="Operation, argument or evidence"
           aria-label="Filter commands"
           value={filter}
-          onChange={(e) => set(e.target.value)}
+          onChange={(event) => set(event.target.value)}
         />
       )}
       <ExpandableList
@@ -246,9 +255,9 @@ export function Program({ row }: { row: Asset }) {
               item.branches.length > 0 &&
               item.offset != null && (
                 <Button
-                  onClick={(e) => {
+                  onClick={(event) => {
                     if (item.offset != null) select(item.offset);
-                    e.currentTarget
+                    event.currentTarget
                       .closest(".dialog-body,.inspector-content")
                       ?.scrollTo({ top: 0 });
                   }}

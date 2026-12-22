@@ -33,12 +33,12 @@ for expected, texture in rows:
     assert entry.data == texture.payload
     planes, _ = texture_build.source_images(expected)
     for level, (_, plane, offset, size) in enumerate(planes):
-        p = plane.get("source_contract", {})
-        fmt = p.get("format", "ci4")
+        contract = plane.get("source_contract", {})
+        fmt = contract.get("format", "ci4")
         palette = len(texture.payload) - {"ci4": 32, "ci8": 512}.get(fmt, 0)
-        key = (p.get("family", "square"), fmt.upper(), p.get("width", 64),
-               p.get("height", 64), offset, palette if fmt.startswith("ci") else 0,
-               plane["row_layout"] != "linear", p.get("source_origin") != "top-left", level)
+        key = (contract.get("family", "square"), fmt.upper(), contract.get("width", 64),
+               contract.get("height", 64), offset, palette if fmt.startswith("ci") else 0,
+               plane["row_layout"] != "linear", contract.get("source_origin") != "top-left", level)
         groups[key].append(entry.index)
 descriptors = [[*key, ids] for key, ids in groups.items()]
 output = Path(__file__).resolve().parents[1] / "src-tauri/src/native/pictures.json"
@@ -74,18 +74,19 @@ try:
     count = len(remaining)
     for expected, texture in rows:
         idx = entries[texture.flat_index].index
-        planes, n = texture_build.source_images(expected)
+        planes, palette_size = texture_build.source_images(expected)
         for level, (_, plane, offset, size) in enumerate(planes):
             payload = texture.payload[offset:offset+size]
-            if n and plane["source_contract"]["format"].startswith("ci"):
-                payload += texture.payload[-n:]
+            if palette_size and plane["source_contract"]["format"].startswith("ci"):
+                payload += texture.payload[-palette_size:]
             png = texture_build.source_png(payload, plane)
             compare(f"flat-{idx}-{level}.png", Image.open(io.BytesIO(png)))
 
     archive = sprite_build.rzip_archive
     game = archive.game_archive(rom, layout["game_start"], layout["game_end"])
     sprite_build.verify_consumers(game, layout)
-    bank = next(b for b in archive.parse_asset_banks(rom, layout["asset_table"]) if b.index == 0)
+    bank = next(candidate for candidate in archive.parse_asset_banks(rom, layout["asset_table"])
+                if candidate.index == 0)
     for entry in archive.parse_asset_entries(rom, bank):
         if entry.index not in sprite_build.ENCODERS:
             continue
@@ -98,7 +99,10 @@ try:
         for frame in range(frames):
             raw = payload[frame * length : (frame+1) * length]
             for fmt, png in sprite_codec.decode_frame(raw, width, height).items():
-                compare(f"sprite-{entry.index}-{frame}-{fmt.upper()}.png", Image.open(io.BytesIO(png)))
+                # The reference keeps rows in storage order, which starts at the bottom of
+                # the sprite. Studio shows sprites upright.
+                reference = Image.open(io.BytesIO(png)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                compare(f"sprite-{entry.index}-{frame}-{fmt.upper()}.png", reference)
     glyphs, _ = font_assets.parse_font_table(rom, layout["font_start"], layout["font_count"],
                                              layout["font_storage_end"])
     for glyph in glyphs:

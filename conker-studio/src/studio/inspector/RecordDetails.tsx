@@ -5,7 +5,7 @@ export function RecordDetails({ record }: { record: object }) {
     <div>
       {Object.entries(record)
         .filter(
-          ([k, v]) =>
+          ([key, value]) =>
             (![
               "book",
               "search",
@@ -14,16 +14,16 @@ export function RecordDetails({ record }: { record: object }) {
               "events",
               "details",
               "source",
-            ].includes(k) &&
-              v != null &&
-              typeof v !== "object") ||
-            (Array.isArray(v) &&
-              v.length < 12 &&
-              v.every((n) => typeof n !== "object")),
+            ].includes(key) &&
+              value != null &&
+              typeof value !== "object") ||
+            (Array.isArray(value) &&
+              value.length < 12 &&
+              value.every((item) => typeof item !== "object")),
         )
-        .map(([k, v]) => (
-          <PropertyRow key={k} label={k}>
-            {String(v)}
+        .map(([key, value]) => (
+          <PropertyRow key={key} label={key}>
+            {String(value)}
           </PropertyRow>
         ))}
     </div>

@@ -73,9 +73,9 @@ pub fn closed(window: &tauri::Window) {
     if let Some(channel) = main {
         let _ = channel.send(json!({"from":window.label(),"message":{"type":"closed"}}));
     } else if window.label() == "main" {
-        for w in window.webview_windows().values() {
-            if w.label() != "main" {
-                let _ = w.destroy();
+        for view in window.webview_windows().values() {
+            if view.label() != "main" {
+                let _ = view.destroy();
             }
         }
     }
@@ -104,23 +104,29 @@ pub async fn open_view(
             .inner_size(1200., 800.)
             .min_inner_size(760., 540.)
     };
-    builder.center().build().map_err(|e| e.to_string())?;
+    builder
+        .center()
+        .build()
+        .map_err(|error| error.to_string())?;
     Ok(label)
 }
-fn restore_window(w: &tauri::WebviewWindow, screen: Option<&tauri::Monitor>) -> tauri::Result<()> {
-    w.unminimize()?;
-    if w.is_fullscreen()? {
-        w.set_fullscreen(false)?;
+fn restore_window(
+    view: &tauri::WebviewWindow,
+    screen: Option<&tauri::Monitor>,
+) -> tauri::Result<()> {
+    view.unminimize()?;
+    if view.is_fullscreen()? {
+        view.set_fullscreen(false)?;
     }
-    if w.is_maximized()? {
-        w.unmaximize()?;
+    if view.is_maximized()? {
+        view.unmaximize()?;
     }
     if let Some(screen) = screen {
         let area = screen.work_area();
         let scale = screen.scale_factor();
-        let ratio = scale / w.scale_factor()?;
-        let outer = w.outer_size()?;
-        let inner = w.inner_size()?;
+        let ratio = scale / view.scale_factor()?;
+        let outer = view.outer_size()?;
+        let inner = view.inner_size()?;
         let (x, width) = fit_axis(
             area.position.x,
             area.size.width,
@@ -135,16 +141,16 @@ fn restore_window(w: &tauri::WebviewWindow, screen: Option<&tauri::Monitor>) -> 
             inner.height,
             ratio,
         );
-        w.set_position(tauri::PhysicalPosition::new(x, y))?;
-        w.set_size(tauri::LogicalSize::new(
+        view.set_position(tauri::PhysicalPosition::new(x, y))?;
+        view.set_size(tauri::LogicalSize::new(
             width as f64 / scale,
             height as f64 / scale,
         ))?;
     } else {
-        w.center()?;
+        view.center()?;
     }
-    w.show()?;
-    w.set_focus()
+    view.show()?;
+    view.set_focus()
 }
 
 #[tauri::command]
@@ -158,10 +164,10 @@ pub fn recover_views(window: tauri::Window) -> Result<(), String> {
         .flatten()
         .or_else(|| main.primary_monitor().ok().flatten());
     let mut errors = vec![];
-    for w in window.webview_windows().values() {
-        if w.label() != "main" {
-            if let Err(error) = restore_window(w, screen.as_ref()) {
-                errors.push(format!("{} · {error}", w.label()));
+    for view in window.webview_windows().values() {
+        if view.label() != "main" {
+            if let Err(error) = restore_window(view, screen.as_ref()) {
+                errors.push(format!("{} · {error}", view.label()));
             }
         }
     }

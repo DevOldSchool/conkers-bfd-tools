@@ -43,9 +43,9 @@ const panelLayout: {
   axes: Record<string, PanelAxis>;
   auto: Record<string, number>;
   drag: PanelDrag | null;
-  raf: number;
+  animationFrame: number;
   resize: number;
-} = { sizes: {}, axes: {}, auto: {}, drag: null, raf: 0, resize: 0 };
+} = { sizes: {}, axes: {}, auto: {}, drag: null, animationFrame: 0, resize: 0 };
 function savePanelSizes() {
   try {
     localStorage.setItem(panelKey, JSON.stringify(panelLayout.sizes));
@@ -58,35 +58,35 @@ function resizeHandle(
   orientation = "vertical",
   secondary = false,
 ) {
-  const el = document.createElement("div"),
+  const element = document.createElement("div"),
     label = panelNames[key];
   target.id = "pane-" + key;
-  el.dataset.resize = key;
-  el.className =
+  element.dataset.resize = key;
+  element.className =
     "panelGrip " +
     (orientation === "vertical" ? "upright" : "across") +
     (secondary ? " secondaryGrip" : "");
-  el.title = label + " · Drag to resize, double-click to reset";
-  if (secondary) el.setAttribute("aria-hidden", "true");
+  element.title = label + " · Drag to resize, double-click to reset";
+  if (secondary) element.setAttribute("aria-hidden", "true");
   else {
-    el.tabIndex = 0;
-    el.setAttribute("role", "separator");
-    el.setAttribute("aria-label", label);
-    el.setAttribute("aria-orientation", orientation);
-    el.setAttribute("aria-controls", target.id);
-    el.setAttribute(
+    element.tabIndex = 0;
+    element.setAttribute("role", "separator");
+    element.setAttribute("aria-label", label);
+    element.setAttribute("aria-orientation", orientation);
+    element.setAttribute("aria-controls", target.id);
+    element.setAttribute(
       "aria-description",
       "Drag or use the arrow keys to resize. Double-click or press Enter to reset.",
     );
-    el.setAttribute(
+    element.setAttribute(
       "aria-keyshortcuts",
       orientation === "vertical"
         ? "ArrowLeft ArrowRight Home End Enter"
         : "ArrowUp ArrowDown Home End Enter",
     );
   }
-  parent.append(el);
-  return el;
+  parent.append(element);
+  return element;
 }
 function addGrip(
   key: string,
@@ -95,14 +95,14 @@ function addGrip(
   axis = "x",
   dir = 1,
 ) {
-  const el = resizeHandle(
+  const element = resizeHandle(
     key,
     target,
     host,
     axis === "x" ? "vertical" : "horizontal",
   );
   panelLayout.axes[key] = {
-    el,
+    element,
     target,
     host,
     axis,
@@ -121,23 +121,23 @@ function placeGrip(
   position: number,
 ) {
   const item = panelLayout.axes[key],
-    { el, axis } = item;
+    { element, axis } = item;
   Object.assign(item, { value, min, max });
-  el.style[axis === "x" ? "left" : "top"] = position + "px";
-  el.setAttribute("aria-valuemin", String(Math.round(min)));
-  el.setAttribute("aria-valuemax", String(Math.round(max)));
-  el.setAttribute("aria-valuenow", String(Math.round(value)));
-  el.setAttribute(
+  element.style[axis === "x" ? "left" : "top"] = position + "px";
+  element.setAttribute("aria-valuemin", String(Math.round(min)));
+  element.setAttribute("aria-valuemax", String(Math.round(max)));
+  element.setAttribute("aria-valuenow", String(Math.round(value)));
+  element.setAttribute(
     "aria-valuetext",
     key === "animation" && !value ? "Collapsed" : Math.round(value) + " pixels",
   );
-  el.hidden = min === max;
+  element.hidden = min === max;
 }
 function mountPanels() {
   if (panelLayout.drag) finishPanelDrag(true);
   const desk = $("#desk"),
     focus = (document.activeElement as HTMLElement | null)?.dataset?.resize;
-  for (const el of $$(".panelGrip", desk)) el.remove();
+  for (const element of $$(".panelGrip", desk)) element.remove();
   desk.style.gridTemplateColumns = desk.style.gridTemplateRows = "";
   panelLayout.axes = {};
   panelLayout.auto = {};
@@ -175,8 +175,8 @@ function mountPanels() {
     const field = $(".compareField", desk);
     field.style.removeProperty("--split");
     $(".comparisonLabels .glass", field).style.removeProperty("left");
-    for (const el of $$(".paneLabel", field))
-      el.style.removeProperty("max-width");
+    for (const element of $$(".paneLabel", field))
+      element.style.removeProperty("max-width");
   }
   const timeline = $(".timeline", desk);
   timeline?.style.removeProperty("--curveHeight");
@@ -211,12 +211,12 @@ function mountPanels() {
     }
   }
   applyLayout();
-  if (focus) panelLayout.axes[focus]?.el.focus({ preventScroll: true });
+  if (focus) panelLayout.axes[focus]?.element.focus({ preventScroll: true });
 }
 function applyLayout() {
   const desk = $("#desk"),
-    w = desk.clientWidth,
-    h = desk.clientHeight,
+    deskWidth = desk.clientWidth,
+    deskHeight = desk.clientHeight,
     { sizes, axes, auto } = panelLayout;
   if (axes.library) {
     const minL = viewerState.page === "animation" ? 234 : 218,
@@ -228,9 +228,9 @@ function applyLayout() {
             : reviewState.tab === "parts"
               ? 280
               : 242;
-    const room = w - 500;
-    const limitL = Math.min(600, Math.floor(w * 0.46)),
-      limitR = Math.min(650, Math.floor(w * 0.48));
+    const room = deskWidth - 500;
+    const limitL = Math.min(600, Math.floor(deskWidth * 0.46)),
+      limitR = Math.min(650, Math.floor(deskWidth * 0.48));
     let left = clamp(sizes.library ?? auto.library, minL, limitL),
       right = clamp(sizes.inspector ?? auto.inspector, minR, limitR);
     if (panelLayout.drag?.key === "library") right = panelLayout.drag.other;
@@ -248,19 +248,25 @@ function applyLayout() {
       right,
       minR,
       Math.min(limitR, room - left),
-      w - right,
+      deskWidth - right,
     );
   }
   if (axes.preview) {
     const min = Math.min(314, auto.preview),
-      max = Math.max(min, w - (w > 1080 ? 510 : w > 825 ? 400 : 320));
+      max = Math.max(
+        min,
+        deskWidth - (deskWidth > 1080 ? 510 : deskWidth > 825 ? 400 : 320),
+      );
     const detail = clamp(sizes.preview ?? auto.preview, min, max);
     desk.style.gridTemplateColumns = "minmax(0,1fr) " + detail + "px";
-    placeGrip("preview", detail, min, max, w - detail);
+    placeGrip("preview", detail, min, max, deskWidth - detail);
   }
   if (axes.previewHeight) {
     const min = 164,
-      max = Math.max(min, Math.min(h - 225, Math.floor(h * 0.62)));
+      max = Math.max(
+        min,
+        Math.min(deskHeight - 225, Math.floor(deskHeight * 0.62)),
+      );
     const height = clamp(sizes.previewHeight ?? auto.previewHeight, min, max);
     desk.style.gridTemplateRows = height + "px minmax(0,1fr)";
     placeGrip("previewHeight", height, min, max, height);
@@ -336,9 +342,9 @@ function setDrawer(open: boolean) {
     clearMotionThumbnails();
     old.remove();
   }
-  const b = $(".clip", target);
-  b.setAttribute("aria-expanded", String(open));
-  b.lastElementChild!.outerHTML = viewerIcon(open ? "up" : "down", 15);
+  const element = $(".clip", target);
+  element.setAttribute("aria-expanded", String(open));
+  element.lastElementChild!.outerHTML = viewerIcon(open ? "up" : "down", 15);
 }
 function setPanelSize(key: string, value: number, live = false) {
   const { min, max, openMin } = panelLayout.axes[key];
@@ -357,8 +363,8 @@ function setPanelSize(key: string, value: number, live = false) {
   }
   applyLayout();
   if (live && key === "inspector" && $("#mapCanvas")) {
-    const pic = visibleImage(selectedTexture());
-    if (pic) fitMapCanvas($("#mapCanvas"), pic);
+    const image = visibleImage(selectedTexture());
+    if (image) fitMapCanvas($("#mapCanvas"), image);
   }
   if (!live) {
     savePanelSizes();
@@ -385,30 +391,30 @@ function resetLayout() {
   renderViewerLayout();
   showNotice("Panel sizes reset.");
 }
-function beginPanelDrag(e: PointerEvent) {
-  const grip = (e.target as HTMLElement).closest<HTMLElement>(".panelGrip");
+function beginPanelDrag(event: PointerEvent) {
+  const grip = (event.target as HTMLElement).closest<HTMLElement>(".panelGrip");
   if (
     !grip ||
-    e.button !== 0 ||
+    event.button !== 0 ||
     panelLayout.drag ||
     cameraDrag ||
     cameraLook ||
     viewerDialog.open ||
-    !e.isPrimary
+    !event.isPrimary
   )
     return;
   const key = grip.dataset.resize!,
     item = panelLayout.axes[key];
   if (!item) return;
-  e.preventDefault();
-  item.el.focus({ preventScroll: true });
+  event.preventDefault();
+  item.element.focus({ preventScroll: true });
   const other =
     key === "library"
       ? panelLayout.axes.inspector.value
       : key === "inspector"
         ? panelLayout.axes.library.value
         : 0;
-  const start = item.axis === "x" ? e.clientX : e.clientY;
+  const start = item.axis === "x" ? event.clientX : event.clientY;
   panelLayout.drag = {
     key,
     other,
@@ -418,99 +424,107 @@ function beginPanelDrag(e: PointerEvent) {
     start,
     startSize: item.value,
     next: item.value,
-    pointer: e.pointerId,
+    pointer: event.pointerId,
     moved: false,
   };
-  grip.setPointerCapture(e.pointerId);
+  grip.setPointerCapture(event.pointerId);
   document.body.dataset.resizing = item.axis;
   grip.classList.add("moving");
   stopThumbnailPlayback();
 }
-function movePanelDrag(e: PointerEvent) {
-  const d = panelLayout.drag;
-  if (!d || e.pointerId !== d.pointer) return;
-  const { item, start, startSize } = d,
-    point = item.axis === "x" ? e.clientX : e.clientY;
-  if (!d.moved && Math.abs(point - start) < 3) return;
-  d.moved = true;
-  d.next = clamp(startSize + (point - start) * item.dir, item.min, item.max);
-  if (!panelLayout.raf)
-    panelLayout.raf = requestAnimationFrame(() => {
-      panelLayout.raf = 0;
-      if (d === panelLayout.drag) setPanelSize(d.key, d.next, true);
+function movePanelDrag(event: PointerEvent) {
+  const drag = panelLayout.drag;
+  if (!drag || event.pointerId !== drag.pointer) return;
+  const { item, start, startSize } = drag,
+    point = item.axis === "x" ? event.clientX : event.clientY;
+  if (!drag.moved && Math.abs(point - start) < 3) return;
+  drag.moved = true;
+  drag.next = clamp(startSize + (point - start) * item.dir, item.min, item.max);
+  if (!panelLayout.animationFrame)
+    panelLayout.animationFrame = requestAnimationFrame(() => {
+      panelLayout.animationFrame = 0;
+      if (drag === panelLayout.drag) setPanelSize(drag.key, drag.next, true);
     });
 }
 function finishPanelDrag(cancel = false) {
-  const d = panelLayout.drag;
-  if (!d) return;
-  cancelAnimationFrame(panelLayout.raf);
-  panelLayout.raf = 0;
+  const drag = panelLayout.drag;
+  if (!drag) return;
+  cancelAnimationFrame(panelLayout.animationFrame);
+  panelLayout.animationFrame = 0;
   panelLayout.drag = null;
-  d.grip.classList.remove("moving");
+  drag.grip.classList.remove("moving");
   delete document.body.dataset.resizing;
-  if (d.grip.hasPointerCapture(d.pointer))
-    d.grip.releasePointerCapture(d.pointer);
-  if (!d.grip.isConnected) {
-    panelLayout.sizes = d.old;
+  if (drag.grip.hasPointerCapture(drag.pointer))
+    drag.grip.releasePointerCapture(drag.pointer);
+  if (!drag.grip.isConnected) {
+    panelLayout.sizes = drag.old;
     return;
   }
-  if (d.moved) {
+  if (drag.moved) {
     if (cancel) {
-      panelLayout.sizes = d.old;
-      if (d.key === "animation") setDrawer(d.startSize > 0);
+      panelLayout.sizes = drag.old;
+      if (drag.key === "animation") setDrawer(drag.startSize > 0);
       applyLayout();
     } else {
       if (
-        d.key === "animation" &&
-        d.next < (d.startSize === 0 ? 16 : d.item.openMin! * 0.55)
+        drag.key === "animation" &&
+        drag.next < (drag.startSize === 0 ? 16 : drag.item.openMin! * 0.55)
       )
-        d.next = 0;
-      if (d.other) {
-        const key = d.key === "library" ? "inspector" : "library";
-        if (d.old[key] != null && d.old[key] !== d.other)
-          panelLayout.sizes[key] = d.other;
+        drag.next = 0;
+      if (drag.other) {
+        const key = drag.key === "library" ? "inspector" : "library";
+        if (drag.old[key] != null && drag.old[key] !== drag.other)
+          panelLayout.sizes[key] = drag.other;
       }
-      setPanelSize(d.key, d.next);
+      setPanelSize(drag.key, drag.next);
     }
-    if (cancel && d.key === "inspector") drawTextureMap();
+    if (cancel && drag.key === "inspector") drawTextureMap();
     scheduleViewportRender();
   }
 }
-function panelKeydown(e: KeyboardEvent) {
-  if (panelLayout.drag && e.key === "Escape") {
-    e.preventDefault();
+function panelKeydown(event: KeyboardEvent) {
+  if (panelLayout.drag && event.key === "Escape") {
+    event.preventDefault();
     finishPanelDrag(true);
     return true;
   }
-  const key = (e.target as HTMLElement).dataset?.resize!,
+  const key = (event.target as HTMLElement).dataset?.resize!,
     item = panelLayout.axes[key];
   if (!item) return false;
   const { axis, dir, value, min, max, openMin = 0 } = item;
   const before = axis === "x" ? "ArrowLeft" : "ArrowUp",
     after = axis === "x" ? "ArrowRight" : "ArrowDown";
-  if (![before, after, "Home", "End", "Enter"].includes(e.key)) return false;
-  e.preventDefault();
-  if (e.key === "Enter") {
+  if (![before, after, "Home", "End", "Enter"].includes(event.key))
+    return false;
+  event.preventDefault();
+  if (event.key === "Enter") {
     resetOnePanel(key!);
     return true;
   }
-  let n =
-    e.key === "Home"
+  let size =
+    event.key === "Home"
       ? min
-      : e.key === "End"
+      : event.key === "End"
         ? max
-        : value + (e.key === before ? -1 : 1) * dir * (e.shiftKey ? 48 : 12);
-  if (key === "animation" && e.key !== "Home" && n < openMin && n < value)
-    n = value > openMin ? openMin : 0;
-  setPanelSize(key!, clamp(n, min, max));
+        : value +
+          (event.key === before ? -1 : 1) * dir * (event.shiftKey ? 48 : 12);
+  if (
+    key === "animation" &&
+    event.key !== "Home" &&
+    size < openMin &&
+    size < value
+  )
+    size = value > openMin ? openMin : 0;
+  setPanelSize(key!, clamp(size, min, max));
   return true;
 }
 function bindPanelEvents() {
   try {
     const sizes = JSON.parse(localStorage.getItem(panelKey) ?? "null");
     for (const key of Object.keys(panelNames)) {
-      const n = sizes?.[key];
-      if (Number.isFinite(n) && n > 0 && n < 10000) panelLayout.sizes[key] = n;
+      const size = sizes?.[key];
+      if (Number.isFinite(size) && size > 0 && size < 10000)
+        panelLayout.sizes[key] = size;
     }
   } catch {}
   document.addEventListener("pointerdown", beginPanelDrag);
@@ -520,15 +534,18 @@ function bindPanelEvents() {
     "pointerup",
     "lostpointercapture",
   ] as const)
-    document.addEventListener(type, (e) => {
-      if (!panelLayout.drag || e.pointerId !== panelLayout.drag.pointer) return;
-      if (type === "pointerup") movePanelDrag(e);
+    document.addEventListener(type, (event) => {
+      if (!panelLayout.drag || event.pointerId !== panelLayout.drag.pointer)
+        return;
+      if (type === "pointerup") movePanelDrag(event);
       finishPanelDrag(type !== "pointerup");
     });
-  document.addEventListener("dblclick", (e) => {
-    const handle = (e.target as HTMLElement).closest<HTMLElement>(".panelGrip");
+  document.addEventListener("dblclick", (event) => {
+    const handle = (event.target as HTMLElement).closest<HTMLElement>(
+      ".panelGrip",
+    );
     if (handle) {
-      e.preventDefault();
+      event.preventDefault();
       resetOnePanel(handle.dataset.resize!);
     }
   });

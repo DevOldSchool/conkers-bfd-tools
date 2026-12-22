@@ -7,44 +7,47 @@ import { useEffect, useState } from "react";
 import { ImagePanel } from "./ImagePanel.tsx";
 
 function Frames() {
-  const c = useStudio(),
-    r = c.cat.get(c.tab.id);
+  const studio = useStudio(),
+    row = studio.catalog.get(studio.tab.id);
   const [playing, play] = useState(false);
-  const show = (n: number, format = r.format) =>
-    c.set({
+  const show = (frame: number, format = row.format) =>
+    studio.set({
       id:
         "texture:sprite-" +
-        r.native +
+        row.native +
         "-" +
-        ((n + r.frames) % r.frames) +
+        ((frame + row.frames) % row.frames) +
         "-" +
         format,
     });
   useEffect(() => {
     if (!playing) return;
-    const timer = setTimeout(() => show(r.frame + 1), 125);
+    const timer = setTimeout(() => show(row.frame + 1), 125);
     return () => clearTimeout(timer);
-  }, [r, playing]);
+  }, [row, playing]);
   return (
     <Toolbar>
       <SegmentedControl
         values={["RGBA16", "I4"]}
-        value={r.format}
-        onChange={(f) => show(r.frame, f)}
+        value={row.format}
+        onChange={(nextFormat) => show(row.frame, nextFormat)}
       />
-      <Button disabled={r.frames < 2} onClick={() => play(!playing)}>
+      <Button disabled={row.frames < 2} onClick={() => play(!playing)}>
         {playing ? "Pause" : "Play at 8 fps"}
       </Button>
       <Button
         aria-label="Previous sprite frame"
-        onClick={() => show(r.frame - 1)}
+        onClick={() => show(row.frame - 1)}
       >
         ‹
       </Button>
       <span>
-        Frame {r.frame + 1} / {r.frames}
+        Frame {row.frame + 1} / {row.frames}
       </span>
-      <Button aria-label="Next sprite frame" onClick={() => show(r.frame + 1)}>
+      <Button
+        aria-label="Next sprite frame"
+        onClick={() => show(row.frame + 1)}
+      >
         ›
       </Button>
     </Toolbar>
@@ -52,57 +55,61 @@ function Frames() {
 }
 
 export function Textures() {
-  const c = useStudio(),
-    t = c.tab,
-    r = c.cat.get(c.tab.id);
+  const studio = useStudio(),
+    tab = studio.tab,
+    row = studio.catalog.get(studio.tab.id);
   const [pixel, setPixel] = useState("");
-  useEffect(() => setPixel(""), [r, t.layer]);
-  const last = t.temp ? "Temporary" : c.edited[r.id] ? "Project" : "HD";
+  useEffect(() => setPixel(""), [row, tab.layer]);
+  const last = tab.temp
+    ? "Temporary"
+    : studio.edited[row.id]
+      ? "Project"
+      : "HD";
   const zoom = (delta: number) =>
-    c.set({ zoom: Math.max(0.25, Math.min(8, t.zoom + delta)) });
+    studio.set({ zoom: Math.max(0.25, Math.min(8, tab.zoom + delta)) });
   const options = [
     "Original",
-    ...(r.hd ? ["HD"] : []),
-    ...(c.project ? ["Project"] : []),
-    ...(t.temp ? ["Temporary"] : []),
+    ...(row.hd ? ["HD"] : []),
+    ...(studio.project ? ["Project"] : []),
+    ...(tab.temp ? ["Temporary"] : []),
   ];
-  const explicit = t.compare?.every((k) => options.includes(k))
-    ? t.compare
+  const explicit = tab.compare?.every((option) => options.includes(option))
+    ? tab.compare
     : ["Original", last];
-  const layers = r.hashes.length
-    ? t.layer === "Compare" && options.includes(last)
+  const layers = row.hashes.length
+    ? tab.layer === "Compare" && options.includes(last)
       ? explicit
-      : [options.includes(t.layer) ? t.layer : "Original"]
+      : [options.includes(tab.layer) ? tab.layer : "Original"]
     : ["Original"];
   function choose(index: number, layer: string) {
     const compare = layers.slice();
     if (compare[1 - index] === layer) compare.reverse();
     else compare[index] = layer;
-    c.set({ compare });
+    studio.set({ compare });
   }
   return (
     <div className="workspace-content">
       <Toolbar>
         <SegmentedControl
           values={["RGBA", "RGB", "Alpha"]}
-          value={t.channel}
-          onChange={(channel) => c.set({ channel })}
+          value={tab.channel}
+          onChange={(channel) => studio.set({ channel })}
         />
         <span className="flexible-spacer" />
         <Button
           icon="Grid2X2"
-          active={!!t.tiles}
-          onClick={() => c.set({ tiles: !t.tiles })}
+          active={!!tab.tiles}
+          onClick={() => studio.set({ tiles: !tab.tiles })}
         >
           Tiles
         </Button>
         <ZoomControls onZoomOut={() => zoom(-0.25)} onZoomIn={() => zoom(0.25)}>
-          <Button title="Fit" onClick={() => c.set({ zoom: 1 })}>
-            {Math.round(t.zoom * 100)}%
+          <Button title="Fit" onClick={() => studio.set({ zoom: 1 })}>
+            {Math.round(tab.zoom * 100)}%
           </Button>
         </ZoomControls>
       </Toolbar>
-      {r.frames && <Frames key={r.native} />}
+      {row.frames && <Frames key={row.native} />}
       {layers.length === 2 && (
         <Toolbar className="texture-comparison-toolbar">
           {layers.map((layer, i) => (
@@ -111,10 +118,10 @@ export function Textures() {
               <select
                 aria-label={"Compare layer " + (i === 0 ? "A" : "B")}
                 value={layer}
-                onChange={(e) => choose(i, e.target.value)}
+                onChange={(event) => choose(i, event.target.value)}
               >
-                {options.map((k) => (
-                  <option key={k}>{k}</option>
+                {options.map((label) => (
+                  <option key={label}>{label}</option>
                 ))}
               </select>
             </label>

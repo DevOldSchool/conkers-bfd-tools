@@ -29,13 +29,13 @@ fn config() -> Result<PathBuf> {
 fn recent() -> Vec<PathBuf> {
     config()
         .ok()
-        .and_then(|p| fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|path| fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 fn remember(path: &Path) -> Result<()> {
     let mut paths = recent();
-    paths.retain(|p| p != path);
+    paths.retain(|recent| recent != path);
     paths.insert(0, path.to_owned());
     paths.truncate(10);
     let file = config()?;
@@ -73,26 +73,26 @@ fn publish(
 ) -> Result<()> {
     ensure!(!path.is_symlink(), "Choose a regular destination");
     let parent = path.parent().context("Invalid destination")?;
-    let mut tmp = temporary_file(parent, permissions_from)?;
-    tmp.write_all(data)?;
-    tmp.as_file().sync_all()?;
+    let mut temporary = temporary_file(parent, permissions_from)?;
+    temporary.write_all(data)?;
+    temporary.as_file().sync_all()?;
     before_publish()?;
     if !new {
         // PersistError still owns the temporary file. Drop it here because the
         // headless save exits without running destructors.
-        tmp.persist(path).map_err(|e| e.error)?;
+        temporary.persist(path).map_err(|error| error.error)?;
         return Ok(());
     }
 
-    let created = match tmp.persist_noclobber(path) {
-        Err(e) if lacks_exclusive_rename(&e.error) => create_new(path, data),
-        result => result.map(drop).map_err(|e| e.error),
+    let created = match temporary.persist_noclobber(path) {
+        Err(error) if lacks_exclusive_rename(&error.error) => create_new(path, data),
+        result => result.map(drop).map_err(|error| error.error),
     };
-    created.map_err(|e| {
-        if e.kind() == ErrorKind::AlreadyExists {
-            anyhow::Error::new(e).context("Choose a new file name")
+    created.map_err(|error| {
+        if error.kind() == ErrorKind::AlreadyExists {
+            anyhow::Error::new(error).context("Choose a new file name")
         } else {
-            e.into()
+            error.into()
         }
     })
 }
@@ -101,21 +101,22 @@ fn temporary_file(parent: &Path, permissions_from: &Path) -> Result<tempfile::Na
     use std::os::unix::fs::PermissionsExt;
     let existing = match permissions_from.metadata() {
         Ok(meta) => Some(meta.permissions().mode() & 0o777),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
     };
     // The process umask applies to this mode, as it does for any new file.
-    let tmp = tempfile::Builder::new()
+    let temporary = tempfile::Builder::new()
         .permissions(fs::Permissions::from_mode(existing.unwrap_or(0o666)))
         .tempfile_in(parent)?;
     if let Some(mode) = existing {
         // Skip a needless change, which some filesystems reject.
-        if tmp.as_file().metadata()?.permissions().mode() & 0o777 != mode {
-            tmp.as_file()
+        if temporary.as_file().metadata()?.permissions().mode() & 0o777 != mode {
+            temporary
+                .as_file()
                 .set_permissions(fs::Permissions::from_mode(mode))?;
         }
     }
-    Ok(tmp)
+    Ok(temporary)
 }
 // Windows files inherit their access rules from the folder.
 #[cfg(not(unix))]
@@ -151,10 +152,10 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     );
     Ok(fs::read(path)?)
 }
-pub(crate) fn fingerprint(b: &[u8]) -> String {
-    Sha256::digest(b)
+pub(crate) fn fingerprint(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
-        .map(|x| format!("{x:02x}"))
+        .map(|byte| format!("{byte:02x}"))
         .collect()
 }
 #[derive(Debug)]
@@ -169,10 +170,10 @@ impl From<io::Error> for LockError {
     }
 }
 impl std::fmt::Display for LockError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Busy => f.write_str("Another editor owns this project"),
-            Self::Io(error) => write!(f, "Could not lock the project: {error}"),
+            Self::Busy => formatter.write_str("Another editor owns this project"),
+            Self::Io(error) => write!(formatter, "Could not lock the project: {error}"),
         }
     }
 }
@@ -180,14 +181,14 @@ fn lock(path: &Path) -> Result<fs::File, LockError> {
     if path.is_symlink() {
         return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid lock file").into());
     }
-    let f = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)?;
-    match f.try_lock() {
-        Ok(()) => Ok(f),
+    match file.try_lock() {
+        Ok(()) => Ok(file),
         Err(fs::TryLockError::WouldBlock) => Err(LockError::Busy),
         Err(fs::TryLockError::Error(error)) => Err(error.into()),
     }
@@ -271,15 +272,18 @@ fn recovered_project(raw: &[u8]) -> Option<(u64, Vec<u8>)> {
 // next process can recover without guessing whether a lock file is stale.
 fn save_offline(path: &Path, expected: &str, data: &[u8]) -> Result<()> {
     ensure!(
-        path.extension().is_some_and(|e| e == "cstudio") && !path.is_symlink(),
+        path.extension()
+            .is_some_and(|extension| extension == "cstudio")
+            && !path.is_symlink(),
         "DENIED"
     );
     let next = check(data)?;
     // The MCP server matches these codes.
-    let _session = lock(&path.with_extension("cstudio.session")).map_err(|e| match e {
-        LockError::Busy => anyhow::anyhow!("BUSY"),
-        LockError::Io(error) => anyhow::Error::new(error).context("IO_ERROR"),
-    })?;
+    let _session =
+        lock(&path.with_extension("cstudio.session")).map_err(|failure| match failure {
+            LockError::Busy => anyhow::anyhow!("BUSY"),
+            LockError::Io(error) => anyhow::Error::new(error).context("IO_ERROR"),
+        })?;
     ensure!(
         !path.with_extension("cstudio.recovery").try_exists()?,
         "RECOVERY"
@@ -380,7 +384,7 @@ pub async fn project_file(
     expected: Option<String>,
 ) -> Result<Value, String> {
     let action =
-        ProjectAction::parse(&action, handle, data, expected).map_err(|e| e.to_string())?;
+        ProjectAction::parse(&action, handle, data, expected).map_err(|error| error.to_string())?;
     let picker = rfd::AsyncFileDialog::new().add_filter("Conker Studio", &["cstudio"]);
     let picked = match action {
         ProjectAction::Open => picker.pick_file().await,
@@ -401,7 +405,7 @@ pub async fn project_file(
     })
     .await
     .map_err(|_| "Project operation interrupted".to_string())?
-    .map_err(|e| e.to_string())
+    .map_err(|error| error.to_string())
 }
 
 // File access and session locking must stay off the window event loop.
@@ -479,7 +483,9 @@ fn recovery_path(path: &Path) -> PathBuf {
 }
 fn check_location(library: &Library, path: &Path) -> Result<()> {
     ensure!(
-        path.extension().is_some_and(|e| e == "cstudio") && !path.is_symlink(),
+        path.extension()
+            .is_some_and(|extension| extension == "cstudio")
+            && !path.is_symlink(),
         "Choose a .cstudio file"
     );
     library.allow_output(path)
@@ -609,7 +615,7 @@ fn remove_recovery(path: &Path) -> io::Result<()> {
 }
 #[tauri::command]
 pub fn finish_close(window: tauri::Window) -> Result<(), String> {
-    window.destroy().map_err(|e| e.to_string())
+    window.destroy().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -618,20 +624,22 @@ mod tests {
     #[test]
     fn save_and_conflict() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("test.cstudio");
-        atomic(&p, b"original", true).unwrap();
-        assert!(atomic(&p, b"collision", true).is_err());
-        assert!(publish(&p, b"interrupted", false, &p, || anyhow::bail!(
-            "Interrupted before rename"
-        ))
-        .is_err());
-        assert_eq!(read(&p).unwrap(), b"original");
-        let first = lock(&p).unwrap();
-        assert!(lock(&p).is_err());
+        let path = dir.path().join("test.cstudio");
+        atomic(&path, b"original", true).unwrap();
+        assert!(atomic(&path, b"collision", true).is_err());
+        assert!(
+            publish(&path, b"interrupted", false, &path, || anyhow::bail!(
+                "Interrupted before rename"
+            ))
+            .is_err()
+        );
+        assert_eq!(read(&path).unwrap(), b"original");
+        let first = lock(&path).unwrap();
+        assert!(lock(&path).is_err());
         drop(first);
-        assert_eq!(read(&p).unwrap(), b"original");
-        atomic(&p, b"saved", false).unwrap();
-        assert_eq!(read(&p).unwrap(), b"saved");
+        assert_eq!(read(&path).unwrap(), b"original");
+        atomic(&path, b"saved", false).unwrap();
+        assert_eq!(read(&path).unwrap(), b"saved");
     }
 
     fn project(revision: u32) -> String {
@@ -641,17 +649,17 @@ mod tests {
     #[test]
     fn create_reports_only_real_name_collisions() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("test.cstudio");
-        create_new(&p, b"first").unwrap();
+        let path = dir.path().join("test.cstudio");
+        create_new(&path, b"first").unwrap();
         assert_eq!(
-            create_new(&p, b"second").unwrap_err().kind(),
+            create_new(&path, b"second").unwrap_err().kind(),
             ErrorKind::AlreadyExists
         );
         assert_eq!(
-            atomic(&p, b"third", true).unwrap_err().to_string(),
+            atomic(&path, b"third", true).unwrap_err().to_string(),
             "Choose a new file name"
         );
-        assert_eq!(read(&p).unwrap(), b"first");
+        assert_eq!(read(&path).unwrap(), b"first");
         let missing = dir.path().join("missing/test.cstudio");
         assert_ne!(
             atomic(&missing, b"x", true).unwrap_err().to_string(),
@@ -665,12 +673,12 @@ mod tests {
     fn failed_saves_leave_no_temporary_file() {
         let dir = tempfile::tempdir().unwrap();
         // A folder in the way makes the final rename fail.
-        let p = dir.path().join("test.cstudio");
-        fs::create_dir(&p).unwrap();
-        fs::write(p.join("occupied"), []).unwrap();
+        let path = dir.path().join("test.cstudio");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("occupied"), []).unwrap();
         for new in [true, false] {
             // Keep the error alive, as main does until it exits.
-            let _error = atomic(&p, b"data", new).unwrap_err();
+            let _error = atomic(&path, b"data", new).unwrap_err();
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }
     }
@@ -708,18 +716,18 @@ mod tests {
     #[test]
     fn lock_failures_are_not_reported_as_another_editor() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("test.cstudio");
-        fs::write(&p, project(1)).unwrap();
+        let path = dir.path().join("test.cstudio");
+        fs::write(&path, project(1)).unwrap();
         // A folder with the lock's name cannot be opened as a file.
-        fs::create_dir(p.with_extension("cstudio.session")).unwrap();
+        fs::create_dir(path.with_extension("cstudio.session")).unwrap();
         let hash = fingerprint(project(1).as_bytes());
         assert_eq!(
-            save_offline(&p, &hash, project(2).as_bytes())
+            save_offline(&path, &hash, project(2).as_bytes())
                 .unwrap_err()
                 .to_string(),
             "IO_ERROR"
         );
-        let opened = activate(&Projects::default(), &p, &hash, false).unwrap();
+        let opened = activate(&Projects::default(), &path, &hash, false).unwrap();
         assert_eq!(opened["readOnly"], true);
         assert!(opened["readOnlyReason"]
             .as_str()
@@ -731,19 +739,19 @@ mod tests {
     #[ignore = "requires TEST_EXFAT, a writable folder on an exFAT drive"]
     fn creates_projects_on_exfat() {
         let dir = tempfile::tempdir_in(env::var_os("TEST_EXFAT").unwrap()).unwrap();
-        let p = dir.path().join("test.cstudio");
-        save_offline(&p, "new", project(1).as_bytes()).unwrap();
+        let path = dir.path().join("test.cstudio");
+        save_offline(&path, "new", project(1).as_bytes()).unwrap();
         assert_eq!(
-            atomic(&p, b"collision", true).unwrap_err().to_string(),
+            atomic(&path, b"collision", true).unwrap_err().to_string(),
             "Choose a new file name"
         );
         save_offline(
-            &p,
+            &path,
             &fingerprint(project(1).as_bytes()),
             project(2).as_bytes(),
         )
         .unwrap();
-        assert_eq!(read(&p).unwrap(), project(2).as_bytes());
+        assert_eq!(read(&path).unwrap(), project(2).as_bytes());
     }
 
     #[cfg(unix)]
@@ -754,16 +762,16 @@ mod tests {
         let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
         let ordinary = dir.path().join("ordinary");
         fs::write(&ordinary, []).unwrap();
-        let p = dir.path().join("test.cstudio");
-        atomic(&p, b"new", true).unwrap();
-        assert_eq!(mode(&p), mode(&ordinary));
+        let path = dir.path().join("test.cstudio");
+        atomic(&path, b"new", true).unwrap();
+        assert_eq!(mode(&path), mode(&ordinary));
 
-        let recovery = recovery_path(&p);
+        let recovery = recovery_path(&path);
         for expected in [0o600, 0o664, 0o444] {
-            fs::set_permissions(&p, fs::Permissions::from_mode(expected)).unwrap();
-            atomic(&p, b"saved", false).unwrap();
-            assert_eq!(mode(&p), expected);
-            atomic_beside(&p, &recovery, b"recovery").unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(expected)).unwrap();
+            atomic(&path, b"saved", false).unwrap();
+            assert_eq!(mode(&path), expected);
+            atomic_beside(&path, &recovery, b"recovery").unwrap();
             assert_eq!(mode(&recovery), expected);
         }
     }
@@ -777,7 +785,7 @@ mod tests {
                 data.map(str::to_owned),
                 expected.map(str::to_owned),
             )
-            .map_err(|e| e.to_string())
+            .map_err(|error| error.to_string())
         };
         let target = || Target {
             handle: 2,
@@ -850,14 +858,18 @@ mod tests {
     #[test]
     fn desktop_actions_keep_revision_checks_and_recovery() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("test.cstudio");
-        let recovery = recovery_path(&p);
+        let path = dir.path().join("test.cstudio");
+        let recovery = recovery_path(&path);
         let state = Projects::default();
         let library = Library::default();
         let run = |action, picked| {
-            run_project_action(&state, &library, action, picked).map_err(|e| e.to_string())
+            run_project_action(&state, &library, action, picked).map_err(|error| error.to_string())
         };
-        let opened = run(ProjectAction::Create { data: project(1) }, Some(p.clone())).unwrap();
+        let opened = run(
+            ProjectAction::Create { data: project(1) },
+            Some(path.clone()),
+        )
+        .unwrap();
         assert_eq!(opened["data"], project(1));
         assert_eq!(opened["snapshot"], Value::Null);
         let target = |expected: &Value| Target {
@@ -873,8 +885,8 @@ mod tests {
             run(snapshot(project(2)), None).unwrap_err(),
             "Project closed or read-only"
         );
-        assert!(activate(&state, &p, "other", false).is_err());
-        let active = activate(&state, &p, expected.as_str().unwrap(), false).unwrap();
+        assert!(activate(&state, &path, "other", false).is_err());
+        let active = activate(&state, &path, expected.as_str().unwrap(), false).unwrap();
         assert_eq!(
             active,
             json!({"readOnly":false,"readOnlyReason":null,"kept":null})
@@ -888,7 +900,7 @@ mod tests {
         assert_eq!(run(snapshot(project(0)), None).unwrap_err(), "STALE");
         assert!(run(snapshot("{".into()), None).is_err());
 
-        let kept = activate(&state, &p, expected.as_str().unwrap(), true).unwrap();
+        let kept = activate(&state, &path, expected.as_str().unwrap(), true).unwrap();
         assert_eq!(kept["kept"], "test (unsaved revision 3).cstudio");
         assert!(!recovery.exists());
 
@@ -917,7 +929,7 @@ mod tests {
         // A second editor of the same file is read-only and moves nothing.
         let second = Projects::default();
         fs::write(&recovery, b"{}").unwrap();
-        let viewer = activate(&second, &p, saved.as_str().unwrap(), true).unwrap();
+        let viewer = activate(&second, &path, saved.as_str().unwrap(), true).unwrap();
         assert_eq!(
             viewer,
             json!({"readOnly":true,"readOnlyReason":"Another editor owns this project","kept":null})
@@ -935,13 +947,13 @@ mod tests {
     #[test]
     fn unused_recovery_is_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("My mod.cstudio");
-        let recovery = p.with_extension("cstudio.recovery");
+        let path = dir.path().join("My mod.cstudio");
+        let recovery = path.with_extension("cstudio.recovery");
         let saved = br#"{"format":1,"id":"fixture","source":"a","revision":1}"#;
         let edited = json!({"format":1,"id":"fixture","source":"a","revision":4});
         let wrapper = serde_json::to_vec(&json!({"expected":"x","project":edited})).unwrap();
-        atomic(&p, saved, true).unwrap();
-        assert_eq!(set_aside(&p, &recovery).unwrap(), None);
+        atomic(&path, saved, true).unwrap();
+        assert_eq!(set_aside(&path, &recovery).unwrap(), None);
 
         // A second copy of the same revision must not replace the first.
         for name in [
@@ -949,7 +961,7 @@ mod tests {
             "My mod (unsaved revision 4) 2.cstudio",
         ] {
             atomic(&recovery, &wrapper, false).unwrap();
-            assert_eq!(set_aside(&p, &recovery).unwrap().as_deref(), Some(name));
+            assert_eq!(set_aside(&path, &recovery).unwrap().as_deref(), Some(name));
             assert!(!recovery.exists());
             let kept = read(&dir.path().join(name)).unwrap();
             check(&kept).unwrap();
@@ -957,40 +969,40 @@ mod tests {
         }
 
         atomic(&recovery, b"{broken", false).unwrap();
-        let name = set_aside(&p, &recovery).unwrap().unwrap();
+        let name = set_aside(&path, &recovery).unwrap().unwrap();
         assert_eq!(name, "My mod (damaged recovery).bak");
         assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"{broken");
-        assert_eq!(read(&p).unwrap(), saved);
+        assert_eq!(read(&path).unwrap(), saved);
     }
 
     #[test]
     fn offline_and_desktop_use_one_lock() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("shared.cstudio");
+        let path = dir.path().join("shared.cstudio");
         let v1 = br#"{"format":1,"id":"fixture","source":"a","revision":1}"#;
         let v2 = br#"{"format":1,"id":"fixture","source":"a","revision":2}"#;
-        save_offline(&p, "new", v1).unwrap();
-        let desktop = lock(&p.with_extension("cstudio.session")).unwrap();
+        save_offline(&path, "new", v1).unwrap();
+        let desktop = lock(&path.with_extension("cstudio.session")).unwrap();
         assert_eq!(
-            save_offline(&p, &fingerprint(v1), v2)
+            save_offline(&path, &fingerprint(v1), v2)
                 .unwrap_err()
                 .to_string(),
             "BUSY"
         );
         drop(desktop);
-        let recovery = p.with_extension("cstudio.recovery");
+        let recovery = path.with_extension("cstudio.recovery");
         atomic(&recovery, v2, true).unwrap();
         assert_eq!(
-            save_offline(&p, &fingerprint(v1), v2)
+            save_offline(&path, &fingerprint(v1), v2)
                 .unwrap_err()
                 .to_string(),
             "RECOVERY"
         );
         fs::remove_file(recovery).unwrap();
-        assert_eq!(read(&p).unwrap(), v1);
-        save_offline(&p, &fingerprint(v1), v2).unwrap();
-        assert!(save_offline(&p, &fingerprint(v1), v1).is_err());
-        assert!(save_offline(&p, &fingerprint(v2), v1).is_err());
-        assert_eq!(read(&p).unwrap(), v2);
+        assert_eq!(read(&path).unwrap(), v1);
+        save_offline(&path, &fingerprint(v1), v2).unwrap();
+        assert!(save_offline(&path, &fingerprint(v1), v1).is_err());
+        assert!(save_offline(&path, &fingerprint(v2), v1).is_err());
+        assert_eq!(read(&path).unwrap(), v2);
     }
 }

@@ -22,49 +22,49 @@ fn script_requests(rows: &Commands, entries: &[usize]) -> Vec<(usize, usize)> {
             pending.push_back((entry, 0));
         }
     }
-    for (_, op, _, args) in rows {
+    for (_, operation, _, args) in rows {
         for &(mode, dest) in args {
             if mode == 3 {
                 targets.insert(dest as usize);
-                if *op == 25 {
+                if *operation == 25 {
                     pending.push_back((dest as usize, 0));
                 }
             }
         }
     }
     let mut counts = vec![None; rows.len()];
-    while let Some((at, count)) = pending.pop_front() {
-        let Ok(i) = rows.binary_search_by_key(&at, |r| r.0) else {
+    while let Some((offset, count)) = pending.pop_front() {
+        let Ok(index) = rows.binary_search_by_key(&offset, |row| row.0) else {
             continue;
         };
-        let count = match counts[i] {
+        let count = match counts[index] {
             None => count,
             Some(old) if old == count || old == usize::MAX => continue,
             _ => usize::MAX,
         };
-        counts[i] = Some(count);
-        let (_, op, _, args) = &rows[i];
-        let after = match op {
+        counts[index] = Some(count);
+        let (_, operation, _, args) = &rows[index];
+        let after = match operation {
             24 => count.saturating_add(1),
             25 => 0,
             _ => count,
         };
-        if matches!(op, 15..=17) {
+        if matches!(operation, 15..=17) {
             if let Some(&(3, dest)) = args.last() {
                 pending.push_back((dest as usize, after));
             }
         }
-        if !matches!(op, 15 | 26 | 28) && i + 1 < rows.len() {
-            pending.push_back((rows[i + 1].0, after));
+        if !matches!(operation, 15 | 26 | 28) && index + 1 < rows.len() {
+            pending.push_back((rows[index + 1].0, after));
         }
     }
     let mut requests = vec![];
     for i in 2..rows.len() {
-        let (at, op, _, args) = &rows[i];
-        if *op != 25
+        let (offset, operation, _, args) = &rows[i];
+        if *operation != 25
             || args.as_slice() != [(6, 6)]
             || counts[i] != Some(2)
-            || targets.contains(at)
+            || targets.contains(offset)
             || targets.contains(&rows[i - 1].0)
             || rows[i - 2].1 != 24
             || rows[i - 2].3.as_slice() != [(4, 1)]
@@ -73,67 +73,73 @@ fn script_requests(rows: &Commands, entries: &[usize]) -> Vec<(usize, usize)> {
             continue;
         }
         if let [(4, selector @ 0x1000..=0x1fff)] = rows[i - 1].3.as_slice() {
-            requests.push((*at, (*selector as usize) & 0xfff));
+            requests.push((*offset, (*selector as usize) & 0xfff));
         }
     }
     requests
 }
 
-fn event_program(b: &[u8], id: usize, out: &mut Studio) -> Result<Value> {
-    let end = match word(b, 8) {
-        0 => b.len(),
+fn event_program(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Value> {
+    let end = match word(bytes, 8) {
+        0 => bytes.len(),
         n => n,
     };
     ensure!(
-        word(b, 4) == b.len() && end <= b.len() && end >= 34,
+        word(bytes, 4) == bytes.len() && end <= bytes.len() && end >= 34,
         "Invalid program header"
     );
     let mut rows = Commands::new();
-    let mut at = 32;
+    let mut position = 32;
     let mut constants = BTreeMap::new();
-    while at < end {
-        let offset = at;
-        let h = word(b, at);
-        at += 2;
-        let op = h & 63;
-        ensure!((1..ARITY.len()).contains(&op), "Invalid operation");
-        let mut wide = h & 64 != 0;
-        let mut args = Vec::with_capacity(ARITY[op]);
-        for i in 0..ARITY[op] {
-            let mode = (h >> (13 - 3 * i)) & 7;
+    while position < end {
+        let offset = position;
+        let header = word(bytes, position);
+        position += 2;
+        let operation = header & 63;
+        ensure!((1..ARITY.len()).contains(&operation), "Invalid operation");
+        let mut wide = header & 64 != 0;
+        let mut args = Vec::with_capacity(ARITY[operation]);
+        for index in 0..ARITY[operation] {
+            let mode = (header >> (13 - 3 * index)) & 7;
             ensure!(mode < 7, "Unknown operand mode");
-            let n = if wide && matches!(mode, 3 | 4 | 6) {
+            let value = if wide && matches!(mode, 3 | 4 | 6) {
                 wide = false;
-                at += 4;
-                u32be(b, at - 4) as i32
+                position += 4;
+                u32be(bytes, position - 4) as i32
             } else {
-                at += 2;
-                word(b, at - 2) as i16 as i32
+                position += 2;
+                word(bytes, position - 2) as i16 as i32
             };
             if mode == 2 {
-                let text = b
-                    .get(end + n as usize..)
+                let text = bytes
+                    .get(end + value as usize..)
                     .ok_or_else(|| anyhow::anyhow!("Unknown constant"))?;
-                let text = text.split(|v| *v == 0).next().unwrap();
-                constants.insert(n, std::str::from_utf8(text)?);
+                let text = text.split(|byte| *byte == 0).next().unwrap();
+                constants.insert(value, std::str::from_utf8(text)?);
             }
-            args.push((mode, n));
+            args.push((mode, value));
         }
-        ensure!(at <= end && !wide, "Truncated operation");
-        rows.push((offset, op, h & 64 != 0, args));
+        ensure!(position <= end && !wide, "Truncated operation");
+        rows.push((offset, operation, header & 64 != 0, args));
     }
     for (_, _, _, args) in &rows {
         for (mode, target) in args {
             if *mode == 3 {
                 ensure!(
-                    rows.binary_search_by_key(&(*target as usize), |r| r.0)
+                    rows.binary_search_by_key(&(*target as usize), |row| row.0)
                         .is_ok(),
                     "Invalid event target"
                 )
             }
         }
     }
-    let entries = [32, word(b, 14), word(b, 16), word(b, 18), word(b, 20)];
+    let entries = [
+        32,
+        word(bytes, 14),
+        word(bytes, 16),
+        word(bytes, 18),
+        word(bytes, 20),
+    ];
     let requests = script_requests(&rows, &entries);
     let file = format!("program-{id}.json");
     out.files.insert(
@@ -141,60 +147,65 @@ fn event_program(b: &[u8], id: usize, out: &mut Studio) -> Result<Value> {
         serde_json::to_vec(&(rows.as_slice(), constants))?,
     );
     Ok(
-        json!({"kind":"program","native":id,"file":file,"count":rows.len(),"flags":word(b,0),"entrypoints":entries,"scriptRequests":requests}),
+        json!({"kind":"program","native":id,"file":file,"count":rows.len(),"flags":word(bytes,0),"entrypoints":entries,"scriptRequests":requests}),
     )
 }
 
-fn scene_script(b: &[u8], scene: usize, slot: usize, out: &mut Studio) -> Result<Value> {
-    let head = segment(b, 0);
-    let n = word(head, 0);
-    let first = 1 + 2 * n + word(head, 2);
+fn scene_script(script: &[u8], scene: usize, slot: usize, out: &mut Studio) -> Result<Value> {
+    let head = segment(script, 0);
+    let count = word(head, 0);
+    let first = 1 + 2 * count + word(head, 2);
     let tracks = word(head, 4);
     let mut selectors = BTreeSet::new();
     let mut bindings = vec![];
-    for i in 0..n {
-        let r = segment(b, 1 + n + i);
-        if word(r, 0) == 3 && !segment(b, 1 + i).is_empty() {
-            selectors.insert(r[2]);
+    for index in 0..count {
+        let binding = segment(script, 1 + count + index);
+        if word(binding, 0) == 3 && !segment(script, 1 + index).is_empty() {
+            selectors.insert(binding[2]);
         }
-        bindings.push((word(r, 0), r[2], r[3] as i8, word(r, 4) as i16));
+        bindings.push((
+            word(binding, 0),
+            binding[2],
+            binding[3] as i8,
+            word(binding, 4) as i16,
+        ));
     }
     let texts = (0..word(head, 6))
-        .map(|i| {
-            let bytes = segment(b, first + tracks + i);
+        .map(|index| {
+            let bytes = segment(script, first + tracks + index);
             bytes
                 .iter()
-                .take_while(|&&v| v != 0)
-                .map(|&v| char::from(v))
+                .take_while(|&&byte| byte != 0)
+                .map(|&byte| char::from(byte))
                 .collect::<String>()
         })
         .collect::<Vec<_>>();
     let mut events = vec![];
     let mut rows = vec![];
     for track in 0..tracks {
-        let data = segment(b, first + track);
+        let data = segment(script, first + track);
         ensure!(data.len().is_multiple_of(8), "Partial command");
         // Header time and op 0 are absolute. A command's delay precedes
         // the next command, including page advances in speech tracks.
         let mut tick = 0;
-        for (i, r) in data.chunks_exact(8).enumerate() {
-            if i == 0 || (i >= 4 && r[0] == 0) {
-                tick = word(r, 2) as i16 as i32;
-            } else if i >= 4 {
-                if matches!(r[0], 7 | 8 | 11) {
-                    events.push(json!({"track":track,"position":i,"tick":tick,"op":r[0],"target":word(r,2),"action":r[4]}));
+        for (position, command) in data.chunks_exact(8).enumerate() {
+            if position == 0 || (position >= 4 && command[0] == 0) {
+                tick = word(command, 2) as i16 as i32;
+            } else if position >= 4 {
+                if matches!(command[0], 7 | 8 | 11) {
+                    events.push(json!({"track":track,"position":position,"tick":tick,"op":command[0],"target":word(command,2),"action":command[4]}));
                 }
-                tick += i32::from(r[1]);
+                tick += i32::from(command[1]);
             }
             rows.push((
                 track,
-                i,
-                r[0] as i8,
-                r[1],
-                word(r, 2) as i16,
-                r[4] as i8,
-                r[5] as i8,
-                word(r, 6) as i16,
+                position,
+                command[0] as i8,
+                command[1],
+                word(command, 2) as i16,
+                command[4] as i8,
+                command[5] as i8,
+                word(command, 6) as i16,
             ));
         }
     }
@@ -208,15 +219,15 @@ fn scene_script(b: &[u8], scene: usize, slot: usize, out: &mut Studio) -> Result
     )
 }
 
-fn behavior(b: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> {
+fn behavior(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> {
     // As in the animation label generator, leave tables outside the reviewed
     // program grammar unsupported. Their timed motion events are independent.
-    if matches!(id, 21 | 40 | 119) || b.is_empty() || u32be(b, 0) == 0 {
+    if matches!(id, 21 | 40 | 119) || bytes.is_empty() || u32be(bytes, 0) == 0 {
         return Ok(None);
     }
-    let end = u32be(b, 0);
+    let end = u32be(bytes, 0);
     let mut bindings = BTreeMap::<usize, Vec<u8>>::new();
-    for row in b[end..].chunks_exact(8) {
+    for row in bytes[end..].chunks_exact(8) {
         let off = u32be(row, 0);
         if off == 0 {
             break;
@@ -229,21 +240,29 @@ fn behavior(b: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> {
     }
     let mut rows = vec![];
     for (start, selectors) in &bindings {
-        let next = bindings.range(start + 1..).next().map_or(end, |(&k, _)| k);
-        let mut at = *start;
-        let last = b[at..next]
+        let next = bindings
+            .range(start + 1..)
+            .next()
+            .map_or(end, |(&next_start, _)| next_start);
+        let mut position = *start;
+        let last = bytes[position..next]
             .iter()
-            .rposition(|n| *n != 0)
-            .map_or(at, |i| at + i + 1);
-        while at < last {
-            let op = b[at];
-            let size = if op >= 247 { 1 } else { 5 };
-            ensure!(at + size <= next, "Truncated AI command");
-            rows.push((at, op, &b[at + 1..at + size], selectors));
-            at += size;
+            .rposition(|byte| *byte != 0)
+            .map_or(position, |index| position + index + 1);
+        while position < last {
+            let operation = bytes[position];
+            let size = if operation >= 247 { 1 } else { 5 };
+            ensure!(position + size <= next, "Truncated AI command");
+            rows.push((
+                position,
+                operation,
+                &bytes[position + 1..position + size],
+                selectors,
+            ));
+            position += size;
         }
         ensure!(
-            (at - start)
+            (position - start)
                 .div_ceil(5)
                 .checked_mul(5)
                 .unwrap()
@@ -263,50 +282,50 @@ pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> 
     let mut logic = vec![];
     let mut scenes = BTreeMap::<usize, Vec<usize>>::new();
     for scene in 0..69 {
-        let b = asset(rom, 0x15, scene)?;
-        if !b.is_empty() {
-            let ids = segment(&b, 1);
+        let event_list = asset(rom, 0x15, scene)?;
+        if !event_list.is_empty() {
+            let ids = segment(&event_list, 1);
             ensure!(
-                ids.len() == usize::from(segment(&b, 0)[18]) * 2,
+                ids.len() == usize::from(segment(&event_list, 0)[18]) * 2,
                 "Invalid event list"
             );
             for pair in ids.chunks_exact(2) {
                 scenes.entry(word(pair, 0)).or_default().push(scene)
             }
         }
-        let b = asset(rom, 6, scene)?;
-        if b.is_empty() {
+        let scripts = asset(rom, 6, scene)?;
+        if scripts.is_empty() {
             continue;
         }
-        for slot in 0..u32be(&b, 0) / 8 {
-            let stream = segment(&b, slot);
+        for slot in 0..u32be(&scripts, 0) / 8 {
+            let stream = segment(&scripts, slot);
             if stream.is_empty() {
                 continue;
             }
             match inflate(stream).and_then(|data| scene_script(&data, scene, slot, out)) {
-                Ok(v) => logic.push(v),
-                Err(e) => issues.push(format!("Scene {scene} script {slot}: {e}")),
+                Ok(script) => logic.push(script),
+                Err(error) => issues.push(format!("Scene {scene} script {slot}: {error}")),
             }
         }
     }
-    for i in 0..204 {
-        let b = asset(rom, 0x14, i)?;
-        if b.is_empty() {
+    for id in 0..204 {
+        let program = asset(rom, 0x14, id)?;
+        if program.is_empty() {
             continue;
         }
-        match event_program(&b, i, out) {
+        match event_program(&program, id, out) {
             Ok(mut row) => {
-                row["scenes"] = json!(scenes.remove(&i).unwrap_or_default());
+                row["scenes"] = json!(scenes.remove(&id).unwrap_or_default());
                 logic.push(row)
             }
-            Err(e) => issues.push(format!("Program {i}: {e}")),
+            Err(error) => issues.push(format!("Program {id}: {error}")),
         }
     }
-    for i in 0..187 {
-        match behavior(&asset(rom, 15, i)?, i, out) {
+    for table in 0..187 {
+        match behavior(&asset(rom, 15, table)?, table, out) {
             Ok(Some(row)) => logic.push(row),
             Ok(None) => {}
-            Err(e) => issues.push(format!("Actor table {i}: {e}")),
+            Err(error) => issues.push(format!("Actor table {table}: {error}")),
         }
     }
     Ok(logic)
@@ -319,16 +338,16 @@ pub(super) fn attachments(data: &[u8], ids: &BTreeSet<usize>) -> Result<Value> {
             continue;
         }
         let header = 0x80086cc4 - DATA + (id - 1) * 8;
-        let p = u32be(data, header);
+        let pointer = u32be(data, header);
         let mut parts = vec![];
-        for i in 0..usize::from(data[header + 4]) {
-            let at = p
+        for index in 0..usize::from(data[header + 4]) {
+            let offset = pointer
                 .checked_sub(DATA)
                 .ok_or_else(|| anyhow::anyhow!("Invalid attachment table"))?
-                + i * 16;
-            let b = &data[at..at + 16];
-            ensure!(b[3] <= 2, "Unknown attachment kind");
-            parts.push([b[3], b[0], b[2]]);
+                + index * 16;
+            let record = &data[offset..offset + 16];
+            ensure!(record[3] <= 2, "Unknown attachment kind");
+            parts.push([record[3], record[0], record[2]]);
         }
         actions.insert(id, parts);
     }

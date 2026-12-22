@@ -3,8 +3,8 @@ import { validateCaptions } from "./subtitles.ts";
 import { readWav, rateCheck, rangeCheck, decodeAudio } from "./audio.ts";
 import { digest, base64, unbase64 } from "../pack/pack.ts";
 import { requireThat } from "../catalog.ts";
-export const hasAudio = (r?: Pick<Asset, "kind"> | null) =>
-  ["bank", "sample", "stream", "sound"].includes(r?.kind ?? "");
+export const hasAudio = (row?: Pick<Asset, "kind"> | null) =>
+  ["bank", "sample", "stream", "sound"].includes(row?.kind ?? "");
 export async function audioEdit(
   row: Pick<Asset, "format" | "frames" | "rate" | "kind"> & {
     channels?: number;
@@ -40,7 +40,7 @@ export async function checkAudio(
   requireThat(row, "Missing audio source");
   requireThat(
     value?.kind === "audio" &&
-      Object.keys(value).every((k) =>
+      Object.keys(value).every((key) =>
         [
           "kind",
           "rate",
@@ -51,7 +51,7 @@ export async function checkAudio(
           "sha256",
           "wav",
           "subtitles",
-        ].includes(k),
+        ].includes(key),
       ),
     "Invalid audio override",
   );
@@ -66,12 +66,12 @@ export async function checkAudio(
     value.trim,
     value.loop,
   );
-  for (const k of ["rate", "channels", "frames", "sha256", "wav"] as const)
+  for (const key of ["rate", "channels", "frames", "sha256", "wav"] as const)
     requireThat(
-      parsed[k] === value[k],
+      parsed[key] === value[key],
       "Audio fingerprint or format changed",
       "INCOMPATIBLE",
-      k,
+      key,
     );
   rangeCheck(value.frames, value.trim, value.loop);
   if ("subtitles" in value) validateCaptions(value.subtitles, value);
@@ -85,9 +85,9 @@ export async function audioData(
   return decodeAudio(row, await read(row.sample));
 }
 export function cueOffsets(row: Pick<Asset, "cues">, trim: number[]) {
-  return (row.cues || []).map((n, index) => ({
+  return (row.cues || []).map((at, index) => ({
     index,
-    at: n,
-    trimmed: n < trim[0] || n >= trim[1] ? null : n - trim[0],
+    at,
+    trimmed: at < trim[0] || at >= trim[1] ? null : at - trim[0],
   }));
 }

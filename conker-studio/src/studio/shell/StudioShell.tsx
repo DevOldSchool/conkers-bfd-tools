@@ -9,10 +9,10 @@ import { WorkspaceLayout } from "./WorkspaceLayout.tsx";
 import { AnimationEventMarkers } from "../models/AnimationEventMarkers.tsx";
 
 export function StudioShell({
-  c,
+  studio,
   ready,
 }: {
-  c: StudioController;
+  studio: StudioController;
   ready: () => void;
 }) {
   // WebKit suspends frame requests in hidden webviews. Finish connecting as
@@ -20,31 +20,31 @@ export function StudioShell({
   useLayoutEffect(() => {
     ready();
   }, [ready]);
-  useSyncExternalStore(c.subscribe, c.snapshot);
-  if (c.panel)
+  useSyncExternalStore(studio.subscribe, studio.snapshot);
+  if (studio.panel)
     return (
-      <StudioContext.Provider value={c}>
+      <StudioContext.Provider value={studio}>
         <div className="studio-ui detached-inspector">
           <Inspector pinned />
         </div>
       </StudioContext.Provider>
     );
   return (
-    <StudioContext.Provider value={c}>
+    <StudioContext.Provider value={studio}>
       <div className="studio-ui studio-frame">
         <StudioNavigation />
-        {c.space !== 0 && <WorkspaceLayout key={c.tab.uid} />}
-        {c.pin && (
+        {studio.space !== 0 && <WorkspaceLayout key={studio.tab.uid} />}
+        {studio.pin && (
           <aside className="pinned-inspector">
             <Inspector pinned />
           </aside>
         )}
-        {c.space === 0 && c.tab.page === "animation" && (
+        {studio.space === 0 && studio.tab.page === "animation" && (
           <AnimationEventMarkers />
         )}
         <StudioStatusBar />
-        {(c.modal || c.prompt) && (
-          <StudioDialog key={c.prompt?.type || c.modal} />
+        {(studio.modal || studio.prompt) && (
+          <StudioDialog key={studio.prompt?.type || studio.modal} />
         )}
       </div>
     </StudioContext.Provider>

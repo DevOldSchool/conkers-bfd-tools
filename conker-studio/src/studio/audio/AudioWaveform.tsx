@@ -28,8 +28,8 @@ export function AudioWaveform({
   const { lines, peak } = useMemo(() => {
     const lines = prepared
       ? [prepared]
-      : (original ? [original, current] : [current]).map((b) =>
-          peaks(b.getChannelData(0), total),
+      : (original ? [original, current] : [current]).map((buffer) =>
+          peaks(buffer.getChannelData(0), total),
         );
     let peak = 0.02;
     for (const list of lines)
@@ -37,21 +37,21 @@ export function AudioWaveform({
     return { lines, peak };
   }, [current, original, total, prepared]);
   useEffect(() => {
-    const el = canvas.current!,
-      ctx = el.getContext("2d")!,
-      w = el.width,
-      h = el.height;
-    ctx.clearRect(0, 0, w, h);
-    const line = h / lines.length;
-    lines.forEach((list, k) => {
-      const mid = (k + 0.5) * line;
+    const surface = canvas.current!,
+      ctx = surface.getContext("2d")!,
+      width = surface.width,
+      height = surface.height;
+    ctx.clearRect(0, 0, width, height);
+    const line = height / lines.length;
+    lines.forEach((list, layer) => {
+      const mid = (layer + 0.5) * line;
       for (const [i, x, top, bottom] of list) {
         ctx.fillStyle =
           i < start || i >= end
             ? "#677583"
             : i < time
               ? "#ffa057"
-              : k === 0 && original
+              : layer === 0 && original
                 ? "#83a8cb"
                 : "#83c3be";
         ctx.fillRect(
@@ -62,13 +62,13 @@ export function AudioWaveform({
         );
       }
     });
-    for (const n of cues || []) {
+    for (const cue of cues || []) {
       ctx.fillStyle = "#aaaeca";
-      ctx.fillRect((n / total) * w, 0, 2, 24);
+      ctx.fillRect((cue / total) * width, 0, 2, 24);
     }
-    for (const n of loop || []) {
+    for (const boundary of loop || []) {
       ctx.fillStyle = "#f6da7c";
-      ctx.fillRect((n / total) * w, 0, 2, h);
+      ctx.fillRect((boundary / total) * width, 0, 2, height);
     }
   }, [lines, peak, time, start, end, loop, cues, total]);
   return (
@@ -86,14 +86,14 @@ export function AudioWaveform({
         ref={canvas}
         width="1500"
         height="450"
-        onClick={(e) => {
-          const { left, width } = e.currentTarget.getBoundingClientRect();
+        onClick={(event) => {
+          const { left, width } = event.currentTarget.getBoundingClientRect();
           onSeek(
             Math.max(
               0,
               Math.min(
                 current.length,
-                Math.round((total * (e.clientX - left)) / width),
+                Math.round((total * (event.clientX - left)) / width),
               ),
             ),
           );
@@ -105,7 +105,7 @@ export function AudioWaveform({
         min={0}
         max={current.length}
         value={position}
-        onChange={(e) => onSeek(+e.target.value)}
+        onChange={(event) => onSeek(+event.target.value)}
       />
     </div>
   );

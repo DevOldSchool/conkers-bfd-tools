@@ -11,21 +11,21 @@ import { BuilderLeft } from "../pack/BuilderLeft.tsx";
 import { AssetLibrary } from "./AssetLibrary.tsx";
 
 export function WorkspaceLayout() {
-  const c = useStudio(),
-    t = c.tab,
-    layout = c.layout,
+  const studio = useStudio(),
+    tab = studio.tab,
+    layout = studio.layout,
     list = useRef<HTMLDivElement>(null);
   const Content = [null, Textures, AudioWorkspace, SceneWorkspace, Builder][
-    c.space
+    studio.space
   ];
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = t.scroll;
-    if (c.space === 1 || c.space === 2 || c.space === 3) {
+    if (list.current) list.current.scrollTop = tab.scroll;
+    if (studio.space === 1 || studio.space === 2 || studio.space === 3) {
       list.current
         ?.querySelector('.asset-row[aria-pressed="true"]')
         ?.scrollIntoView({ block: "nearest" });
     }
-  }, [t.uid, t.id, t.query, t.kind, t.category, t.status]);
+  }, [tab.uid, tab.id, tab.query, tab.kind, tab.category, tab.status]);
   return (
     <div
       className="workspace-layout"
@@ -40,18 +40,20 @@ export function WorkspaceLayout() {
         className="asset-library"
         hidden={layout.hideLeft}
         ref={list}
-        onScroll={(e) => (t.scroll = e.currentTarget.scrollTop)}
+        onScroll={(event) => (tab.scroll = event.currentTarget.scrollTop)}
       >
-        {c.space === 3 ? (
+        {studio.space === 3 ? (
           <SceneObjectTree />
-        ) : c.space === 4 ? (
+        ) : studio.space === 4 ? (
           <BuilderLeft />
         ) : (
           <AssetLibrary />
         )}
       </aside>
       <PanelSplitter side="left" />
-      {Content && <Content key={t.uid + (c.space === 2 ? t.id : "")} />}
+      {Content && (
+        <Content key={tab.uid + (studio.space === 2 ? tab.id : "")} />
+      )}
       <PanelSplitter side="right" />
       <aside className="workspace-inspector" hidden={layout.hideRight}>
         <Inspector />

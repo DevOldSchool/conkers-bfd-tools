@@ -41,7 +41,7 @@ function createStudio(fields: object) {
   const studio = {
     project: { id: "fixture" },
     revision: 3,
-    cat: { layers: { local: new Map() } },
+    catalog: { layers: { local: new Map() } },
     update() {},
     fail: (error: unknown) => failures.push(error),
     run: (action: () => Promise<unknown>) =>

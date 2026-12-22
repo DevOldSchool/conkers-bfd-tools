@@ -24,27 +24,30 @@ function partName() {
     ? (viewerState.page !== "gallery" && partStatus()) || "Whole model"
     : modelPartName(viewerModel(), viewerModel().parts[viewerState.part]);
 }
-function partMeta(p: MeshPart) {
-  return `${p.texture >= 0 ? "Tex " + p.texture : "Part " + padNumber(p.index + 1)}<span class="dot">·</span>${formatNumber(p.n)} tris`;
+function partMeta(part: MeshPart) {
+  return `${part.texture >= 0 ? "Tex " + part.texture : "Part " + padNumber(part.index + 1)}<span class="dot">·</span>${formatNumber(part.n)} tris`;
 }
 
-function modelPartRow(p: MeshPart) {
-  const on = p.index === viewerState.part,
-    im = p.original || p.hd;
-  return `<button class="partRow" data-do="part:${p.index}" ${pressedAttribute(on)} title="${on ? "Return to whole model" : "Isolate " + escapeHtml(modelPartName(viewerModel(), p))}">
-  <span class="sample">${im ? `<img alt="" src="${im.src}">` : viewerIcon("cube")}</span>
-  <span><strong>${escapeHtml(modelPartName(viewerModel(), p))}</strong><small>${partMeta(p)}</small></span>
-  <span class="partNumber">${on ? viewerIcon("check", 16) : padNumber(p.index + 1)}</span></button>`;
+function modelPartRow(part: MeshPart) {
+  const isSelected = part.index === viewerState.part,
+    image = part.original || part.hd;
+  return `<button class="partRow" data-do="part:${part.index}" ${pressedAttribute(isSelected)} title="${isSelected ? "Return to whole model" : "Isolate " + escapeHtml(modelPartName(viewerModel(), part))}">
+  <span class="sample">${image ? `<img alt="" src="${image.src}">` : viewerIcon("cube")}</span>
+  <span><strong>${escapeHtml(modelPartName(viewerModel(), part))}</strong><small>${partMeta(part)}</small></span>
+  <span class="partNumber">${isSelected ? viewerIcon("check", 16) : padNumber(part.index + 1)}</span></button>`;
 }
-function toggle(cmd: string, name: string, value: unknown, svg: string) {
-  return `<button class="toggle" role="switch" aria-checked="${value}" data-do="${cmd}">${viewerIcon(svg, 17)}<span>${name}</span><span class="switch"></span></button>`;
+function toggle(command: string, name: string, value: unknown, svg: string) {
+  return `<button class="toggle" role="switch" aria-checked="${value}" data-do="${command}">${viewerIcon(svg, 17)}<span>${name}</span><span class="switch"></span></button>`;
 }
-function hdInfo(m: ViewerModel) {
-  const parts = viewerState.part === -1 ? m.parts : [m.parts[viewerState.part]];
-  const howMany = parts.filter((p) => p.image).length,
-    matched = parts.filter((p) => p.hd).length;
-  const missing = parts.filter((p) => p.image && !p.original).length;
-  const absent = parts.filter((p) => p.image && !p.original && !p.hd).length;
+function hdInfo(model: ViewerModel) {
+  const parts =
+    viewerState.part === -1 ? model.parts : [model.parts[viewerState.part]];
+  const howMany = parts.filter((part) => part.image).length,
+    matched = parts.filter((part) => part.hd).length;
+  const missing = parts.filter((part) => part.image && !part.original).length;
+  const absent = parts.filter(
+    (part) => part.image && !part.original && !part.hd,
+  ).length;
   const message = viewerState.untextured
     ? ""
     : !howMany
@@ -75,8 +78,8 @@ function hdInfo(m: ViewerModel) {
 function modelInspector() {
   if (reviewState.tab === "texture") return textureInspector();
   if (reviewState.tab === "parts") return partInspector();
-  const m = viewerModel(),
-    info = hdInfo(m),
+  const model = viewerModel(),
+    info = hdInfo(model),
     // Project previews are drawn on the HD surface, even without a pack.
     isHdAvailable = info.matched > 0 || !!window.studio?.projectLayer,
     trial =
@@ -132,16 +135,16 @@ function modelInspector() {
    ["tint", "Tint"],
  ])}</div>
  </div>
- <div class="partsHead line"><h2>Parts<span class="count">${m.parts.length}</span></h2>
+ <div class="partsHead line"><h2>Parts<span class="count">${model.parts.length}</span></h2>
  ${viewerState.part === -1 ? viewerButton("parts", "search", "Find a part") : viewerButton("part:-1", "", "Show all parts", "link", "", "Show all")}</div>
- <div class="partList" role="region" aria-label="Isolate a material part">${m.order.map(modelPartRow).join("")}</div>
+ <div class="partList" role="region" aria-label="Isolate a material part">${model.order.map(modelPartRow).join("")}</div>
  </aside>`;
 }
 
 function refreshInspector() {
-  const c = $(".scene canvas");
-  if (c)
-    c.setAttribute(
+  const canvas = $(".scene canvas");
+  if (canvas)
+    canvas.setAttribute(
       "aria-label",
       modelLabel(viewerState.id) +
         ", " +
@@ -168,7 +171,7 @@ function refreshInspector() {
     $(".inspector").scrollTop = base;
     if (active)
       $$("button", $(".inspector"))
-        .find((b) => b.dataset.do === active)
+        .find((button) => button.dataset.do === active)
         ?.focus({ preventScroll: true });
   }
   if (aside && !viewerDialog.open && panelLayout.axes.inspector) {

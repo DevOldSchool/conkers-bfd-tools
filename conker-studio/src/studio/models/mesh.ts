@@ -1,10 +1,15 @@
 import type { Mesh, MeshEdit, Asset, Catalog } from "../types.ts";
 import { requireThat } from "../catalog.ts";
 import { digest } from "../pack/pack.ts";
-const fits = (a: number[], b: number[], t = 1e-4) =>
-  a.length === b.length && a.every((n, i) => Math.abs(n - b[i]) <= t);
-function check(ok: unknown, text: string, field = "glb"): asserts ok {
-  requireThat(ok, text, "INCOMPATIBLE", field);
+const fits = (actual: number[], expected: number[], tolerance = 1e-4) =>
+  actual.length === expected.length &&
+  actual.every((value, i) => Math.abs(value - expected[i]) <= tolerance);
+function check(
+  condition: unknown,
+  text: string,
+  field = "glb",
+): asserts condition {
+  requireThat(condition, text, "INCOMPATIBLE", field);
 }
 
 // Inspect embedded buffers only. Do not fetch URIs or interpret untrusted
@@ -14,8 +19,8 @@ function readGlb(bytes: Uint8Array) {
     bytes.length >= 28 && bytes.length <= 64 * 1024 * 1024,
     "Choose a GLB up to 64 MiB",
   );
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const u32 = (i: number) => v.getUint32(i, true);
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u32 = (offset: number) => data.getUint32(offset, true);
   check(
     u32(0) === 0x46546c67 &&
       u32(4) === 2 &&
@@ -40,7 +45,7 @@ function readGlb(bytes: Uint8Array) {
       doc.buffers?.length === 1 &&
       !doc.buffers[0].uri &&
       doc.buffers[0].byteLength <= bytes.length - start &&
-      !(doc.images || []).some((x) => x.uri) &&
+      !(doc.images || []).some((image) => image.uri) &&
       !doc.extensionsRequired?.length,
     "External resources and required extensions are unsupported",
   );
@@ -58,41 +63,49 @@ function readGlb(bytes: Uint8Array) {
     type: "SCALAR" | "VEC2" | "VEC3" | "VEC4" | "MAT4",
     count?: number,
   ) {
-    const a = doc.accessors?.[index],
-      view = doc.bufferViews?.[a?.bufferView],
-      fmt = formats[a?.componentType];
-    const n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
+    const descriptor = doc.accessors?.[index],
+      view = doc.bufferViews?.[descriptor?.bufferView],
+      componentFormat = formats[descriptor?.componentType];
+    const componentCount = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[
+      type
+    ];
     check(
       view?.buffer === 0 &&
-        a.type === type &&
-        fmt &&
-        !a.sparse &&
-        !a.normalized &&
-        Number.isSafeInteger(a.count) &&
-        a.count > 0 &&
-        a.count <= 2_000_000 &&
-        (count == null || a.count === count),
+        descriptor.type === type &&
+        componentFormat &&
+        !descriptor.sparse &&
+        !descriptor.normalized &&
+        Number.isSafeInteger(descriptor.count) &&
+        descriptor.count > 0 &&
+        descriptor.count <= 2_000_000 &&
+        (count == null || descriptor.count === count),
       "Unsupported accessor or changed element count",
     );
-    const stride = view.byteStride ?? n * fmt[0],
+    const stride = view.byteStride ?? componentCount * componentFormat[0],
       base = view.byteOffset ?? 0,
-      off = a.byteOffset ?? 0;
+      off = descriptor.byteOffset ?? 0;
     check(
       [stride, base, off, view.byteLength].every(
-        (x) => Number.isSafeInteger(x) && x >= 0,
+        (value) => Number.isSafeInteger(value) && value >= 0,
       ) &&
-        stride >= n * fmt[0] &&
+        stride >= componentCount * componentFormat[0] &&
         base + view.byteLength <= doc.buffers[0].byteLength &&
-        off + stride * (a.count - 1) + n * fmt[0] <= view.byteLength,
+        off +
+          stride * (descriptor.count - 1) +
+          componentCount * componentFormat[0] <=
+          view.byteLength,
       "Accessor exceeds the embedded buffer",
     );
-    return (i: number) => {
+    return (element: number) => {
       check(
-        Number.isInteger(i) && i >= 0 && i < a.count,
+        Number.isInteger(element) && element >= 0 && element < descriptor.count,
         "Index outside the vertex array",
       );
-      const values = Array.from({ length: n }, (_, j) =>
-        v[fmt[1]](start + base + off + i * stride + j * fmt[0], true),
+      const values = Array.from({ length: componentCount }, (_, j) =>
+        data[componentFormat[1]](
+          start + base + off + element * stride + j * componentFormat[0],
+          true,
+        ),
       );
       check(values.every(Number.isFinite), "Non-finite vertex or matrix");
       return values;
@@ -101,19 +114,19 @@ function readGlb(bytes: Uint8Array) {
   return { doc, accessor };
 }
 
-export async function compareGlb(m: Mesh, bytes: Uint8Array) {
+export async function compareGlb(model: Mesh, bytes: Uint8Array) {
   const { doc, accessor } = readGlb(bytes);
   const mesh = doc.meshes?.[0],
-    node = doc.nodes?.find((n) => n.mesh === 0);
+    node = doc.nodes?.find((node) => node.mesh === 0);
   check(
     doc.meshes?.length === 1 &&
       node &&
-      (mesh.name === m.id || node.name === m.id),
-    "Select the GLB for " + m.id,
+      (mesh.name === model.id || node.name === model.id),
+    "Select the GLB for " + model.id,
     "model",
   );
   const rig = doc.skins?.[node.skin],
-    expected = m.joints.length;
+    expected = model.joints.length;
   check(
     (rig?.joints?.length || 0) === expected,
     "Joint count mismatch. Expected " +
@@ -124,15 +137,15 @@ export async function compareGlb(m: Mesh, bytes: Uint8Array) {
     "joints",
   );
   const parents = new Map<number, number>();
-  for (const [i, n] of doc.nodes.entries())
-    for (const child of n.children || []) {
+  for (const [i, node] of doc.nodes.entries())
+    for (const child of node.children || []) {
       check(!parents.has(child), "A joint has multiple parents", "joints");
       parents.set(child, i);
     }
-  const unit = (n: GlbNode) =>
-    !n.matrix &&
-    fits(n.scale || [1, 1, 1], [1, 1, 1]) &&
-    fits(n.rotation || [0, 0, 0, 1], [0, 0, 0, 1]);
+  const unit = (node: GlbNode) =>
+    !node.matrix &&
+    fits(node.scale || [1, 1, 1], [1, 1, 1]) &&
+    fits(node.rotation || [0, 0, 0, 1], [0, 0, 0, 1]);
   check(
     unit(node) &&
       fits(node.translation || [0, 0, 0], [0, 0, 0]) &&
@@ -142,7 +155,7 @@ export async function compareGlb(m: Mesh, bytes: Uint8Array) {
   );
   if (expected) {
     const inverse = accessor(rig.inverseBindMatrices, "MAT4", expected);
-    m.joints.forEach(([parent, translation, point], i) => {
+    model.joints.forEach(([parent, translation, point], i) => {
       const name = "Joint_" + String(i).padStart(3, "0"),
         id = rig.joints[i],
         joint = doc.nodes[id];
@@ -168,7 +181,7 @@ export async function compareGlb(m: Mesh, bytes: Uint8Array) {
             0,
             1,
             0,
-            ...point.map((n) => -n),
+            ...point.map((value) => -value),
             1,
           ]),
         "Bind transform changed on " + name,
@@ -177,68 +190,68 @@ export async function compareGlb(m: Mesh, bytes: Uint8Array) {
     });
   }
   check(
-    mesh.primitives?.length === m.parts.length,
+    mesh.primitives?.length === model.parts.length,
     "Material part count changed",
     "materials",
   );
   const points: number[][] = [];
-  for (const [part, p] of m.parts.entries()) {
-    const g = mesh.primitives[part],
-      a = g.attributes,
-      mat = doc.materials?.[g.material];
+  for (const [part, meshPart] of model.parts.entries()) {
+    const primitive = mesh.primitives[part],
+      attributes = primitive.attributes,
+      material = doc.materials?.[primitive.material];
     const field = "Part " + (part + 1);
     check(
-      mat?.name === field + " · " + p.texture,
+      material?.name === field + " · " + meshPart.texture,
       "Material assignment changed on " + field,
       "materials",
     );
     check(
-      (g.mode ?? 4) === 4 && !g.targets,
+      (primitive.mode ?? 4) === 4 && !primitive.targets,
       "Use triangles without morph targets",
       field,
     );
-    const count = p.indices.length;
-    const index = accessor(g.indices, "SCALAR", count),
-      position = accessor(a.POSITION, "VEC3"),
-      color = accessor(a.COLOR_0, "VEC3");
-    const joints = expected && accessor(a.JOINTS_0, "VEC4"),
-      weights = expected && accessor(a.WEIGHTS_0, "VEC4");
-    const uv = p.image && accessor(a.TEXCOORD_0, "VEC2");
-    if (p.image) {
+    const count = meshPart.indices.length;
+    const index = accessor(primitive.indices, "SCALAR", count),
+      position = accessor(attributes.POSITION, "VEC3"),
+      color = accessor(attributes.COLOR_0, "VEC3");
+    const joints = expected && accessor(attributes.JOINTS_0, "VEC4"),
+      weights = expected && accessor(attributes.WEIGHTS_0, "VEC4");
+    const uv = meshPart.image && accessor(attributes.TEXCOORD_0, "VEC2");
+    if (meshPart.image) {
       const source =
-        doc.textures?.[mat.pbrMetallicRoughness?.baseColorTexture?.index]
+        doc.textures?.[material.pbrMetallicRoughness?.baseColorTexture?.index]
           ?.source;
       const name = doc.images?.[source]?.name;
       check(
-        name === p.image || name === "hd/" + p.image,
+        name === meshPart.image || name === "hd/" + meshPart.image,
         "Texture assignment changed on " + field,
         "materials",
       );
     }
     const visited = new Map<number, number[]>();
     for (let i = 0; i < count; i++) {
-      const idx = index(i)[0],
-        original = p.indices[i],
-        v = p.vertices[original],
-        xyz = position(idx);
+      const vertexIndex = index(i)[0],
+        original = meshPart.indices[i],
+        vertex = meshPart.vertices[original],
+        xyz = position(vertexIndex);
       check(
-        xyz.every((n) => n >= -32768 && n <= 32767),
+        xyz.every((coordinate) => coordinate >= -32768 && coordinate <= 32767),
         "Position outside the native range",
         field,
       );
       check(
         fits(
-          color(idx),
-          v.slice(5, 8).map((c) => c / 255),
+          color(vertexIndex),
+          vertex.slice(5, 8).map((channel) => channel / 255),
         ) &&
-          (!uv || fits(uv(idx), v.slice(3, 5))),
+          (!uv || fits(uv(vertexIndex), vertex.slice(3, 5))),
         "Colour, UV or triangle order differs on " + field,
         field,
       );
       if (expected && joints && weights)
         check(
-          fits(joints(idx), [v[8], 0, 0, 0]) &&
-            fits(weights(idx), [1, 0, 0, 0]),
+          fits(joints(vertexIndex), [vertex[8], 0, 0, 0]) &&
+            fits(weights(vertexIndex), [1, 0, 0, 0]),
           "Joint binding changed on " + field,
           "weights",
         );
@@ -250,23 +263,31 @@ export async function compareGlb(m: Mesh, bytes: Uint8Array) {
         );
       else {
         visited.set(original, xyz);
-        if (!fits(xyz, v.slice(0, 3))) points.push([part, original, ...xyz]);
+        if (!fits(xyz, vertex.slice(0, 3)))
+          points.push([part, original, ...xyz]);
       }
     }
   }
-  const clips = (doc.animations || []).map((a) => a.extras?.source || a.name);
+  const clips = (doc.animations || []).map(
+    (animation) => animation.extras?.source || animation.name,
+  );
   for (const source of clips)
     check(
       typeof source === "string" &&
-        m.clips.some((k) => source === k || source.endsWith(" · " + k)),
+        model.clips.some(
+          (clip) => source === clip || source.endsWith(" · " + clip),
+        ),
       "Clip does not belong to this rig",
       "clips",
     );
   return {
-    model: m.id,
-    parts: m.parts.length,
+    model: model.id,
+    parts: model.parts.length,
     joints: expected,
-    triangles: m.parts.reduce((n, p) => n + p.indices.length / 3, 0),
+    triangles: model.parts.reduce(
+      (total, part) => total + part.indices.length / 3,
+      0,
+    ),
     clips: clips.length,
     changed: points.length,
     value: { kind: "mesh" as const, sha256: await digest(bytes), points },
@@ -274,50 +295,63 @@ export async function compareGlb(m: Mesh, bytes: Uint8Array) {
 }
 
 export function validateMesh(
-  cat: Catalog,
-  r: Asset,
-  v: import("../types.ts").Edit,
+  catalog: Catalog,
+  asset: Asset,
+  edit: import("../types.ts").Edit,
 ) {
-  const sizes = cat.data.items[r.key].vertexCounts;
+  const sizes = catalog.data.items[asset.key].vertexCounts;
   check(
-    v?.kind === "mesh" &&
-      Object.keys(v).every((k) => ["kind", "sha256", "points"].includes(k)) &&
-      /^[0-9a-f]{64}$/.test(v.sha256) &&
-      Array.isArray(v.points) &&
-      v.points.length > 0 &&
-      v.points.length <= 100000,
+    edit?.kind === "mesh" &&
+      Object.keys(edit).every((key) =>
+        ["kind", "sha256", "points"].includes(key),
+      ) &&
+      /^[0-9a-f]{64}$/.test(edit.sha256) &&
+      Array.isArray(edit.points) &&
+      edit.points.length > 0 &&
+      edit.points.length <= 100000,
     "Expected a compatible mesh edit",
   );
   const changed = new Set<string>();
-  for (const row of v.points) {
+  for (const row of edit.points) {
     check(Array.isArray(row) && row.length === 5, "Invalid position");
-    const [p, i, ...xyz] = row;
+    const [part, vertex, ...xyz] = row;
     check(
-      Number.isInteger(p) &&
-        Number.isInteger(i) &&
-        p >= 0 &&
-        i >= 0 &&
-        i < sizes?.[p] &&
-        xyz.every((n) => Number.isFinite(n) && n >= -32768 && n <= 32767),
+      Number.isInteger(part) &&
+        Number.isInteger(vertex) &&
+        part >= 0 &&
+        vertex >= 0 &&
+        vertex < sizes?.[part] &&
+        xyz.every(
+          (coordinate) =>
+            Number.isFinite(coordinate) &&
+            coordinate >= -32768 &&
+            coordinate <= 32767,
+        ),
       "Vertex outside the selected model",
     );
-    const id = p + "." + i;
+    const id = part + "." + vertex;
     check(!changed.has(id), "Duplicate vertex");
     changed.add(id);
   }
 }
 const variants = new WeakMap<Mesh, { value: MeshEdit; model: Mesh }>();
-export function meshVariant<T extends Mesh>(m: T, v?: MeshEdit | null): T {
-  if (!v?.points?.length) return m;
-  if (variants.get(m)?.value === v) return variants.get(m)!.model as T;
-  const parts = m.parts.slice();
-  for (const [p, i, ...xyz] of v.points) {
-    if (parts[p] === m.parts[p])
-      parts[p] = { ...parts[p], vertices: parts[p].vertices.slice() };
-    parts[p].vertices[i] = [...xyz, ...parts[p].vertices[i].slice(3)];
+export function meshVariant<T extends Mesh>(
+  mesh: T,
+  edit?: MeshEdit | null,
+): T {
+  if (!edit?.points?.length) return mesh;
+  if (variants.get(mesh)?.value === edit) return variants.get(mesh)!.model as T;
+  const parts = mesh.parts.slice();
+  for (const [part, vertex, ...xyz] of edit.points) {
+    if (parts[part] === mesh.parts[part])
+      parts[part] = { ...parts[part], vertices: parts[part].vertices.slice() };
+    parts[part].vertices[vertex] = [
+      ...xyz,
+      ...parts[part].vertices[vertex].slice(3),
+    ];
   }
-  const model = { ...m, parts };
-  variants.set(m, { model, value: v });
+  const model = { ...mesh, parts };
+  variants.set(mesh, { model, value: edit });
   return model;
 }
 interface GlbNode {

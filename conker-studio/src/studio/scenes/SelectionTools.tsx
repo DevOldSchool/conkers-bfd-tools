@@ -4,21 +4,21 @@ import { selection, locked } from "./placements.ts";
 import { sceneAction } from "./sceneEdit.ts";
 
 export function SelectionTools() {
-  const c = useStudio(),
-    t = c.tab;
-  const list = selection(t),
-    frozen = locked(t, t.id);
+  const studio = useStudio(),
+    tab = studio.tab;
+  const list = selection(tab),
+    frozen = locked(tab, tab.id);
   return (
     <>
       <div className="control-row">
-        {t.edit && (
+        {tab.edit && (
           <Button
             icon="Lock"
             onClick={() =>
-              c.set({
+              studio.set({
                 locks: frozen
-                  ? t.locks?.filter((k) => k !== t.id)
-                  : [...(t.locks || []), t.id],
+                  ? tab.locks?.filter((lockedId) => lockedId !== tab.id)
+                  : [...(tab.locks || []), tab.id],
               })
             }
           >
@@ -26,7 +26,7 @@ export function SelectionTools() {
           </Button>
         )}
         {list.length > 1 && (
-          <Button onClick={() => c.set({ selection: [] })}>
+          <Button onClick={() => studio.set({ selection: [] })}>
             Clear selection · {list.length}
           </Button>
         )}
@@ -37,17 +37,19 @@ export function SelectionTools() {
           Shift-click to adjust the selection.
         </p>
       )}
-      {t.edit && (
+      {tab.edit && (
         <div className="control-row">
-          {["Copy", "Paste", "Duplicate", "Place"].map((a) => (
+          {["Copy", "Paste", "Duplicate", "Place"].map((action) => (
             <Button
-              key={a}
+              key={action}
               disabled={
-                c.readOnly || frozen || (a === "Paste" && !c.clipboard?.length)
+                studio.readOnly ||
+                frozen ||
+                (action === "Paste" && !studio.clipboard?.length)
               }
-              onClick={() => sceneAction(c, a.toLowerCase())}
+              onClick={() => sceneAction(studio, action.toLowerCase())}
             >
-              {a}
+              {action}
             </Button>
           ))}
         </div>

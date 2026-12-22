@@ -9,13 +9,19 @@ import { useState } from "react";
 import { coverage } from "../catalog.ts";
 
 export function References({ id }: { id: string }) {
-  const c = useStudio(),
-    { incoming, outgoing } = c.cat.refs(id),
+  const studio = useStudio(),
+    { incoming, outgoing } = studio.catalog.refs(id),
     [filter, set] = useState(""),
     [graph, toggle] = useState(false);
-  function section(label: string, edges: Edge[], k: "from" | "to") {
-    const rows = edges.filter((e) =>
-      (e[k] + " " + e.role + " " + c.cat.records.get(e[k])?.label)
+  function section(label: string, edges: Edge[], endpoint: "from" | "to") {
+    const rows = edges.filter((edge) =>
+      (
+        edge[endpoint] +
+        " " +
+        edge.role +
+        " " +
+        studio.catalog.records.get(edge[endpoint])?.label
+      )
         .toLowerCase()
         .includes(filter.toLowerCase()),
     );
@@ -28,17 +34,18 @@ export function References({ id }: { id: string }) {
           key={label + id + filter}
           rows={rows}
           empty="No indexed matches"
-          render={(e, i) => (
+          render={(edge, i) => (
             <AssetLink
               key={i}
-              id={e[k]}
-              time={k === "from" ? e.time : undefined}
-              part={e.part}
+              id={edge[endpoint]}
+              time={endpoint === "from" ? edge.time : undefined}
+              part={edge.part}
             >
               <span>
-                {c.cat.records.get(e[k])?.label || e[k]}
+                {studio.catalog.records.get(edge[endpoint])?.label ||
+                  edge[endpoint]}
                 <small>
-                  {e.role} · {e.evidence}
+                  {edge.role} · {edge.evidence}
                 </small>
               </span>
             </AssetLink>
@@ -60,7 +67,7 @@ export function References({ id }: { id: string }) {
             placeholder="Filter references"
             aria-label="Filter references"
             value={filter}
-            onChange={(e) => set(e.target.value)}
+            onChange={(event) => set(event.target.value)}
           />
           {section("Used by", incoming, "from")}
           {section("Uses", outgoing, "to")}

@@ -11,53 +11,64 @@ import type {
   ViewerModel,
 } from "../viewerTypes.ts";
 
-function partDrawOrder(m: ViewerModel, p: MeshPart) {
-  if (isBlade(m.id, p)) return 5000;
+function partDrawOrder(model: ViewerModel, part: MeshPart) {
+  if (isBlade(model.id, part)) return 5000;
   if (
-    (m.id === scytheCharacterId || m.id === scythePropId) &&
-    p.texture === 1701
+    (model.id === scytheCharacterId || model.id === scythePropId) &&
+    part.texture === 1701
   )
     return 4000;
   if (
-    (m.id === scytheCharacterId || m.id === scythePropId) &&
-    p.texture === 1483
+    (model.id === scytheCharacterId || model.id === scythePropId) &&
+    part.texture === 1483
   )
     return 3999;
-  return p.n;
+  return part.n;
 }
 function computeMeshPose(
-  m: ViewerModel,
+  model: ViewerModel,
   clip: AnimationClip | null,
   frame: number,
   part = -1,
 ) {
-  const skel = bones(m, clip, frame),
+  const skinMatrices = bones(model, clip, frame),
     groups: MeshGroup[] = [],
-    lo = [Infinity, Infinity, Infinity],
-    hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of m.parts) {
-    if (part >= 0 && p.index !== part) continue;
-    const points = p.vertices.map((v) => {
-      const a = skel[v[8]],
-        coord = a ? transform(a, v[0], v[1], v[2]) : v;
-      return [coord[0], coord[1], coord[2], v[3], v[4], v[5], v[6], v[7]];
+    min = [Infinity, Infinity, Infinity],
+    max = [-Infinity, -Infinity, -Infinity];
+  for (const meshPart of model.parts) {
+    if (part >= 0 && meshPart.index !== part) continue;
+    const points = meshPart.vertices.map((vertex) => {
+      const matrix = skinMatrices[vertex[8]],
+        position = matrix
+          ? transform(matrix, vertex[0], vertex[1], vertex[2])
+          : vertex;
+      return [
+        position[0],
+        position[1],
+        position[2],
+        vertex[3],
+        vertex[4],
+        vertex[5],
+        vertex[6],
+        vertex[7],
+      ];
     });
-    groups.push({ p, points });
-    for (const idx of p.indices) {
-      const v = points[idx];
+    groups.push({ part: meshPart, points });
+    for (const vertexIndex of meshPart.indices) {
+      const point = points[vertexIndex];
       for (let j = 0; j < 3; j++) {
-        lo[j] = Math.min(lo[j], v[j]);
-        hi[j] = Math.max(hi[j], v[j]);
+        min[j] = Math.min(min[j], point[j]);
+        max[j] = Math.max(max[j], point[j]);
       }
     }
   }
   return {
     groups,
-    skel,
-    lo,
-    hi,
-    center: lo.map((x, i) => (x + hi[i]) / 2),
-    span: lo.map((x, i) => hi[i] - x),
+    skinMatrices,
+    min,
+    max,
+    center: min.map((x, i) => (x + max[i]) / 2),
+    span: min.map((x, i) => max[i] - x),
   };
 }
 

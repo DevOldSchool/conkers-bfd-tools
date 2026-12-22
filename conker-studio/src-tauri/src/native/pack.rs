@@ -13,17 +13,17 @@ struct ArchiveReader<'a> {
 impl Read for ArchiveReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         #[cfg(unix)]
-        let n = std::os::unix::fs::FileExt::read_at(self.file, buf, self.at)?;
+        let count = std::os::unix::fs::FileExt::read_at(self.file, buf, self.at)?;
         #[cfg(not(unix))]
-        let n = {
+        let count = {
             static LOCK: Mutex<()> = Mutex::new(());
             let _lock = LOCK.lock().unwrap();
-            let mut f = self.file;
-            f.seek(SeekFrom::Start(self.at))?;
-            f.read(buf)?
+            let mut file = self.file;
+            file.seek(SeekFrom::Start(self.at))?;
+            file.read(buf)?
         };
-        self.at += n as u64;
-        Ok(n)
+        self.at += count as u64;
+        Ok(count)
     }
 }
 impl Seek for ArchiveReader<'_> {
@@ -42,17 +42,17 @@ use zip::ZipArchive;
 const LIMIT: u64 = 67108864;
 const INDEXES: [&str; 2] = ["selected.json", "matches.json"];
 fn files(dir: &Path, list: &mut Vec<std::path::PathBuf>) -> Result<()> {
-    for e in fs::read_dir(dir)? {
-        let e = e?;
-        let kind = e.file_type()?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
         if kind.is_dir() {
-            files(&e.path(), list)?
+            files(&entry.path(), list)?
         } else if kind.is_file()
-            && e.path()
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("png") || s.eq_ignore_ascii_case("json"))
+            && entry.path().extension().is_some_and(|extension| {
+                extension.eq_ignore_ascii_case("png") || extension.eq_ignore_ascii_case("json")
+            })
         {
-            list.push(e.path())
+            list.push(entry.path())
         }
     }
     Ok(())
@@ -146,7 +146,7 @@ fn remembered(cache: &Path, stamp: &str) -> Option<String> {
         serde_json::from_slice(&fs::read(cache.join("archive.json")).ok()?).ok()?;
     (prior == stamp
         && key.len() == 64
-        && key.bytes().all(|c| c.is_ascii_hexdigit())
+        && key.bytes().all(|byte| byte.is_ascii_hexdigit())
         && has_files(&cache.join(&key), &INDEXES))
     .then_some(key)
 }
@@ -160,24 +160,24 @@ pub fn prepare(path: &Path, cache: &Path) -> Result<Prepared> {
         list.sort();
         // Folder identity travels with the files, even after a move or unpack.
         hash.update(b"folder-v1");
-        let mut buf = vec![0; 1024 * 1024];
-        for p in list {
-            let relative = p
+        let mut buffer = vec![0; 1024 * 1024];
+        for file in list {
+            let relative = file
                 .strip_prefix(&path)?
                 .to_str()
                 .ok_or_else(|| anyhow::anyhow!("Invalid pack filename"))?
                 .replace(std::path::MAIN_SEPARATOR, "/");
-            let mut input = fs::File::open(&p)?;
+            let mut input = fs::File::open(&file)?;
             let meta = input.metadata()?;
             hash.update((relative.len() as u64).to_le_bytes());
             hash.update(relative.as_bytes());
             hash.update(meta.len().to_le_bytes());
             loop {
-                let n = input.read(&mut buf)?;
-                if n == 0 {
+                let count = input.read(&mut buffer)?;
+                if count == 0 {
                     break;
                 }
-                hash.update(&buf[..n]);
+                hash.update(&buffer[..count]);
             }
             ensure!(
                 identity(&input.metadata()?) == identity(&meta),
@@ -197,13 +197,13 @@ pub fn prepare(path: &Path, cache: &Path) -> Result<Prepared> {
                 reused: true,
             });
         }
-        let mut buf = vec![0; 1024 * 1024];
+        let mut buffer = vec![0; 1024 * 1024];
         loop {
-            let n = input.read(&mut buf)?;
-            if n == 0 {
+            let count = input.read(&mut buffer)?;
+            if count == 0 {
                 break;
             }
-            hash.update(&buf[..n]);
+            hash.update(&buffer[..count]);
         }
         ensure!(
             identity(&input.metadata()?) == stamp,
@@ -211,7 +211,11 @@ pub fn prepare(path: &Path, cache: &Path) -> Result<Prepared> {
         );
         Some(input)
     };
-    let key = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let key = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     Ok(Prepared {
         path,
         file,
@@ -239,8 +243,11 @@ fn replacement(source: &Source, path: &str) -> Result<image::RgbaImage> {
     let data = source.read(path)?;
     let decoder = image::ImageReader::with_format(Cursor::new(&data), image::ImageFormat::Png)
         .into_decoder()?;
-    let (w, h) = decoder.dimensions();
-    ensure!(w as u64 * h as u64 <= 16777216, "Oversized pack image");
+    let (width, height) = decoder.dimensions();
+    ensure!(
+        width as u64 * height as u64 <= 16777216,
+        "Oversized pack image"
+    );
     Ok(image::DynamicImage::from_decoder(decoder)?.into_rgba8())
 }
 pub fn load(
@@ -283,32 +290,35 @@ pub fn load(
     } else {
         Source::Folder(&path)
     };
-    let db: serde_json::Value = serde_json::from_slice(&source.read("rt64.json")?)?;
+    let database: serde_json::Value = serde_json::from_slice(&source.read("rt64.json")?)?;
     ensure!(
-        db["configuration"]["hashVersion"].as_u64().unwrap_or(5) == 5,
+        database["configuration"]["hashVersion"]
+            .as_u64()
+            .unwrap_or(5)
+            == 5,
         "Select an RT64 v5 pack"
     );
     let mut lookup = HashMap::new();
-    for (i, row) in db["textures"]
+    for (priority, row) in database["textures"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Missing pack textures"))?
         .iter()
         .enumerate()
     {
-        let Some(k) = row["hashes"]["rt64"].as_str() else {
+        let Some(hash) = row["hashes"]["rt64"].as_str() else {
             continue;
         };
-        let k = k.to_ascii_lowercase();
-        if k.len() != 16 || !k.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let hash = hash.to_ascii_lowercase();
+        if hash.len() != 16 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             continue;
         }
         let name = row["path"]
             .as_str()
-            .filter(|s| !s.is_empty())
+            .filter(|path| !path.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| format!("{k}.png"));
+            .unwrap_or_else(|| format!("{hash}.png"));
         if name.to_ascii_lowercase().ends_with(".png") {
-            let entry = lookup.entry(k).or_insert((i, String::new()));
+            let entry = lookup.entry(hash).or_insert((priority, String::new()));
             entry.1 = name;
         }
     }
@@ -330,16 +340,16 @@ pub fn load(
     if let Source::Archive(zip, prefix) = &source {
         items.sort_by_cached_key(|(_, keys)| {
             keys.iter()
-                .filter_map(|k| lookup.get(k))
-                .max_by_key(|(i, _)| *i)
+                .filter_map(|key| lookup.get(key))
+                .max_by_key(|(priority, _)| *priority)
                 .and_then(|(_, path)| zip.index_for_name(&format!("{prefix}{path}")))
                 .unwrap_or(usize::MAX)
         });
     }
-    for (i, chunk) in items.chunks(1024).enumerate() {
+    for (batch, chunk) in items.chunks(1024).enumerate() {
         progress(
-            62 + i * 1024 * 35 / items.len(),
-            format!("Matching HD textures · {} of {}", i * 1024, items.len()),
+            62 + batch * 1024 * 35 / items.len(),
+            format!("Matching HD textures · {} of {}", batch * 1024, items.len()),
         )?;
         let results = chunk
             .par_iter()
@@ -348,28 +358,31 @@ pub fn load(
                     Path::new(name).file_name() == Some(name.as_ref()) && name.ends_with(".png"),
                     "Invalid image name"
                 );
-                let candidates: Vec<_> = keys.iter().filter(|k| lookup.contains_key(*k)).collect();
+                let candidates: Vec<_> = keys
+                    .iter()
+                    .filter(|key| lookup.contains_key(*key))
+                    .collect();
                 let mut order = candidates.clone();
-                order.sort_by_key(|k| lookup[*k].0);
+                order.sort_by_key(|key| lookup[*key].0);
                 let mut skipped = vec![];
-                for k in order.into_iter().rev() {
-                    let path = lookup[k].1.as_str();
+                for key in order.into_iter().rev() {
+                    let path = lookup[key].1.as_str();
                     let Ok(mut rgba) = replacement(&source, path) else {
                         skipped.push(path);
                         continue;
                     };
-                    let (w, h) = rgba.dimensions();
+                    let (width, height) = rgba.dimensions();
                     image::imageops::flip_vertical_in_place(&mut rgba);
-                    png(&target, name, w as usize, h as usize, &rgba)?;
-                    return Ok((Some((name, k, candidates)), skipped));
+                    png(&target, name, width as usize, height as usize, &rgba)?;
+                    return Ok((Some((name, key, candidates)), skipped));
                 }
                 Ok((None, skipped))
             })
             .collect::<Result<Vec<_>>>()?;
         for (found, skipped) in results {
             unusable.extend(skipped);
-            if let Some((name, k, keys)) = found {
-                selected.insert(name, k);
+            if let Some((name, key, keys)) = found {
+                selected.insert(name, key);
                 matches.insert(name, keys);
             }
         }
@@ -502,8 +515,8 @@ mod tests {
 
     #[test]
     fn archive_digest_detects_changes() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
+        let temporary = tempfile::tempdir().unwrap();
+        let dir = temporary.path();
         let pack = dir.join("pack.rtz");
         fs::write(&pack, b"first").unwrap();
         let original = prepare(&pack, dir).unwrap();
@@ -544,15 +557,15 @@ mod identity_tests {
     #[test]
     fn moved_folder_preserves_identity_and_changes_are_detected() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let a = root.path().join("one");
-        let b = root.path().join("two");
-        fs::create_dir(&a)?;
-        fs::write(a.join("sample.png"), [1, 2, 3])?;
-        let key = prepare(&a, root.path())?.key;
-        fs::rename(&a, &b)?;
-        assert_eq!(key, prepare(&b, root.path())?.key);
-        fs::write(b.join("sample.png"), [3, 2, 1])?;
-        assert_ne!(key, prepare(&b, root.path())?.key);
+        let original = root.path().join("one");
+        let moved = root.path().join("two");
+        fs::create_dir(&original)?;
+        fs::write(original.join("sample.png"), [1, 2, 3])?;
+        let key = prepare(&original, root.path())?.key;
+        fs::rename(&original, &moved)?;
+        assert_eq!(key, prepare(&moved, root.path())?.key);
+        fs::write(moved.join("sample.png"), [3, 2, 1])?;
+        assert_ne!(key, prepare(&moved, root.path())?.key);
         Ok(())
     }
 }

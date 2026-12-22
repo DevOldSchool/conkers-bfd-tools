@@ -43,31 +43,33 @@ function createModelDesk() {
       if (panelLayout.drag) finishPanelDrag(true);
       panelLayout.sizes = {};
       for (const key of Object.keys(panelNames)) {
-        const n = sizes?.[key];
-        if (Number.isFinite(n) && n > 0 && n < 10000)
-          panelLayout.sizes[key] = n;
+        const size = sizes?.[key];
+        if (Number.isFinite(size) && size > 0 && size < 10000)
+          panelLayout.sizes[key] = size;
       }
       savePanelSizes();
       renderViewerLayout();
     },
     reviews: () => Array.from(reviewState.labels),
-    thumbnail: (el: HTMLElement) => renderModelThumbnail(el),
-    bind: (m: ViewerModel) => computeMeshPose(m, null, 0).groups,
+    thumbnail: (element: HTMLElement) => renderModelThumbnail(element),
+    bind: (model: ViewerModel) => computeMeshPose(model, null, 0).groups,
     async refreshLayers(changed: Set<string>) {
-      for (const k of changed) textureCache.delete("hd/" + k);
+      for (const image of changed) textureCache.delete("hd/" + image);
       const affected = new Set([
         viewerState.model,
         ...(await Promise.all(
-          [...modelCache.values()].map((p) => p.catch(() => null)),
+          [...modelCache.values()].map((pending) => pending.catch(() => null)),
         )),
       ]);
       await Promise.all(
-        [...affected].map(async (m) => {
-          if (!m?.parts.some((p) => changed.has(p.image))) return;
-          m.hdReady = null;
-          m.layerVersion = (m.layerVersion || 0) + 1;
-          for (const p of m.parts) if (changed.has(p.image)) p.hd = null;
-          if (m === viewerState.model) await loadHighResolutionTextures(m);
+        [...affected].map(async (model) => {
+          if (!model?.parts.some((part) => changed.has(part.image))) return;
+          model.hdReady = null;
+          model.layerVersion = (model.layerVersion || 0) + 1;
+          for (const part of model.parts)
+            if (changed.has(part.image)) part.hd = null;
+          if (model === viewerState.model)
+            await loadHighResolutionTextures(model);
         }),
       );
       renderViewerLayout();
@@ -115,7 +117,7 @@ function createModelDesk() {
       };
     },
     async restore(
-      v:
+      preferences:
         | (SavedViewerView &
             Pick<
               typeof viewerState,
@@ -123,9 +125,9 @@ function createModelDesk() {
             >)
         | null,
     ) {
-      if (!v) return;
-      await recallView(v, true);
-      const { query, bank, filter, scroll, gScroll } = v;
+      if (!preferences) return;
+      await recallView(preferences, true);
+      const { query, bank, filter, scroll, gScroll } = preferences;
       Object.assign(viewerState, { query, bank, filter, scroll, gScroll });
       renderViewerLayout();
     },
@@ -159,7 +161,7 @@ function createModelDesk() {
       };
     },
     stop: () => pausePlayback(),
-    seek: (n: number) => seekFrame(n),
+    seek: (frame: number) => seekFrame(frame),
     reset: () => resetLayout(),
     draw: () => scheduleViewportRender(),
     refreshInspector,
@@ -168,9 +170,9 @@ function createModelDesk() {
     animation: () => switchViewerPage("animation"),
     export: () => showModelExportDialog(),
     mesh: (id: string) => loadViewerModel(id),
-    hd: (m: ViewerModel) => loadHighResolutionTextures(m),
+    hd: (model: ViewerModel) => loadHighResolutionTextures(model),
     texture: (key: string) => loadViewerTexture(key),
-    notify: (msg: string) => showNotice(msg),
+    notify: (message: string) => showNotice(message),
   };
 }
 

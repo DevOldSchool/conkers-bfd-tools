@@ -16,14 +16,14 @@ let thumbnailObserver: IntersectionObserver,
   thumbnailGeneration = 0,
   moving: {
     node: MotionThumbnail;
-    raf: number;
+    animationFrame: number;
     draw: MotionThumbnail["_paint"];
     still: number;
   } | null = null;
 
 function stopThumbnailPlayback() {
   if (!moving) return;
-  cancelAnimationFrame(moving.raf);
+  cancelAnimationFrame(moving.animationFrame);
   const last = moving;
   moving = null;
   if (last.draw && last.node.isConnected) last.draw(last.still);
@@ -56,106 +56,117 @@ function processThumbnailQueue() {
     }
   });
 }
-async function renderMotionThumbnail(el: MotionThumbnail) {
-  const m = viewerModel(),
-    n = +el.dataset.tile!,
+async function renderMotionThumbnail(element: MotionThumbnail) {
+  const model = viewerModel(),
+    clipIndex = +element.dataset.tile!,
     token = thumbnailGeneration;
-  el._pending = true;
+  element._pending = true;
   try {
-    const clip = await loadAnimationClip(m, n);
-    if (!el.isConnected || token !== thumbnailGeneration || !el._visible)
+    const clip = await loadAnimationClip(model, clipIndex);
+    if (
+      !element.isConnected ||
+      token !== thumbnailGeneration ||
+      !element._visible
+    )
       return;
     const frame = Math.min(
-      m.id === scytheCharacterId ? 8 : Math.round(clip!.frames * 0.32),
+      model.id === scytheCharacterId ? 8 : Math.round(clip!.frames * 0.32),
       clip!.frames - 1,
     );
-    const c = document.createElement("canvas");
-    c.width = 208;
-    c.height = 148;
-    c.setAttribute("aria-hidden", "true");
-    const [yaw, pitch] = preset(m.id);
-    const still = computeMeshPose(m, clip, frame),
-      cam = fitCamera(still, { yaw, pitch }),
-      opts = { hd: true, perspective: viewerState.perspective, margin: 0.91 };
+    const canvas = document.createElement("canvas");
+    canvas.width = 208;
+    canvas.height = 148;
+    canvas.setAttribute("aria-hidden", "true");
+    const [yaw, pitch] = preset(model.id);
+    const still = computeMeshPose(model, clip, frame),
+      camera = fitCamera(still, { yaw, pitch }),
+      options = {
+        hd: true,
+        perspective: viewerState.perspective,
+        margin: 0.91,
+      };
     let motionCam: ViewerCamera | undefined;
-    el._paint = (f: number) => {
-      if (f !== frame && !motionCam) {
-        const sample = [0, 0.25, 0.5, 0.75, 1].map((t) =>
-          Math.round(t * (clip!.frames - 1)),
+    element._paint = (nextFrame: number) => {
+      if (nextFrame !== frame && !motionCam) {
+        const sample = [0, 0.25, 0.5, 0.75, 1].map((fraction) =>
+          Math.round(fraction * (clip!.frames - 1)),
         );
         const groups = [...still.groups];
         for (const i of new Set(sample))
-          if (i !== frame) groups.push(...computeMeshPose(m, clip, i).groups);
+          if (i !== frame)
+            groups.push(...computeMeshPose(model, clip, i).groups);
         motionCam = fitCamera({ groups }, { yaw, pitch });
       }
       drawSoftwareMesh(
-        c,
-        f === frame ? still : computeMeshPose(m, clip, f),
-        moving?.node === el && motionCam ? motionCam : cam,
-        opts,
+        canvas,
+        nextFrame === frame ? still : computeMeshPose(model, clip, nextFrame),
+        moving?.node === element && motionCam ? motionCam : camera,
+        options,
       );
     };
-    el._frame = frame;
-    el._clip = clip;
-    el.append(c);
-    el._paint(frame);
-    $(".length", el).textContent = +(clip!.frames / 30).toFixed(1) + "s";
-    if (moving?.node === el) playMotionThumbnail(el);
+    element._frame = frame;
+    element._clip = clip;
+    element.append(canvas);
+    element._paint(frame);
+    $(".length", element).textContent = +(clip!.frames / 30).toFixed(1) + "s";
+    if (moving?.node === element) playMotionThumbnail(element);
   } catch {
-    if (el.isConnected) {
-      el.classList.add("bad");
-      el.textContent = "Unavailable";
-      $(".filmPick", el.parentElement!.parentElement!).disabled = true;
+    if (element.isConnected) {
+      element.classList.add("bad");
+      element.textContent = "Unavailable";
+      $(".filmPick", element.parentElement!.parentElement!).disabled = true;
     }
   } finally {
-    el._pending = false;
+    element._pending = false;
   }
 }
-function playMotionThumbnail(el: MotionThumbnail) {
-  if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  if (moving?.node === el && moving.draw) return;
+function playMotionThumbnail(element: MotionThumbnail) {
+  if (!element || matchMedia("(prefers-reduced-motion: reduce)").matches)
+    return;
+  if (moving?.node === element && moving.draw) return;
   stopThumbnailPlayback();
   const live = (moving = {
-    node: el,
-    raf: 0,
-    draw: el._paint,
-    still: el._frame,
+    node: element,
+    animationFrame: 0,
+    draw: element._paint,
+    still: element._frame,
   });
-  if (!el._paint || el._clip!.frames < 2) return;
+  if (!element._paint || element._clip!.frames < 2) return;
   const start = performance.now();
   let last = 0;
-  function next(t: number) {
+  function next(now: number) {
     if (
       live !== moving ||
-      !el.isConnected ||
-      !el._visible ||
+      !element.isConnected ||
+      !element._visible ||
       document.hidden ||
-      (viewerDialog.open && !viewerDialog.contains(el))
+      (viewerDialog.open && !viewerDialog.contains(element))
     ) {
       stopThumbnailPlayback();
       return;
     }
-    if (t - last > 58) {
-      live.draw!(Math.floor((t - start) * 0.03) % el._clip!.frames);
-      last = t;
+    if (now - last > 58) {
+      live.draw!(Math.floor((now - start) * 0.03) % element._clip!.frames);
+      last = now;
     }
-    live.raf = requestAnimationFrame(next);
+    live.animationFrame = requestAnimationFrame(next);
   }
-  live.raf = requestAnimationFrame(next);
+  live.animationFrame = requestAnimationFrame(next);
 }
 
 function observeMotionThumbnails(root: HTMLElement) {
   thumbnailObserver = new IntersectionObserver(
     (entries) => {
-      for (const e of entries) {
-        const el = e.target as MotionThumbnail;
-        el._visible = e.isIntersecting;
-        if (e.isIntersecting) {
-          if (!el._paint && !el._pending) thumbnailQueue.push(el);
-        } else if (el._paint) {
-          if (moving?.node === el) stopThumbnailPlayback();
-          $("canvas", el)?.remove();
-          el._paint = el._clip = null;
+      for (const entry of entries) {
+        const element = entry.target as MotionThumbnail;
+        element._visible = entry.isIntersecting;
+        if (entry.isIntersecting) {
+          if (!element._paint && !element._pending)
+            thumbnailQueue.push(element);
+        } else if (element._paint) {
+          if (moving?.node === element) stopThumbnailPlayback();
+          $("canvas", element)?.remove();
+          element._paint = element._clip = null;
         }
       }
       processThumbnailQueue();

@@ -7,28 +7,29 @@ import { modelViewer } from "../desktopViewer.ts";
 import { compareGlb } from "./mesh.ts";
 
 export function MeshImport({ mesh }: { mesh: Mesh }) {
-  const c = useStudio(),
-    t = c.tab,
+  const studio = useStudio(),
+    tab = studio.tab,
     input = useRef<HTMLInputElement>(null);
-  const [result, set] = useState(t.meshTemp),
+  const [result, set] = useState(tab.meshTemp),
     [issue, report] = useState(""),
     [busy, loading] = useState(false);
-  async function load(f: File) {
-    if (!f) return;
+  async function load(file: File) {
+    if (!file) return;
     report("");
     loading(true);
     set(null);
-    delete t.meshTemp;
+    delete tab.meshTemp;
     modelViewer().draw();
     try {
-      if (f.size > 64 * 1024 * 1024) throw Error("Choose a GLB up to 64 MiB");
+      if (file.size > 64 * 1024 * 1024)
+        throw Error("Choose a GLB up to 64 MiB");
       const data = await compareGlb(
         mesh,
-        new Uint8Array(await f.arrayBuffer()),
+        new Uint8Array(await file.arrayBuffer()),
       );
-      if (c.tab === t && c.row?.key === mesh.id) set(data);
-    } catch (e) {
-      report(e instanceof Error ? e.message : String(e));
+      if (studio.tab === tab && studio.row?.key === mesh.id) set(data);
+    } catch (error) {
+      report(error instanceof Error ? error.message : String(error));
     } finally {
       loading(false);
     }
@@ -46,10 +47,10 @@ export function MeshImport({ mesh }: { mesh: Mesh }) {
         accept=".glb"
         ref={input}
         hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) c.run(() => load(file));
-          e.target.value = "";
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) studio.run(() => load(file));
+          event.target.value = "";
         }}
       />
       <Button primary disabled={busy} onClick={() => input.current?.click()}>
@@ -78,23 +79,23 @@ export function MeshImport({ mesh }: { mesh: Mesh }) {
             <>
               <Button
                 onClick={() => {
-                  t.meshTemp = result;
-                  c.open(null);
+                  tab.meshTemp = result;
+                  studio.open(null);
                   modelViewer().draw();
                 }}
               >
                 Preview in Models
               </Button>
               <Button
-                disabled={c.busy || c.readOnly}
+                disabled={studio.busy || studio.readOnly}
                 onClick={async () => {
                   if (
-                    await c.edit("Mesh · " + mesh.id, [
+                    await studio.edit("Mesh · " + mesh.id, [
                       { target: "model:" + mesh.id, value: result.value },
                     ])
                   ) {
-                    delete t.meshTemp;
-                    c.open(null);
+                    delete tab.meshTemp;
+                    studio.open(null);
                     modelViewer().draw();
                   }
                 }}
@@ -105,22 +106,24 @@ export function MeshImport({ mesh }: { mesh: Mesh }) {
           )}
         </>
       )}
-      {t.meshTemp && (
+      {tab.meshTemp && (
         <Button
           onClick={() => {
-            delete t.meshTemp;
+            delete tab.meshTemp;
             set(null);
-            c.update();
+            studio.update();
             modelViewer().draw();
           }}
         >
           Discard preview
         </Button>
       )}
-      {c.edited["model:" + mesh.id] && (
+      {studio.edited["model:" + mesh.id] && (
         <Button
           onClick={() =>
-            c.edit("Remove mesh", [{ target: "model:" + mesh.id, value: null }])
+            studio.edit("Remove mesh", [
+              { target: "model:" + mesh.id, value: null },
+            ])
           }
         >
           Remove project mesh

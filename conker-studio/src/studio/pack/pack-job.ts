@@ -13,7 +13,7 @@ type Reply =
   | { progress: number; total: number; result?: never; error?: never };
 interface NodeWorker {
   on(event: "message", listener: (reply: Reply) => void): void;
-  once(event: "error" | "exit", listener: (e: unknown) => void): void;
+  once(event: "error" | "exit", listener: (outcome: unknown) => void): void;
   postMessage(job: Job): void;
   terminate(): void;
 }
@@ -27,9 +27,13 @@ export async function runJob(
     );
     send({ result }, [result.bytes.buffer]);
   } catch (error) {
-    const e = error as Error & { code?: string; field?: string };
+    const failure = error as Error & { code?: string; field?: string };
     send({
-      error: { message: e.message || String(e), code: e.code, field: e.field },
+      error: {
+        message: failure.message || String(failure),
+        code: failure.code,
+        field: failure.field,
+      },
     });
   }
 }
@@ -68,15 +72,15 @@ export function workerTools(create: () => Worker | NodeWorker) {
               finish(Error("Package worker exited before verification")),
             );
           } else {
-            worker.onmessage = (e) => receive(e.data);
-            worker.onerror = (e) =>
-              finish(Error(e.message || "Package worker unavailable"));
+            worker.onmessage = (event) => receive(event.data);
+            worker.onerror = (event) =>
+              finish(Error(event.message || "Package worker unavailable"));
             worker.onmessageerror = () =>
               finish(Error("Cannot read the verified package"));
           }
           worker.postMessage(job);
-        } catch (e) {
-          finish(e);
+        } catch (error) {
+          finish(error);
         }
       }),
   );

@@ -22,7 +22,7 @@ interface CommandArguments {
 }
 type Answer = string | boolean;
 
-const cat = createCatalog(
+const catalog = createCatalog(
   { sourceId: "test", png: [], problems: [], hashes: {}, items: {} },
   {
     source: "test",
@@ -112,7 +112,7 @@ function openStudio(answers: Answer[]) {
     window: { __TAURI_INTERNALS__: { invoke } },
   });
   const studio = {
-    cat,
+    catalog,
     session: null as Session | null,
     disk: null as ProjectFileHandle | null,
     tabs: [[], [], [], [], []],
@@ -207,8 +207,8 @@ for (const action of ["create", "open"]) {
   await assert.rejects(async () => {
     try {
       await app.projects.switchProject("loadRecent", 1);
-    } catch (e) {
-      throw Error(String(e));
+    } catch (error) {
+      throw Error(String(error));
     }
   }, /Reopen/);
   assertEditsSurvive(app);
@@ -216,7 +216,7 @@ for (const action of ["create", "open"]) {
 // Discard takes effect once another project opens, and on close.
 {
   const app = await openEditedProject(["discard"]);
-  const second = createProject(cat, "Second");
+  const second = createProject(catalog, "Second");
   app.files.push({ path: "second.cstudio", data: JSON.stringify(second) });
   assert.equal(await app.projects.switchProject("loadRecent", 1), true);
   assert.equal(app.studio.project!.name, "Second");

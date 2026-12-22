@@ -122,7 +122,7 @@ export class StudioController {
   readonly edit = this.projects.edit;
   readonly save = this.projects.saveProject;
   readonly switchProject = this.projects.switchProject;
-  cat!: Catalog;
+  catalog!: Catalog;
   active!: Tab[];
   tabs!: Tab[][];
   layerStamp: string | null = null;
@@ -148,7 +148,7 @@ export class StudioController {
   stopAudio?: (() => void) | null;
   stopCues?: (() => void) | null;
   advanceCues?: ((first: number, last: number, speed: number) => void) | null;
-  seekAudio?: ((x: number) => void) | null;
+  seekAudio?: ((sample: number) => void) | null;
   audition?: string | null;
   sceneReady?: Promise<unknown>;
   frameScene?: (() => void) | null;
@@ -163,9 +163,9 @@ export class StudioController {
     label?: string,
     changes?: Change[],
   ) => Promise<boolean>;
-  mainNavigate!: (q: NavigationRequest) => Promise<void>;
+  mainNavigate!: (destination: NavigationRequest) => Promise<void>;
   remoteView!: (
-    q: WindowActionRequest,
+    request: WindowActionRequest,
   ) => Promise<Awaited<ReturnType<typeof import("../agents.ts").viewAction>>>;
   recoverViews!: () => Promise<void>;
   broadcastStop!: (except?: string) => void;
@@ -177,14 +177,14 @@ export class StudioController {
   lookSensitivity = preference("studio-scene-look", 4);
   version = 0;
   listeners = new Set<() => void>();
-  subscribe = (fn: () => void) => {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   };
   snapshot = () => this.version;
   update = () => {
     this.version++;
-    this.listeners.forEach((fn) => fn());
+    this.listeners.forEach((listener) => listener());
   };
   space = 0;
   issues: string[] = [];
@@ -224,7 +224,7 @@ export class StudioController {
     return this.active[this.space];
   }
   get row() {
-    return this.cat.records.get(this.tab.id);
+    return this.catalog.records.get(this.tab.id);
   }
   get project() {
     return this.session?.current;
@@ -243,7 +243,7 @@ export class StudioController {
   }
   get selected() {
     return this.space === 0 && this.tab.route
-      ? this.cat.records.get(this.tab.route) || this.row
+      ? this.catalog.records.get(this.tab.route) || this.row
       : this.row;
   }
   refreshProjectViews() {
@@ -255,7 +255,7 @@ export class StudioController {
       new TextDecoder().decode(await readViewerBytes("studio.json")),
     );
     await ready;
-    this.cat = createCatalog(
+    this.catalog = createCatalog(
       data,
       index,
       await readViewerBytes("sequence-bank"),
@@ -266,55 +266,56 @@ export class StudioController {
     if (!this.tabs) {
       const ids = [
         "model:" + modelViewer().selection().key,
-        this.cat.list.find((r) => r.space === 1)?.id,
+        this.catalog.list.find((row) => row.space === 1)?.id,
         this.firstPlayableSound()?.id,
         "scene:1",
         "builder",
       ];
       this.active = ids.map((id, i) => this.navigation.createTab(i, id!));
-      this.tabs = this.active.map((t) => [t]);
+      this.tabs = this.active.map((tab) => [tab]);
       this.modelChanged();
     }
     this.refreshProjectViews();
     this.update();
   }
   private firstPlayableSound() {
-    const sounds = this.cat.list.filter((r) => r.space === 2);
+    const sounds = this.catalog.list.filter((row) => row.space === 2);
     return (
-      sounds.find((r) => r.kind === "sound" && this.cat.audioSource(r.id)) ??
-      sounds[0]
+      sounds.find(
+        (row) => row.kind === "sound" && this.catalog.audioSource(row.id),
+      ) ?? sounds[0]
     );
   }
-  modelKeys(e: KeyboardEvent) {
+  modelKeys(event: KeyboardEvent) {
     return (
       this.space === 0 &&
       !this.modal &&
-      !(e.target as Element).closest?.("#suite,.studio-dialog")
+      !(event.target as Element).closest?.("#suite,.studio-dialog")
     );
   }
   modelChanged() {
     if (!this.tabs || this.space !== 0 || this.restoring) return;
-    const s = modelViewer().selection();
-    if (this.tab.meshTemp?.model !== s.key) delete this.tab.meshTemp;
+    const selection = modelViewer().selection();
+    if (this.tab.meshTemp?.model !== selection.key) delete this.tab.meshTemp;
     Object.assign(this.tab, {
-      id: "model:" + s.key,
-      route: s.clip ? routeId(s.key, s.clip) : null,
-      page: s.page,
-      part: s.part,
-      texture: s.texture,
+      id: "model:" + selection.key,
+      route: selection.clip ? routeId(selection.key, selection.clip) : null,
+      page: selection.page,
+      part: selection.part,
+      texture: selection.texture,
     });
     this.update();
   }
-  describe(t: Tab) {
-    const r = this.cat.records.get(t.id);
-    return t.space === 4
-      ? t.config
-      : r?.kind === "model"
-        ? r.review?.name || modelViewer().title(r.key)
-        : r?.label || "Missing asset";
+  describe(tab: Tab) {
+    const row = this.catalog.records.get(tab.id);
+    return tab.space === 4
+      ? tab.config
+      : row?.kind === "model"
+        ? row.review?.name || modelViewer().title(row.key)
+        : row?.label || "Missing asset";
   }
-  note(msg: string) {
-    this.report(msg, false);
+  note(message: string) {
+    this.report(message, false);
     this.timeout = setTimeout(this.dismissMessage, 5000);
   }
   // Errors stay until dismissed, replaced by a later result, or the same
@@ -347,9 +348,9 @@ export class StudioController {
       const result = await work();
       if (result !== false) this.resolveFailure(action);
       return result;
-    } catch (e) {
+    } catch (thrown) {
       // Native commands reject with plain strings.
-      const error = e instanceof Error ? e : Error(String(e));
+      const error = thrown instanceof Error ? thrown : Error(String(thrown));
       if (!this.actionsByError.has(error))
         this.actionsByError.set(error, action);
       throw error;
@@ -359,22 +360,22 @@ export class StudioController {
     if (this.failedAction === action) this.dismissMessage();
   }
   fail = (error: unknown) => {
-    const e = error as Error;
-    if (e?.name === "AbortError") {
+    const failure = error as Error;
+    if (failure?.name === "AbortError") {
       this.note("Cancelled · No output written");
       return;
     }
-    const text = e?.message || String(e);
+    const text = failure?.message || String(failure);
     this.issues.unshift(text);
     const failedAction =
       error instanceof Error ? this.actionsByError.get(error) : undefined;
     this.report(text, true, failedAction);
   };
-  run = <T>(fn: () => T) => {
+  run = <T>(action: () => T) => {
     try {
-      return Promise.resolve(fn()).catch(this.fail);
-    } catch (e) {
-      this.fail(e);
+      return Promise.resolve(action()).catch(this.fail);
+    } catch (error) {
+      this.fail(error);
     }
   };
   // Pass the tab when the work was asynchronous. Another may be active by now.
@@ -412,21 +413,23 @@ export class StudioController {
     const isStarred = this.favorites.has(id);
     this.favorites = new Set(
       updateStoredList<string>("studio-stars", (ids) =>
-        isStarred ? ids.filter((k) => k !== id) : [...new Set([...ids, id])],
+        isStarred
+          ? ids.filter((starredId) => starredId !== id)
+          : [...new Set([...ids, id])],
       ),
     );
     this.update();
   }
-  modelFor = <T extends Mesh>(m: T, preview = false) =>
+  modelFor = <T extends Mesh>(model: T, preview = false) =>
     meshVariant(
-      m,
-      preview && this.tab.meshTemp?.model === m.id
+      model,
+      preview && this.tab.meshTemp?.model === model.id
         ? this.tab.meshTemp.value
-        : (this.edited["model:" + m.id] as
+        : (this.edited["model:" + model.id] as
             import("../types.ts").MeshEdit | undefined),
     );
   readHD = (key: string) =>
-    window.nativeViewer.read(this.cat.layers.resolve(key));
+    window.nativeViewer.read(this.catalog.layers.resolve(key));
   readLayer = async (key: string) =>
     key.startsWith("hd/") && this.pictures.has(key.slice(3))
       ? this.pictures.get(key.slice(3))!.raw.buffer

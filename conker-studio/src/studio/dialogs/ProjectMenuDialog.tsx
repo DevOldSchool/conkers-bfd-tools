@@ -16,75 +16,79 @@ const folderName = (path: string) => {
 };
 
 export function ProjectMenuDialog() {
-  const c = useStudio();
+  const studio = useStudio();
   return (
     <>
-      <h3>{c.project?.name || "Browsing ROM"}</h3>
-      {c.path && c.project && <p>{c.path}</p>}
+      <h3>{studio.project?.name || "Browsing ROM"}</h3>
+      {studio.path && studio.project && <p>{studio.path}</p>}
       <div className="control-row">
-        <Button icon="Plus" onClick={() => c.switchProject("create")}>
+        <Button icon="Plus" onClick={() => studio.switchProject("create")}>
           New project
         </Button>
-        <Button icon="FolderOpen" onClick={() => c.switchProject("open")}>
+        <Button icon="FolderOpen" onClick={() => studio.switchProject("open")}>
           Open…
         </Button>
-        {c.project && (
+        {studio.project && (
           <>
             <Button
               primary
-              disabled={c.readOnly || c.busy}
+              disabled={studio.readOnly || studio.busy}
               onClick={async () => {
-                await c.save();
-                c.open(null);
+                await studio.save();
+                studio.open(null);
               }}
             >
               Save
             </Button>
-            <Button onClick={() => c.switchProject("copy")}>Save As…</Button>
-            <Button onClick={() => c.switchProject("close")}>
+            <Button onClick={() => studio.switchProject("copy")}>
+              Save As…
+            </Button>
+            <Button onClick={() => studio.switchProject("close")}>
               Close project
             </Button>
           </>
         )}
       </div>
-      {c.project && (
+      {studio.project && (
         <Button
-          disabled={c.readOnly || c.busy}
-          onClick={() => c.open("promote")}
+          disabled={studio.readOnly || studio.busy}
+          onClick={() => studio.open("promote")}
         >
           Promote personal details…
         </Button>
       )}
       <h4>Recent projects</h4>
-      {!c.recentPaths?.length && <p>No recent projects</p>}
-      {c.recentPaths?.map((p, i) => (
+      {!studio.recentPaths?.length && <p>No recent projects</p>}
+      {studio.recentPaths?.map((path, i) => (
         <Button
           className="navigation-link"
-          key={p}
-          title={p}
-          onClick={() => c.switchProject("loadRecent", i)}
+          key={path}
+          title={path}
+          onClick={() => studio.switchProject("loadRecent", i)}
         >
           <span>
-            {fileName(p)}
-            <small>{folderName(p)}</small>
+            {fileName(path)}
+            <small>{folderName(path)}</small>
           </span>
         </Button>
       ))}
       <h4>Read-only sources</h4>
-      <PropertyRow label="US retail">{c.cat.source}</PropertyRow>
-      <PropertyRow label="Pack">{c.cat.data.source}</PropertyRow>
-      {c.cat.pack && <PropertyRow label="Cache key">{c.cat.pack}</PropertyRow>}
-      <Button onClick={() => c.open("packs")}>Texture packs…</Button>
+      <PropertyRow label="US retail">{studio.catalog.source}</PropertyRow>
+      <PropertyRow label="Pack">{studio.catalog.data.source}</PropertyRow>
+      {studio.catalog.pack && (
+        <PropertyRow label="Cache key">{studio.catalog.pack}</PropertyRow>
+      )}
+      <Button onClick={() => studio.open("packs")}>Texture packs…</Button>
       <Button
         onClick={() => {
-          c.open(null);
+          studio.open(null);
           modelViewer().library();
         }}
       >
         ROM & HD pack…
       </Button>
-      <Button onClick={() => c.open("mcp")}>Agent access (MCP)…</Button>
-      <Button onClick={() => c.open("layout")}>Settings</Button>
+      <Button onClick={() => studio.open("mcp")}>Agent access (MCP)…</Button>
+      <Button onClick={() => studio.open("layout")}>Settings</Button>
     </>
   );
 }

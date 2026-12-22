@@ -165,12 +165,12 @@ def centered_faces(cache, key, exclude):
             continue
         indices = part["indices"]
         for i in range(0, len(indices), 3):
-            xyz = [part["vertices"][n][:3] for n in indices[i : i + 3]]
+            xyz = [part["vertices"][index][:3] for index in indices[i : i + 3]]
             faces.append((part["texture"], xyz))
-    vertices = [p for _, face in faces for p in face]
+    vertices = [vertex for _, face in faces for vertex in face]
     center = [sum(axis) / len(axis) for axis in zip(*vertices)]
     return [
-        (tex, [tuple(x - c for x, c in zip(p, center)) for p in face])
+        (tex, [tuple(value - middle for value, middle in zip(vertex, center)) for vertex in face])
         for tex, face in faces
     ]
 
@@ -187,13 +187,13 @@ def check_shape(cache, key, reference, count, exclude):
     target = centered_faces(cache, key, exclude)
     require(len(source) == len(target) == count, f"Unexpected face count: {key}")
     for texture, face in source:
-        aligned = [align(*p) for p in face]
+        aligned = [align(*vertex) for vertex in face]
         matches = [
             i
             for i, (tex, candidate) in enumerate(target)
             if tex == texture
             and any(
-                all(math.dist(a, b) <= 2.5 for a, b in zip(aligned, order))
+                all(math.dist(left, right) <= 2.5 for left, right in zip(aligned, order))
                 for order in permutations(candidate)
             )
         ]
@@ -213,7 +213,7 @@ def supersedes(card, previous):
 
 def generate(decomp, cache):
     layout = json.loads((SOURCE / "native/us.json").read_bytes())[0]
-    ids = {f"{b:02d}-{e:04d}-{s:02d}" for b, e, s, *_ in layout}
+    ids = {f"{bank:02d}-{entry:04d}-{segment:02d}" for bank, entry, segment, *_ in layout}
     registry = json.loads((SOURCE / "native/names.json").read_bytes())
     require(
         len(ids) == len(layout) == 1485 and registry.keys() <= ids,
@@ -287,7 +287,7 @@ def generate(decomp, cache):
     )
     require(
         VISUAL_LABELS.keys() | SHAPE_MATCHES.keys()
-        == {k for k, v in suggestions.items() if "visualId" in v},
+        == {key for key, suggestion in suggestions.items() if "visualId" in suggestion},
         "Review visual descriptions",
     )
     # Only the review's explicit appearance equivalences qualify. Do not

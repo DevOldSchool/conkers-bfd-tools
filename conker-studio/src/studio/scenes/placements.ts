@@ -20,25 +20,25 @@ const quaternion = (angles: number[]) =>
       "YZX",
     ),
   );
-const round = (v: number[]) => v.map((n) => Math.round(n));
+const round = (vector: number[]) => vector.map((value) => Math.round(value));
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export const placementKey = (scene: number) =>
   "draft:" + scene + ":" + crypto.randomUUID();
 export const isDraft = (id: unknown) =>
   typeof id === "string" && id.startsWith("draft:");
 export function transformMember(group: Pose, item: Member) {
-  const q = quaternion(group.rotation);
+  const rotation = quaternion(group.rotation);
   const point = new Vector3(...item.position)
-    .applyQuaternion(q)
+    .applyQuaternion(rotation)
     .add(new Vector3(...group.position));
-  const rot = new Euler().setFromQuaternion(
-    q.multiply(quaternion(item.rotation)),
+  const euler = new Euler().setFromQuaternion(
+    rotation.multiply(quaternion(item.rotation)),
     "YZX",
   );
   return {
     ...item,
     position: round(point.toArray()),
-    rotation: round([rot.x, rot.y, rot.z].map(MathUtils.radToDeg)),
+    rotation: round([euler.x, euler.y, euler.z].map(MathUtils.radToDeg)),
   };
 }
 export function draftRecord(id: string, draft: Draft) {
@@ -48,13 +48,13 @@ export function draftRecord(id: string, draft: Draft) {
     space: 3,
     label: "Draft group · " + draft.members.length + " · " + id.slice(-6),
     ...draft,
-    world: draft.members.map((m) => transformMember(draft, m)),
+    world: draft.members.map((member) => transformMember(draft, member)),
   };
 }
-const validVec = (v: number[], test: (n: number) => boolean) =>
-  Array.isArray(v) && v.length === 3 && v.every(test);
+const validVec = (vector: number[], test: (value: number) => boolean) =>
+  Array.isArray(vector) && vector.length === 3 && vector.every(test);
 export function validateDraft(
-  cat: Catalog,
+  catalog: Catalog,
   id: string,
   value: import("../types.ts").Edit | null,
 ) {
@@ -63,13 +63,13 @@ export function validateDraft(
     parts.length === 3 &&
       parts[0] === "draft" &&
       uuid.test(parts[2]) &&
-      cat.records.has("scene:" + parts[1]),
+      catalog.records.has("scene:" + parts[1]),
     "Invalid placement ID",
   );
   if (value === null) return;
   requireThat(
-    Object.keys(value).every((k) =>
-      ["scene", "members", "position", "rotation"].includes(k),
+    Object.keys(value).every((key) =>
+      ["scene", "members", "position", "rotation"].includes(key),
     ) &&
       Number.isInteger(value.scene) &&
       String(value.scene) === parts[1],
@@ -85,12 +85,15 @@ export function validateDraft(
     "members",
   );
   const ids = new Set<string>();
-  function pose(v: Pose) {
+  function pose(value: Pose) {
     for (const key of ["position", "rotation"] as const)
       requireThat(
         validVec(
-          v[key],
-          (n) => Number.isInteger(n) && n >= -32768 && n <= 32767,
+          value[key],
+          (component) =>
+            Number.isInteger(component) &&
+            component >= -32768 &&
+            component <= 32767,
         ),
         "Position or rotation exceeds signed 16-bit range",
         "OUT_OF_RANGE",
@@ -100,8 +103,8 @@ export function validateDraft(
   pose(value);
   for (const item of value.members) {
     requireThat(
-      Object.keys(item).every((k) =>
-        ["id", "model", "position", "rotation", "scale"].includes(k),
+      Object.keys(item).every((key) =>
+        ["id", "model", "position", "rotation", "scale"].includes(key),
       ) &&
         uuid.test(item.id) &&
         !ids.has(item.id),
@@ -109,10 +112,10 @@ export function validateDraft(
       "CONFLICT",
     );
     ids.add(item.id);
-    const r = cat.get("model:" + item.model);
+    const row = catalog.get("model:" + item.model);
     requireThat(
       typeof item.model === "string" &&
-        r.kind === "model" &&
+        row.kind === "model" &&
         (/^03-/.test(item.model) ||
           item.model.startsWith(
             "04-" + String(value.scene).padStart(4, "0") + "-",
@@ -121,7 +124,11 @@ export function validateDraft(
       "UNSUPPORTED",
     );
     requireThat(
-      validVec(item.scale, (n) => Number.isFinite(n) && n > 0 && n <= 1000),
+      validVec(
+        item.scale,
+        (component) =>
+          Number.isFinite(component) && component > 0 && component <= 1000,
+      ),
       "Invalid member scale",
       "OUT_OF_RANGE",
       "scale",
@@ -131,114 +138,129 @@ export function validateDraft(
   }
 }
 export function draftFromRows(
-  cat: Catalog,
+  catalog: Catalog,
   edits: Project["edits"],
   scene: number,
   records: (Pick<Asset, "kind"> & Partial<Asset>)[],
   point: number[],
 ) {
-  const rows = records.map((r) => ({
-    ...r,
-    ...(r.id ? edits[r.id] : undefined),
+  const rows = records.map((record) => ({
+    ...record,
+    ...(record.id ? edits[record.id] : undefined),
   }));
   requireThat(
     rows.length &&
       rows.every(
-        (r) =>
-          r.kind === "model" ||
-          (r.scene === scene &&
-            ["placement", "scenery", "initial", "draft"].includes(r.kind)),
+        (record) =>
+          record.kind === "model" ||
+          (record.scene === scene &&
+            ["placement", "scenery", "initial", "draft"].includes(record.kind)),
       ),
     "Select compatible models, scenery or placements",
     "UNSUPPORTED",
   );
   const targets = rows.flatMap<
     Partial<Member> & { kind?: string; key?: string }
-  >((r) =>
-    r.kind === "draft"
-      ? r.members!.map((m) => transformMember(r as Pose, m))
-      : [{ ...r, model: r.model }],
+  >((record) =>
+    record.kind === "draft"
+      ? record.members!.map((member) => transformMember(record as Pose, member))
+      : [{ ...record, model: record.model }],
   );
   const anchor = targets[0]?.position || identity();
   const draft = {
     scene,
     position: round(point),
     rotation: identity(),
-    members: targets.map((r) => ({
+    members: targets.map((target) => ({
       id: crypto.randomUUID(),
-      model: r.kind === "model" ? r.key! : r.model!,
-      position: round((r.position || anchor).map((n, i) => n - anchor[i])),
-      rotation: r.rotation?.slice() || identity(),
-      scale: r.scale?.slice() || [1, 1, 1],
+      model: target.kind === "model" ? target.key! : target.model!,
+      position: round(
+        (target.position || anchor).map(
+          (coordinate, axis) => coordinate - anchor[axis],
+        ),
+      ),
+      rotation: target.rotation?.slice() || identity(),
+      scale: target.scale?.slice() || [1, 1, 1],
     })),
   };
   const key = placementKey(scene);
-  validateDraft(cat, key, draft);
+  validateDraft(catalog, key, draft);
   return { target: key, value: draft };
 }
-export function validatePlacements(cat: Catalog, edits: Project["edits"]) {
+export function validatePlacements(catalog: Catalog, edits: Project["edits"]) {
   const ids = new Set<string>(),
     capacity = new Map<number, number>();
-  for (const [id, v] of Object.entries(edits))
+  for (const [id, edit] of Object.entries(edits))
     if (isDraft(id)) {
-      requireThat(v.members, "Missing draft members");
-      validateDraft(cat, id, v);
-      for (const m of v.members) {
-        requireThat(!ids.has(m.id), "Duplicate member ID", "CONFLICT");
-        ids.add(m.id);
+      requireThat(edit.members, "Missing draft members");
+      validateDraft(catalog, id, edit);
+      for (const member of edit.members) {
+        requireThat(!ids.has(member.id), "Duplicate member ID", "CONFLICT");
+        ids.add(member.id);
       }
-      const n =
-        (capacity.get(v.scene) ??
-          cat
-            .refs("scene:" + v.scene)
-            .outgoing.filter((e) => e.to.startsWith("placement:")).length) +
-        v.members.length;
-      requireThat(n <= 4096, "Scene reference range exhausted", "OUT_OF_RANGE");
-      capacity.set(v.scene, n);
+      const count =
+        (capacity.get(edit.scene) ??
+          catalog
+            .refs("scene:" + edit.scene)
+            .outgoing.filter((edge) => edge.to.startsWith("placement:"))
+            .length) + edit.members.length;
+      requireThat(
+        count <= 4096,
+        "Scene reference range exhausted",
+        "OUT_OF_RANGE",
+      );
+      capacity.set(edit.scene, count);
     }
 }
-export function selection(t: Tab) {
-  return [...new Set([t.id, ...(t.selection || [])])];
+export function selection(tab: Tab) {
+  return [...new Set([tab.id, ...(tab.selection || [])])];
 }
-export function locked(t: Tab, id: string) {
-  return t.locks?.includes(id);
+export function locked(tab: Tab, id: string) {
+  return tab.locks?.includes(id);
 }
 export function toggleSelection(
-  c: import("../controller/StudioController.ts").StudioController,
+  studio: import("../controller/StudioController.ts").StudioController,
   id: string,
   multi: boolean,
 ) {
-  const t = c.tab;
+  const tab = studio.tab;
   if (!multi) {
-    t.selection = [];
-    return c.go(id);
+    tab.selection = [];
+    return studio.go(id);
   }
-  if (id === t.id) return;
-  const set = new Set(t.selection || []);
+  if (id === tab.id) return;
+  const set = new Set(tab.selection || []);
   if (set.has(id)) set.delete(id);
   else set.add(id);
-  c.set({ selection: [...set] });
+  studio.set({ selection: [...set] });
 }
 export function previewPlacement(
-  c: import("../controller/StudioController.ts").StudioController,
+  studio: import("../controller/StudioController.ts").StudioController,
   records: Asset[],
   offset = false,
 ) {
-  const t = c.tab,
-    grid = t.snap || 1;
+  const tab = studio.tab,
+    grid = tab.snap || 1;
   requireThat(
-    c.space === 3 && t.edit && !c.readOnly && !locked(t, t.id),
+    studio.space === 3 && tab.edit && !studio.readOnly && !locked(tab, tab.id),
     "Enter Edit and unlock the target first",
     "DENIED",
   );
   const origin =
     offset && records[0]?.position
-      ? c.edited[records[0].id]?.position || records[0].position
-      : t.center || identity();
+      ? studio.edited[records[0].id]?.position || records[0].position
+      : tab.center || identity();
   const point = origin.map(
-    (n, i) => Math.round(n / grid) * grid + (offset && i === 0 ? grid : 0),
+    (coordinate, axis) =>
+      Math.round(coordinate / grid) * grid + (offset && axis === 0 ? grid : 0),
   );
-  const tx = draftFromRows(c.cat, c.edited, c.row!.scene, records, point);
-  c.place = { ...tx, expected: c.project, tab: t };
-  c.open("placement");
+  const draft = draftFromRows(
+    studio.catalog,
+    studio.edited,
+    studio.row!.scene,
+    records,
+    point,
+  );
+  studio.place = { ...draft, expected: studio.project, tab };
+  studio.open("placement");
 }

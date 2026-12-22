@@ -32,9 +32,9 @@ const helper = path.join(
 const errors: string[] = [],
   pages: Record<string, Page> = {},
   control: Record<string, CDPSession> = {};
-const check = (p: Page) => {
-  p.on("pageerror", (e) => errors.push(e.message));
-  p.setDefaultTimeout(11500);
+const check = (page: Page) => {
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(11500);
 };
 try {
   execFileSync("rustc", [
@@ -43,8 +43,8 @@ try {
     "-o",
     helper,
   ]);
-  const cat = await library.open(undefined, () => {});
-  const data = Buffer.from(JSON.stringify(cat.data));
+  const catalog = await library.open(undefined, () => {});
+  const data = Buffer.from(JSON.stringify(catalog.data));
   await ctx.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     assert.equal(url.origin, origin);
@@ -111,8 +111,10 @@ try {
       );
       assert.equal(screenInfos.length, 1);
       const work = screenInfos[0],
-        c = control[panel];
-      const { bounds, windowId } = await c.send("Browser.getWindowForTarget");
+        session = control[panel];
+      const { bounds, windowId } = await session.send(
+        "Browser.getWindowForTarget",
+      );
       const [left, width, top, height] = execFileSync(
         helper,
         [
@@ -128,7 +130,7 @@ try {
         .trim()
         .split(/\s+/)
         .map(Number);
-      await c.send("Browser.setWindowBounds", {
+      await session.send("Browser.setWindowBounds", {
         windowId,
         bounds: { left, top, width, height },
       });
@@ -139,13 +141,13 @@ try {
     label: string,
     bounds: { left: number; top: number; width: number; height: number },
   ) {
-    const p = (pages[label] = await ctx.newPage());
-    check(p);
-    const c = (control[label] = await ctx.newCDPSession(p));
-    const { windowId } = await c.send("Browser.getWindowForTarget");
-    await c.send("Browser.setWindowBounds", { windowId, bounds });
-    await p.goto(origin + (label === "main" ? "" : "/?secondary=" + label));
-    return p;
+    const page = (pages[label] = await ctx.newPage());
+    check(page);
+    const session = (control[label] = await ctx.newCDPSession(page));
+    const { windowId } = await session.send("Browser.getWindowForTarget");
+    await session.send("Browser.setWindowBounds", { windowId, bounds });
+    await page.goto(origin + (label === "main" ? "" : "/?secondary=" + label));
+    return page;
   }
   const page = await windowAt("main", {
     left: 0,
@@ -198,16 +200,16 @@ try {
   await inspector.locator(".studio-ui.detached-inspector").waitFor();
   assert.equal(await inspector.evaluate(() => studio.pin), "placement:1:0");
   const coords = async () => {
-    const { windowId, bounds: b } = await control[panel].send(
+    const { windowId, bounds } = await control[panel].send(
       "Browser.getWindowForTarget",
     );
     console.log(
       "Inspector",
       windowId,
-      b.left,
-      b.top,
-      b.width,
-      b.height,
+      bounds.left,
+      bounds.top,
+      bounds.width,
+      bounds.height,
       await inspector.evaluate(() => [
         screenX,
         screenY,
@@ -216,9 +218,12 @@ try {
       ]),
     );
     assert(
-      b.left != null && b.top != null && b.width != null && b.height != null,
+      bounds.left != null &&
+        bounds.top != null &&
+        bounds.width != null &&
+        bounds.height != null,
     );
-    return [b.left, b.top, b.width, b.height];
+    return [bounds.left, bounds.top, bounds.width, bounds.height];
   };
   const before = await coords();
   assert(before[0] > 800);
@@ -272,14 +277,14 @@ try {
       await control.focus();
       await control.scrollIntoViewIfNeeded();
       assert(
-        await control.evaluate((el) => {
-          const { x, y, width, height } = el.getBoundingClientRect();
+        await control.evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
           return (
             x >= -1 &&
             y >= -1 &&
             x + width <= innerWidth + 1 &&
             y + height <= innerHeight + 1 &&
-            document.activeElement === el
+            document.activeElement === element
           );
         }),
       );

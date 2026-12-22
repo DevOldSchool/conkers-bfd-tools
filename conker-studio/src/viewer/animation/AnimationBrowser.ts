@@ -55,43 +55,47 @@ function animationBrowser() {
 }
 
 function animationResult(
-  { n = 0, group, route }: (typeof animationInspection.hits)[number],
+  {
+    clipIndex: clipIndex = 0,
+    group,
+    route,
+  }: (typeof animationInspection.hits)[number],
   index: number,
 ) {
-  const m = route?.m ?? viewerModel();
-  n = route?.n ?? n;
-  const key = m.clips[n],
-    src = parseClipSource(key);
-  const name = displayMotion(m, n),
-    status = motionStatus(m, n);
-  const on = group
+  const model = route?.model ?? viewerModel();
+  clipIndex = route?.clipIndex ?? clipIndex;
+  const key = model.clips[clipIndex],
+    source = parseClipSource(key);
+  const name = displayMotion(model, clipIndex),
+    status = motionStatus(model, clipIndex);
+  const isSelected = group
     ? group.file === viewerModel().rec.clips[viewerState.clip?.n ?? -1]
-    : n === viewerState.clip?.n;
-  const detail = src
-    ? [src.logical && "Clip " + src.logical, "Pair " + src.pair]
+    : clipIndex === viewerState.clip?.n;
+  const detail = source
+    ? [source.logical && "Clip " + source.logical, "Pair " + source.pair]
         .filter(Boolean)
         .join(" · ")
     : key;
   const meta = group
-    ? modelName(m.id)
-    : src && !status
-      ? "Archive " + src.archive + " · Pair " + src.pair
+    ? modelName(model.id)
+    : source && !status
+      ? "Archive " + source.archive + " · Pair " + source.pair
       : detail;
-  const command = group ? "sharedMotion:" + index : "anim:" + n;
+  const command = group ? "sharedMotion:" + index : "anim:" + clipIndex;
   const tooltip = [
     name,
     status,
-    modelLabel(m.id),
-    src && "Archive " + src.archive,
+    modelLabel(model.id),
+    source && "Archive " + source.archive,
     detail,
     group && sharedCount(group),
-    motionFiltersForModel(m).info[n]?.evidence,
+    motionFiltersForModel(model).info[clipIndex]?.evidence,
   ]
     .filter(Boolean)
     .join(" · ");
-  return `<button class="animationResult" data-do="${command}" ${pressedAttribute(on)} ${accessibleLabel(tooltip)}>
+  return `<button class="animationResult" data-do="${command}" ${pressedAttribute(isSelected)} ${accessibleLabel(tooltip)}>
     <span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small>${group ? "<small>" + escapeHtml(detail) + "</small>" : ""}</span>
-    ${group ? '<span class="linksCount">' + viewerIcon("link", 14) + group.playable + viewerIcon("right", 14) + "</span>" : on ? viewerIcon("play", 15) : ""}
+    ${group ? '<span class="linksCount">' + viewerIcon("link", 14) + group.playable + viewerIcon("right", 14) + "</span>" : isSelected ? viewerIcon("play", 15) : ""}
     </button>`;
 }
 
@@ -131,31 +135,34 @@ function listMotions(
   reveal = false,
   previous?: ReturnType<typeof captureAnimationScroll>["clips"],
 ) {
-  const a = animationInspection,
+  const inspection = animationInspection,
     root = $(".animationClipList");
   if (!root) return;
-  const shared = a.scope === "shared",
-    query = a.queries[a.scope];
-  if (shared && !a.sharedRows) return;
-  if (shared) a.hits = searchShared(a.sharedRows!, query);
+  const shared = inspection.scope === "shared",
+    query = inspection.queries[inspection.scope];
+  if (shared && !inspection.sharedRows) return;
+  if (shared) inspection.hits = searchShared(inspection.sharedRows!, query);
   else {
     const matches = motionQuery(query);
-    a.hits = viewerModel().clips.flatMap((key, n) =>
-      !query || matches(key, clipSearchText(viewerModel(), n)) ? [{ n }] : [],
+    inspection.hits = viewerModel().clips.flatMap((key, clipIndex) =>
+      !query || matches(key, clipSearchText(viewerModel(), clipIndex))
+        ? [{ clipIndex }]
+        : [],
     );
   }
   const file = viewerModel().rec.clips[viewerState.clip?.n ?? -1];
-  const index = a.hits.findIndex((hit) =>
-    shared ? hit.group!.file === file : hit.n === viewerState.clip?.n,
+  const index = inspection.hits.findIndex((hit) =>
+    shared ? hit.group!.file === file : hit.clipIndex === viewerState.clip?.n,
   );
-  if (reveal && index >= 0) a.offset = Math.floor(index / pageSize) * pageSize;
-  if (a.offset >= a.hits.length) a.offset = 0;
-  const end = Math.min(a.offset + pageSize, a.hits.length);
-  $("#animCount").textContent = formatNumber(a.hits.length);
+  if (reveal && index >= 0)
+    inspection.offset = Math.floor(index / pageSize) * pageSize;
+  if (inspection.offset >= inspection.hits.length) inspection.offset = 0;
+  const end = Math.min(inspection.offset + pageSize, inspection.hits.length);
+  $("#animCount").textContent = formatNumber(inspection.hits.length);
   root.innerHTML =
-    a.hits
-      .slice(a.offset, end)
-      .map((hit, i) => animationResult(hit, a.offset + i))
+    inspection.hits
+      .slice(inspection.offset, end)
+      .map((hit, i) => animationResult(hit, inspection.offset + i))
       .join("") ||
     `<div class="animationEmptyState">${escapeHtml(query ? "No matching clips" : "No clips for this model")}
     ${
@@ -179,30 +186,35 @@ function listMotions(
     }</div>`;
 
   const active = $('[aria-pressed="true"]', root);
-  for (const el of $$(".animationResult", root))
-    el.tabIndex = el === (active || root.firstElementChild) ? 0 : -1;
+  for (const element of $$(".animationResult", root))
+    element.tabIndex = element === (active || root.firstElementChild) ? 0 : -1;
 
   $(".animationPagination").innerHTML =
-    a.hits.length <= pageSize
+    inspection.hits.length <= pageSize
       ? ""
       : viewerButton(
           "motionPage:-1",
           "left",
           "Previous clips",
           "soft",
-          a.offset ? "" : "disabled",
+          inspection.offset ? "" : "disabled",
         ) +
-        `<span>${formatNumber(a.offset + 1)}–${formatNumber(end)} of ${formatNumber(a.hits.length)}</span>` +
+        `<span>${formatNumber(inspection.offset + 1)}–${formatNumber(end)} of ${formatNumber(inspection.hits.length)}</span>` +
         viewerButton(
           "motionPage:1",
           "right",
           "Next clips",
           "soft",
-          end === a.hits.length ? "disabled" : "",
+          end === inspection.hits.length ? "disabled" : "",
         );
   restoreRail(
     root,
-    JSON.stringify([shared ? null : viewerState.id, a.scope, query, a.offset]),
+    JSON.stringify([
+      shared ? null : viewerState.id,
+      inspection.scope,
+      query,
+      inspection.offset,
+    ]),
     previous,
     reveal,
   );
@@ -211,25 +223,25 @@ function listMotions(
 async function mountClips(
   previous?: ReturnType<typeof captureAnimationScroll>["clips"],
 ) {
-  const a = animationInspection,
+  const inspection = animationInspection,
     root = $(".animationClipList"),
-    lib = modelCatalog;
+    catalog = modelCatalog;
   if (!root) return;
   const file = viewerModel().rec.clips[viewerState.clip?.n ?? -1];
-  const shared = a.scope === "shared";
-  a.sharedRows = null;
+  const shared = inspection.scope === "shared";
+  inspection.sharedRows = null;
   if (!shared) listMotions(true, previous);
   const footer = $(".activeSharing");
-  if (shared || sharedLibrary(lib).files.has(file)) {
+  if (shared || sharedLibrary(catalog).files.has(file)) {
     if (shared)
       root.innerHTML =
         '<div class="animationEmptyState" role="status">Finding shared clips…</div>';
     try {
-      const groups = await sharedMotionIndex(lib);
-      if (!root.isConnected || modelCatalog !== lib) return;
+      const groups = await sharedMotionIndex(catalog);
+      if (!root.isConnected || modelCatalog !== catalog) return;
       if (shared) {
-        const cache = sharedLibrary(lib);
-        a.sharedRows = cache.rows ??= sharedSearchRows(groups);
+        const cache = sharedLibrary(catalog);
+        inspection.sharedRows = cache.rows ??= sharedSearchRows(groups);
         listMotions(true, previous);
       }
       const current = groups.get(file);
@@ -245,7 +257,7 @@ async function mountClips(
         return;
       }
     } catch {
-      if (!root.isConnected || modelCatalog !== lib) return;
+      if (!root.isConnected || modelCatalog !== catalog) return;
       const retry = viewerButton(
         "reloadShared",
         "reset",

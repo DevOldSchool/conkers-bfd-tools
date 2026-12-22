@@ -32,7 +32,11 @@ const animationInspection = {
   isCurvePlotOpen: null as boolean | null,
   rows: [] as SkeletonRow[],
   sharedRows: null as SharedMotionRows | null,
-  hits: [] as { n?: number; group?: SharedMotion; route?: MotionRoute }[],
+  hits: [] as {
+    clipIndex?: number;
+    group?: SharedMotion;
+    route?: MotionRoute;
+  }[],
   curve: null as {
     values: number[][];
     scale: ReturnType<typeof curveScale>;
@@ -46,32 +50,33 @@ function inspectionSnapshot() {
 }
 
 function resetInspection(snapshot?: ReturnType<typeof inspectionSnapshot>) {
-  const a = animationInspection;
-  a.model = viewerState.model;
-  a.joint =
+  const inspection = animationInspection;
+  inspection.model = viewerState.model;
+  inspection.joint =
     snapshot &&
     Number.isInteger(snapshot.joint) &&
     viewerModel().joints[snapshot.joint]
       ? snapshot.joint
       : 0;
-  a.jointQuery = a.queries.local = "";
-  a.offset = 0;
-  a.path =
+  inspection.jointQuery = inspection.queries.local = "";
+  inspection.offset = 0;
+  inspection.path =
     snapshot && Object.hasOwn(channelNames, snapshot.path)
       ? snapshot.path
       : viewerState.clip?.tracks.some(
-            ([i, p]) => i === a.joint && p === "translation",
+            ([i, path]) => i === inspection.joint && path === "translation",
           )
         ? "translation"
         : "rotation";
-  const axes = a.path === "rotation" ? 4 : 3;
-  a.hidden = new Set(
+  const axes = inspection.path === "rotation" ? 4 : 3;
+  inspection.hidden = new Set(
     Array.isArray(snapshot?.hidden)
       ? snapshot.hidden.filter((i) => Number.isInteger(i) && i >= 0 && i < axes)
       : [],
   );
-  if (a.hidden.size === axes) a.hidden.clear();
-  if (typeof snapshot?.overlay === "boolean") a.overlay = snapshot.overlay;
+  if (inspection.hidden.size === axes) inspection.hidden.clear();
+  if (typeof snapshot?.overlay === "boolean")
+    inspection.overlay = snapshot.overlay;
 }
 
 export {

@@ -26,9 +26,9 @@ import { openViewerDialog, viewerDialog } from "./ViewerDialog.ts";
 function showModelExportDialog() {
   if (!viewerState.model) return;
   pausePlayback();
-  const m = viewerModel(),
+  const model = viewerModel(),
     current = viewerState.clip?.n,
-    count = m.clips.length;
+    count = model.clips.length;
   const choices = count
     ? `<fieldset class="exportAnimations">
  <legend>Animations</legend>
@@ -50,15 +50,15 @@ function showModelExportDialog() {
  <div id="clipSummary" aria-live="polite"></div></fieldset>`
     : "";
   openViewerDialog(
-    "Export " + escapeHtml(modelTitle(m.id)),
+    "Export " + escapeHtml(modelTitle(model.id)),
     `
- <p>Whole model with embedded textures${m.joints.length ? " and rig" : ""}. HD falls back to original images. Temporary PNG previews are excluded.</p>
+ <p>Whole model with embedded textures${model.joints.length ? " and rig" : ""}. HD falls back to original images. Temporary PNG previews are excluded.</p>
  ${choices}
- <div class="formActions">${viewerButton("writeExport:original", "export", "Save original GLB", "soft", "", "Original GLB")}${viewerButton("writeExport:hd", "export", "Save HD GLB", "primary", m.hdCount ? "" : "disabled", "HD GLB")}</div>
+ <div class="formActions">${viewerButton("writeExport:original", "export", "Save original GLB", "soft", "", "Original GLB")}${viewerButton("writeExport:hd", "export", "Save HD GLB", "primary", model.hdCount ? "" : "disabled", "HD GLB")}</div>
  ${window.studio?.session ? viewerButton("writeExport:project", "export", "Save Project GLB", "soft", "", "Project GLB") : ""}
  <h3>PNG textures</h3>
  <p>Original and available HD images with material and RT64 details.</p>
- ${viewerButton("writeExport:png", "export", "Save PNG textures", "soft", m.imageCount ? "" : "disabled", "Save PNGs as ZIP")}
+ ${viewerButton("writeExport:png", "export", "Save PNG textures", "soft", model.imageCount ? "" : "disabled", "Save PNGs as ZIP")}
  <p id="exportStatus" role="status"></p>`,
     "exportDialog",
   );
@@ -66,7 +66,7 @@ function showModelExportDialog() {
   status.indices = () => [];
   if (!count) return;
   const picked = new Set(current == null ? [] : [current]);
-  const indices = m.clips.map((_, i) => i);
+  const indices = model.clips.map((_, i) => i);
   const mode = () => $("input[name=clipMode]:checked", viewerDialog).value;
   status.indices = () =>
     mode() === "current"
@@ -79,8 +79,8 @@ function showModelExportDialog() {
   const options = $("#clipOptions"),
     filter = $("#exportFilter");
   const entries = indices.map((i) => {
-    const label = displayMotion(m, i),
-      id = m.clips[i],
+    const label = displayMotion(model, i),
+      id = model.clips[i],
       pair = id.match(/pair_(\d+)/)?.[1];
     return {
       label,
@@ -90,9 +90,9 @@ function showModelExportDialog() {
         id,
         id.replaceAll("_", " "),
         label,
-        defaultClipName(m, i),
-        motionSearch(m, i),
-        reviewSearchText(clipReviewKey(m, i)),
+        defaultClipName(model, i),
+        motionSearch(model, i),
+        reviewSearchText(clipReviewKey(model, i)),
       ]
         .join(" ")
         .toLowerCase(),
@@ -104,7 +104,7 @@ function showModelExportDialog() {
     const empty = mode() === "selected" && !selected.length;
     $("#clipSummary").textContent =
       mode() === "current"
-        ? displayMotion(m, current!) + " · " + m.clips[current!]
+        ? displayMotion(model, current!) + " · " + model.clips[current!]
         : mode() === "none"
           ? "Bind pose only"
           : formatNumber(selected.length) +
@@ -112,7 +112,7 @@ function showModelExportDialog() {
             formatNumber(count) +
             " animations selected";
     $('[data-do="writeExport:original"]').disabled = empty;
-    $('[data-do="writeExport:hd"]').disabled = empty || !m.hdCount;
+    $('[data-do="writeExport:hd"]').disabled = empty || !model.hdCount;
     status.textContent = "";
   }
   function list() {
@@ -132,10 +132,10 @@ function showModelExportDialog() {
     list();
     options.scrollTop = 0;
   };
-  options.onchange = (e) => {
-    const b = e.target as HTMLInputElement;
-    if (b.checked) picked.add(+b.value);
-    else picked.delete(+b.value);
+  options.onchange = (event) => {
+    const input = event.target as HTMLInputElement;
+    if (input.checked) picked.add(+input.value);
+    else picked.delete(+input.value);
     update();
   };
   $("#pickMatches").onclick = () => {
@@ -164,7 +164,7 @@ function showModelExportDialog() {
 async function writeExport(mode: string) {
   const status = $("#exportStatus");
   if (!status || status.dataset.busy) return;
-  const m = viewerModel(),
+  const model = viewerModel(),
     zip = mode === "png",
     indices = status.indices();
   status.dataset.busy = "yes";
@@ -173,7 +173,7 @@ async function writeExport(mode: string) {
     'button[data-do^="writeExport"]:enabled,fieldset:enabled',
     viewerDialog,
   );
-  controls.forEach((b) => (b.disabled = true));
+  controls.forEach((button) => (button.disabled = true));
   async function* clips() {
     for (let i = 0; i < indices.length; i += 8) {
       if (!status.isConnected || !viewerDialog.open) throw Error("Cancelled");
@@ -183,7 +183,9 @@ async function writeExport(mode: string) {
         " of " +
         formatNumber(indices.length);
       const batch = await Promise.all(
-        indices.slice(i, i + 8).map((n) => loadAnimationClip(m, n)),
+        indices
+          .slice(i, i + 8)
+          .map((clipIndex) => loadAnimationClip(model, clipIndex)),
       );
       yield* batch.filter((clip) => clip !== null);
     }
@@ -195,23 +197,23 @@ async function writeExport(mode: string) {
       source = modelCatalog;
     const bytes = zip
       ? await window.nativeViewer.pngZip(
-          m,
+          model,
           window.studio?.readHD || window.nativeViewer.read,
           modelCatalog.selected,
         )
       : await window.nativeViewer.glb(
           {
-            ...m,
+            ...model,
             blenderNames: true,
             parts:
               mode === "project" && editor
-                ? editor.modelFor(m).parts.map((p) => ({
-                    ...p,
-                    hd: p.hd || editor.pictures.has(p.image),
+                ? editor.modelFor(model).parts.map((part) => ({
+                    ...part,
+                    hd: part.hd || editor.pictures.has(part.image),
                   }))
-                : m.parts,
-            reviewedNames: m.clips.map((_, i) => {
-              const note = reviewState.labels.get(clipReviewKey(m, i));
+                : model.parts,
+            reviewedNames: model.clips.map((_, i) => {
+              const note = reviewState.labels.get(clipReviewKey(model, i));
               return note?.confirmed ? note.name : undefined;
             }),
           },
@@ -230,19 +232,19 @@ async function writeExport(mode: string) {
       indices.length === 0
         ? "bind"
         : indices.length === 1
-          ? m.clips[indices[0]].replace(/[^a-z0-9_-]/gi, "_")
-          : indices.length === m.clips.length
+          ? model.clips[indices[0]].replace(/[^a-z0-9_-]/gi, "_")
+          : indices.length === model.clips.length
             ? "all-clips"
             : indices.length + "-clips";
     const name =
-      m.id + (zip ? "-textures.zip" : "-" + mode + "-" + suffix + ".glb");
+      model.id + (zip ? "-textures.zip" : "-" + mode + "-" + suffix + ".glb");
     const saved = await window.nativeViewer.saveExport(name, bytes);
     status.textContent = saved ? "Export saved." : "Save cancelled.";
-  } catch (e) {
-    status.textContent = "Export failed. " + String(e);
+  } catch (error) {
+    status.textContent = "Export failed. " + String(error);
   } finally {
     delete status.dataset.busy;
-    controls.forEach((b) => (b.disabled = false));
+    controls.forEach((button) => (button.disabled = false));
   }
 }
 

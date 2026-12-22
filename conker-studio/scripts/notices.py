@@ -47,7 +47,7 @@ def read(path):
 
 
 def texts(folder):
-    return [read(f) for f in sorted(folder.iterdir()) if f.is_file() and LICENSE.match(f.name)]
+    return [read(file) for file in sorted(folder.iterdir()) if file.is_file() and LICENSE.match(file.name)]
 
 
 def rust_texts(name, folder):
@@ -116,7 +116,7 @@ def rust():
         cwd=ROOT / "src-tauri",
     )
     crates = json.loads(metadata)["packages"]
-    folders = {p["name"]: Path(p["manifest_path"]).parent for p in crates}
+    folders = {package["name"]: Path(package["manifest_path"]).parent for package in crates}
     # These subcrates omit the workspace's license files from their archives.
     siblings = {
         "alloc-stdlib": "alloc-no-stdlib",
@@ -126,11 +126,11 @@ def rust():
         "winapi-i686-pc-windows-gnu": "winapi",
         "winapi-x86_64-pc-windows-gnu": "winapi",
     }
-    for p in crates:
-        name = p["name"]
+    for package in crates:
+        name = package["name"]
         if name == "conker-studio":
             continue
-        licenses = rust_texts(name, Path(p["manifest_path"]).parent)
+        licenses = rust_texts(name, Path(package["manifest_path"]).parent)
         if not licenses:
             if name in siblings:
                 licenses = texts(folders[siblings[name]])
@@ -142,7 +142,7 @@ def rust():
                 licenses = ["Copyright (c) Mads Marquart and objc2 contributors\n\n" + read(EXTRA / "MIT.txt")]
             elif name in {"ndk", "ndk-context", "ndk-sys"}:
                 licenses = [read(EXTRA / "MIT.txt")]
-        yield f"Rust: {name} {p['version']} ({p['license']})", licenses
+        yield f"Rust: {name} {package['version']} ({package['license']})", licenses
 
 
 def generate():
@@ -160,7 +160,7 @@ def generate():
         ("puff (zlib)", [puff_notice]),
         *javascript(), *rust(),
     ]:
-        if not licenses or not all(t.strip() for t in licenses):
+        if not licenses or not all(text.strip() for text in licenses):
             raise ValueError(f"Missing license for {component}")
         for text in licenses:
             normalized = "\n".join(line.rstrip() for line in text.splitlines()).strip()

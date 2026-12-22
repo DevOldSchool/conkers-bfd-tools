@@ -9,50 +9,52 @@ export function MeshUvMap({ part }: { part: Part }) {
       ctx = canvas.getContext("2d")!;
     let closed = false;
     async function draw() {
-      const pic = part.image ? await modelViewer().texture(part.image) : null;
+      const image = part.image ? await modelViewer().texture(part.image) : null;
       if (closed) return;
-      const UV = part.vertices.map((v) => v.slice(3, 5));
-      let x = 0,
-        y = 0,
-        u = 1,
-        v = 1;
-      for (const [a, b] of UV) {
-        x = Math.min(x, a);
-        y = Math.min(y, b);
-        u = Math.max(u, a);
-        v = Math.max(v, b);
+      const coordinates = part.vertices.map((vertex) => vertex.slice(3, 5));
+      let minU = 0,
+        minV = 0,
+        maxU = 1,
+        maxV = 1;
+      for (const [u, v] of coordinates) {
+        minU = Math.min(minU, u);
+        minV = Math.min(minV, v);
+        maxU = Math.max(maxU, u);
+        maxV = Math.max(maxV, v);
       }
-      const w = pic?.w || 128,
-        h = pic?.h || 128;
+      const width = image?.w || 128,
+        height = image?.h || 128;
       const scale = Math.min(
-        (canvas.width - 42) / ((u - x) * w),
-        (canvas.height - 42) / ((v - y) * h),
+        (canvas.width - 42) / ((maxU - minU) * width),
+        (canvas.height - 42) / ((maxV - minV) * height),
       );
-      const dx = w * scale,
-        dy = h * scale,
-        ox = (canvas.width - (u + x) * dx) / 2,
-        oy = (canvas.height - (v + y) * dy) / 2;
+      const drawWidth = width * scale,
+        drawHeight = height * scale,
+        left = (canvas.width - (maxU + minU) * drawWidth) / 2,
+        top = (canvas.height - (maxV + minV) * drawHeight) / 2;
       ctx.fillStyle = "#161920";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      if (pic) {
-        const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        c.getContext("2d")!.putImageData(
-          new ImageData(new Uint8ClampedArray(pic.data), w, h),
-          0,
-          0,
-        );
+      if (image) {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas
+          .getContext("2d")!
+          .putImageData(
+            new ImageData(new Uint8ClampedArray(image.data), width, height),
+            0,
+            0,
+          );
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(c, ox, oy, dx, dy);
+        ctx.drawImage(canvas, left, top, drawWidth, drawHeight);
       }
       ctx.strokeStyle = "#94a3ba";
-      ctx.strokeRect(ox, oy, dx, dy);
+      ctx.strokeRect(left, top, drawWidth, drawHeight);
       ctx.beginPath();
       for (let i = 0; i < part.indices.length; i++) {
-        const [u, v] = UV[part.indices[i]];
-        if (i % 3 === 0) ctx.moveTo(ox + dx * u, oy + dy * v);
-        else ctx.lineTo(ox + dx * u, oy + dy * v);
+        const [u, v] = coordinates[part.indices[i]];
+        if (i % 3 === 0) ctx.moveTo(left + drawWidth * u, top + drawHeight * v);
+        else ctx.lineTo(left + drawWidth * u, top + drawHeight * v);
         if (i % 3 === 2) ctx.closePath();
       }
       ctx.strokeStyle = "#171820";

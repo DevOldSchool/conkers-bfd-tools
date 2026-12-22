@@ -7,16 +7,16 @@ import { captionOffsets } from "./subtitles.ts";
 import { resolveAudioLayer } from "./resolveAudioLayer.ts";
 
 export function NativeSubtitleInspector({ row }: { row: Asset }) {
-  const c = useStudio(),
-    t = c.tab,
-    play = nativeTrack(row, t.nativeEvent);
-  const choices = row.playbacks?.filter((p) => p.lines.length);
+  const studio = useStudio(),
+    tab = studio.tab,
+    play = nativeTrack(row, tab.nativeEvent);
+  const choices = row.playbacks?.filter((playback) => playback.lines.length);
   if (!play || !choices?.length)
     return <p>No timed script subtitles matched.</p>;
-  const { edit, timing } = resolveAudioLayer(c, row);
+  const { edit, timing } = resolveAudioLayer(studio, row);
   const lines = captionOffsets(
     play.lines,
-    t.range || edit?.trim || [0, row.frames],
+    tab.range || edit?.trim || [0, row.frames],
   );
   return (
     <>
@@ -29,14 +29,14 @@ export function NativeSubtitleInspector({ row }: { row: Asset }) {
         <select
           aria-label="Subtitle event"
           value={play.script + "." + play.event}
-          onChange={(e) => c.set({ nativeEvent: e.target.value })}
+          onChange={(event) => studio.set({ nativeEvent: event.target.value })}
         >
-          {choices.map((p) => (
+          {choices.map((playback) => (
             <option
-              key={p.script + "." + p.event}
-              value={p.script + "." + p.event}
+              key={playback.script + "." + playback.event}
+              value={playback.script + "." + playback.event}
             >
-              {p.script} · {p.event}
+              {playback.script} · {playback.event}
             </option>
           ))}
         </select>
@@ -45,18 +45,18 @@ export function NativeSubtitleInspector({ row }: { row: Asset }) {
       <AssetLink id={play.script} />
       <details>
         <summary>Transcript · Seek to page</summary>
-        {lines.map((l, i) => (
+        {lines.map((line, i) => (
           <Button
             key={i}
-            disabled={!l.trimmed}
+            disabled={!line.trimmed}
             onClick={() => {
-              c.stopAudio?.();
-              c.seekAudio?.(
-                Math.max(l.start, (t.range || edit?.trim)?.[0] || 0),
+              studio.stopAudio?.();
+              studio.seekAudio?.(
+                Math.max(line.start, (tab.range || edit?.trim)?.[0] || 0),
               );
             }}
           >
-            {(l.start / row.rate).toFixed(2)} s · {l.text}
+            {(line.start / row.rate).toFixed(2)} s · {line.text}
           </Button>
         ))}
       </details>

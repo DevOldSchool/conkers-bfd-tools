@@ -36,56 +36,56 @@ function selectedTexture() {
     ] || viewerModel().order[0]
   );
 }
-const localTexture = (p: MeshPart) =>
+const localTexture = (part: MeshPart) =>
   reviewState.preview &&
   reviewState.preview.id === viewerState.id &&
-  reviewState.preview.part === p.index
+  reviewState.preview.part === part.index
     ? reviewState.preview
     : null;
-function getLayer(p: MeshPart) {
-  if (reviewState.layer === "preview" && localTexture(p)) return "preview";
-  if (reviewState.layer === "hd" && p.hd) return "hd";
-  return p.original
+function getLayer(part: MeshPart) {
+  if (reviewState.layer === "preview" && localTexture(part)) return "preview";
+  if (reviewState.layer === "hd" && part.hd) return "hd";
+  return part.original
     ? "original"
-    : p.hd
+    : part.hd
       ? "hd"
-      : localTexture(p)
+      : localTexture(part)
         ? "preview"
         : "original";
 }
-function visibleImage(p: MeshPart) {
-  return { original: p.original, hd: p.hd, preview: localTexture(p) }[
-    getLayer(p)
+function visibleImage(part: MeshPart) {
+  return { original: part.original, hd: part.hd, preview: localTexture(part) }[
+    getLayer(part)
   ];
 }
-function dimensions(pic: ViewerImage | null | undefined) {
-  return pic ? pic.w + " × " + pic.h : "Unavailable";
+function dimensions(image: ViewerImage | null | undefined) {
+  return image ? image.w + " × " + image.h : "Unavailable";
 }
 
 function textureInspector() {
-  const m = viewerModel(),
-    p = selectedTexture(),
-    pic = visibleImage(p),
-    layer = getLayer(p),
-    trial = localTexture(p);
+  const model = viewerModel(),
+    meshPart = selectedTexture(),
+    shownImage = visibleImage(meshPart),
+    layer = getLayer(meshPart),
+    trial = localTexture(meshPart);
   const used =
-    p.texture >= 0
+    meshPart.texture >= 0
       ? allModelIds().filter((id) =>
-          modelCatalog.items[id].tex?.includes(p.texture),
+          modelCatalog.items[id].tex?.includes(meshPart.texture),
         ).length
       : 0;
   return `<aside class="inspector texturePanel" aria-label="Inspector">${inspectorTop()}<div class="mapBody">
-  <div class="line"><h2>${p.texture >= 0 ? "Texture " + p.texture : "Vertex colors"}</h2>
-  ${viewerButton("part:" + (viewerState.part < 0 ? p.index : -1), viewerState.part < 0 ? "target" : "cube", viewerState.part < 0 ? "Isolate selected part" : "Show whole model", "link", "", viewerState.part < 0 ? "Isolate" : "Whole model")}</div>
-  <div class="selectWrap"><select id="partSelect" aria-label="Part to inspect">${m.order.map((t) => `<option value="${t.index}" ${p === t ? "selected" : ""}>${padNumber(t.index + 1)} · ${escapeHtml(modelPartName(m, t))}${t.texture >= 0 ? " · Tex " + t.texture : ""}${t.image && !t.hd ? " · No HD" : ""}</option>`).join("")}</select>${viewerIcon("down", 16)}</div>
+  <div class="line"><h2>${meshPart.texture >= 0 ? "Texture " + meshPart.texture : "Vertex colors"}</h2>
+  ${viewerButton("part:" + (viewerState.part < 0 ? meshPart.index : -1), viewerState.part < 0 ? "target" : "cube", viewerState.part < 0 ? "Isolate selected part" : "Show whole model", "link", "", viewerState.part < 0 ? "Isolate" : "Whole model")}</div>
+  <div class="selectWrap"><select id="partSelect" aria-label="Part to inspect">${model.order.map((item) => `<option value="${item.index}" ${meshPart === item ? "selected" : ""}>${padNumber(item.index + 1)} · ${escapeHtml(modelPartName(model, item))}${item.texture >= 0 ? " · Tex " + item.texture : ""}${item.image && !item.hd ? " · No HD" : ""}</option>`).join("")}</select>${viewerIcon("down", 16)}</div>
   ${
-    !p.image && !pic
-      ? `<section class="empty mapEmpty">${viewerIcon("palette", 25)}<strong>No linked image</strong><p>This part uses vertex colors. Choose another part to inspect an image.</p>${m.order.some((t) => t.image) ? viewerButton("nextImage", "", "Go to a textured part", "soft", "", "Find a texture") : ""}</section>`
+    !meshPart.image && !shownImage
+      ? `<section class="empty mapEmpty">${viewerIcon("palette", 25)}<strong>No linked image</strong><p>This part uses vertex colors. Choose another part to inspect an image.</p>${model.order.some((part) => part.image) ? viewerButton("nextImage", "", "Go to a textured part", "soft", "", "Find a texture") : ""}</section>`
       : `
   <div class="mapBlock">
-   <div class="mapSources" role="group" aria-label="Texture source">${[["original", "Original", p.original], ["hd", "HD", p.hd], ...(trial ? [["preview", "Preview", trial]] : [])].map(([k, label, im]) => `<button data-do="layer:${k}" ${pressedAttribute(layer === k)} ${!im ? "disabled" : ""}>${label}<small>${dimensions(typeof im === "string" ? undefined : im)}</small></button>`).join("")}</div>
-   <div class="mapView ${pic ? "" : "mapEmpty"}" tabindex="0" aria-label="Texture preview, use zoom controls to inspect details">
-    ${pic ? `<canvas id="mapCanvas" role="img" aria-label="Texture ${p.texture}, ${reviewState.channel} channel${reviewState.uv ? ", UV overlay" : ""}"></canvas>` : "Image unavailable"}
+   <div class="mapSources" role="group" aria-label="Texture source">${[["original", "Original", meshPart.original], ["hd", "HD", meshPart.hd], ...(trial ? [["preview", "Preview", trial]] : [])].map(([source, label, image]) => `<button data-do="layer:${source}" ${pressedAttribute(layer === source)} ${!image ? "disabled" : ""}>${label}<small>${dimensions(typeof image === "string" ? undefined : image)}</small></button>`).join("")}</div>
+   <div class="mapView ${shownImage ? "" : "mapEmpty"}" tabindex="0" aria-label="Texture preview, use zoom controls to inspect details">
+    ${shownImage ? `<canvas id="mapCanvas" role="img" aria-label="Texture ${meshPart.texture}, ${reviewState.channel} channel${reviewState.uv ? ", UV overlay" : ""}"></canvas>` : "Image unavailable"}
    </div>
    <div class="mapToolbar">
     ${viewerButton("mapAlpha", "alpha", "Show alpha channel", "textTool", pressedAttribute(reviewState.channel === "alpha"), "Alpha") + viewerButton("mapUV", "wire", "Show UV triangle outlines", "textTool", pressedAttribute(reviewState.uv), "UV")}
@@ -93,9 +93,9 @@ function textureInspector() {
    </div>
   </div>
   ${reviewState.channel === "alpha" || reviewState.uv ? `<div class="mapCaption">${reviewState.channel === "alpha" ? "<span>White is opaque</span>" : ""}${reviewState.uv ? "<span><i></i>UV outlines</span>" : ""}</div>` : ""}
-  ${pic && p.vertices.some((v) => Math.max(v[5], v[6], v[7]) - Math.min(v[5], v[6], v[7]) > 3) ? `<small class="meshNote">${viewerIcon("palette", 16)}<span>Raw image shown here. The mesh adds the tint in 3D.</span></small>` : ""}
+  ${shownImage && meshPart.vertices.some((vertex) => Math.max(vertex[5], vertex[6], vertex[7]) - Math.min(vertex[5], vertex[6], vertex[7]) > 3) ? `<small class="meshNote">${viewerIcon("palette", 16)}<span>Raw image shown here. The mesh adds the tint in 3D.</span></small>` : ""}
   <div class="mapInfo"><h3>RT64 hash</h3><div id="hashBlock" class="hashBlock" aria-live="polite"><small>Checking texture…</small></div>
-  <div class="line">${used > 1 ? viewerButton("uses:" + p.texture, "search", "Find models using texture " + p.texture, "link", "", "Used by " + formatNumber(used) + " models") : "<small>Used by this model</small>"}<small>${formatNumber(p.n)} triangles</small></div></div>
+  <div class="line">${used > 1 ? viewerButton("uses:" + meshPart.texture, "search", "Find models using texture " + meshPart.texture, "link", "", "Used by " + formatNumber(used) + " models") : "<small>Used by this model</small>"}<small>${formatNumber(meshPart.n)} triangles</small></div></div>
   <section class="dropSection">
    <div class="line"><h3>Replacement preview</h3>${trial ? viewerButton("clearPNG", "trash", "Remove temporary PNG", "link", "", "Remove") : ""}</div>
    ${
@@ -111,15 +111,15 @@ function textureInspector() {
  </div></aside>`;
 }
 
-async function verifiedHashes(p: MeshPart) {
-  const hashes = modelCatalog.imageHashes?.[p.image];
-  if (!p.original || !Array.isArray(hashes)) return [];
-  return hashes.filter((x) => /^[a-f0-9]{16}$/i.test(x));
+async function verifiedHashes(part: MeshPart) {
+  const hashes = modelCatalog.imageHashes?.[part.image];
+  if (!part.original || !Array.isArray(hashes)) return [];
+  return hashes.filter((hash) => /^[a-f0-9]{16}$/i.test(hash));
 }
-async function showHashes(p: MeshPart) {
+async function showHashes(part: MeshPart) {
   const panel = $("#hashBlock");
   if (!panel) return;
-  const hashes = await verifiedHashes(p);
+  const hashes = await verifiedHashes(part);
   if (!panel.isConnected) return;
   if (!hashes.length) {
     panel.innerHTML =
@@ -132,8 +132,8 @@ async function showHashes(p: MeshPart) {
       : "") +
     hashes
       .map(
-        (h) =>
-          `<div class="hashLine">${modelCatalog.selected?.[p.image] === h ? "<small>Used</small>" : ""}<input type="text" readonly value="${h}" aria-label="RT64 hash ${h}">${viewerButton("hash:" + h, "copy", "Copy RT64 hash " + h)}</div>`,
+        (hash) =>
+          `<div class="hashLine">${modelCatalog.selected?.[part.image] === hash ? "<small>Used</small>" : ""}<input type="text" readonly value="${hash}" aria-label="RT64 hash ${hash}">${viewerButton("hash:" + hash, "copy", "Copy RT64 hash " + hash)}</div>`,
       )
       .join("");
 }
@@ -145,11 +145,11 @@ async function copyHash(hash: string) {
     await navigator.clipboard.writeText(hash);
   } catch {
     field.select();
-    let ok = false;
+    let copied = false;
     try {
-      ok = document.execCommand("copy");
+      copied = document.execCommand("copy");
     } catch {}
-    if (!ok) {
+    if (!copied) {
       showNotice("Hash selected. Copy it with your keyboard.");
       return;
     }
@@ -159,79 +159,83 @@ async function copyHash(hash: string) {
   setTimeout(() => (button!.innerHTML = viewerIcon("copy")), 1500);
   showNotice("RT64 hash copied.");
 }
-function fitMapCanvas(c: ViewerCanvas, pic: ViewerImage) {
-  const box = c.parentElement!;
+function fitMapCanvas(canvas: ViewerCanvas, image: ViewerImage) {
+  const box = canvas.parentElement!;
   const scale =
-    Math.min((box.clientWidth - 16) / pic.w, (box.clientHeight - 16) / pic.h) *
-    reviewState.zoom;
-  const w = pic.w * scale,
-    h = pic.h * scale;
+    Math.min(
+      (box.clientWidth - 16) / image.w,
+      (box.clientHeight - 16) / image.h,
+    ) * reviewState.zoom;
+  const width = image.w * scale,
+    height = image.h * scale;
   if (scale > 0) {
-    c.style.width = w + "px";
-    c.style.height = h + "px";
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
   }
-  return { w, h };
+  return { w: width, h: height };
 }
 function drawTextureMap() {
   const panel = $(".texturePanel");
   if (!panel) return;
-  const p = selectedTexture();
-  showHashes(p);
-  const c = $("#mapCanvas");
-  if (!c) return;
-  const pic = visibleImage(p);
-  if (!pic) return;
-  const box = c.parentElement!;
-  const { w, h } = fitMapCanvas(c, pic);
-  if (w <= 0 || h <= 0) return;
-  const dpr = Math.min(2, 4096 / Math.max(w, h));
-  c.width = Math.max(1, Math.round(w * dpr));
-  c.height = Math.max(1, Math.round(h * dpr));
-  const ctx = c.getContext("2d")!,
-    tmp = document.createElement("canvas"),
-    layer = tmp.getContext("2d")!;
-  tmp.width = pic.w;
-  tmp.height = pic.h;
+  const part = selectedTexture();
+  showHashes(part);
+  const canvas = $("#mapCanvas");
+  if (!canvas) return;
+  const image = visibleImage(part);
+  if (!image) return;
+  const box = canvas.parentElement!;
+  const { w: width, h: height } = fitMapCanvas(canvas, image);
+  if (width <= 0 || height <= 0) return;
+  const dpr = Math.min(2, 4096 / Math.max(width, height));
+  canvas.width = Math.max(1, Math.round(width * dpr));
+  canvas.height = Math.max(1, Math.round(height * dpr));
+  const ctx = canvas.getContext("2d")!,
+    source = document.createElement("canvas"),
+    layer = source.getContext("2d")!;
+  source.width = image.w;
+  source.height = image.h;
   if (reviewState.channel === "alpha") {
-    const mask = layer.createImageData(pic.w, pic.h);
+    const mask = layer.createImageData(image.w, image.h);
     for (let i = 0; i < mask.data.length; i += 4) {
-      mask.data[i] = mask.data[i + 1] = mask.data[i + 2] = pic.data[i + 3];
+      mask.data[i] = mask.data[i + 1] = mask.data[i + 2] = image.data[i + 3];
       mask.data[i + 3] = 255;
     }
     layer.putImageData(mask, 0, 0);
-  } else layer.putImageData(new ImageData(pic.data, pic.w, pic.h), 0, 0);
+  } else layer.putImageData(new ImageData(image.data, image.w, image.h), 0, 0);
   ctx.imageSmoothingEnabled = false;
-  if (pic.flip) {
+  if (image.flip) {
     ctx.save();
-    ctx.translate(0, c.height);
+    ctx.translate(0, canvas.height);
     ctx.scale(1, -1);
   }
-  ctx.drawImage(tmp, 0, 0, c.width, c.height);
-  if (pic.flip) ctx.restore();
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  if (image.flip) ctx.restore();
   if (reviewState.uv) {
     ctx.beginPath();
-    const ids = p.indices;
-    for (let k = 0; k < ids.length; k += 3) {
-      const triangle = [0, 1, 2].map((j) => p.vertices[ids[k + j]]);
+    const ids = part.indices;
+    for (let corner = 0; corner < ids.length; corner += 3) {
+      const triangle = [0, 1, 2].map((j) => part.vertices[ids[corner + j]]);
       const tiles = (axis: number) => {
-        const coords = triangle.map((v) => v[axis + 3]);
-        if (p.wrap[axis] === 33071) return [0];
-        const low = Math.floor(Math.min(...coords)),
-          high = Math.floor(Math.max(...coords));
+        const coordinates = triangle.map((vertex) => vertex[axis + 3]);
+        if (part.wrap[axis] === 33071) return [0];
+        const low = Math.floor(Math.min(...coordinates)),
+          high = Math.floor(Math.max(...coordinates));
         return Array.from(
           { length: Math.min(6, high - low + 1) },
           (_, i) => low + i,
         );
       };
-      const coord = (v: number, i: number, t: number) =>
-        p.wrap[i] === 33648 && Math.abs(t % 2) === 1 ? 1 - (v - t) : v - t;
-      for (const u of tiles(0))
-        for (const v of tiles(1)) {
+      const wrappedCoordinate = (value: number, axis: number, tile: number) =>
+        part.wrap[axis] === 33648 && Math.abs(tile % 2) === 1
+          ? 1 - (value - tile)
+          : value - tile;
+      for (const tileU of tiles(0))
+        for (const tileV of tiles(1)) {
           for (let j = 0; j < 3; j++) {
-            const t = triangle[j];
+            const vertex = triangle[j];
             ctx[j ? "lineTo" : "moveTo"](
-              coord(t[3], 0, u) * c.width,
-              coord(t[4], 1, v) * c.height,
+              wrappedCoordinate(vertex[3], 0, tileU) * canvas.width,
+              wrappedCoordinate(vertex[4], 1, tileV) * canvas.height,
             );
           }
           ctx.closePath();
@@ -250,62 +254,70 @@ function drawTextureMap() {
   }
   box.dataset.z = String(reviewState.zoom);
 }
-function fileError(msg: string) {
-  const el = $(".fileError");
-  if (!el) {
-    showNotice(msg);
+function fileError(message: string) {
+  const element = $(".fileError");
+  if (!element) {
+    showNotice(message);
     return;
   }
-  el.textContent = msg;
-  el.hidden = false;
+  element.textContent = message;
+  element.hidden = false;
 }
 async function previewPNG(file: File, demo = false) {
   if (!file || !viewerState.model) return;
-  const p = selectedTexture(),
-    m = viewerModel(),
+  const part = selectedTexture(),
+    model = viewerModel(),
     request = ++imageRequest;
   let url;
   try {
-    if (!p.image) throw Error("Select a part with a linked image first.");
+    if (!part.image) throw Error("Select a part with a linked image first.");
     if (file.size > 16777216) throw Error("Choose a PNG smaller than 16 MB.");
     const bytes = new Uint8Array(await file.slice(0, 24).arrayBuffer());
     if (
       bytes.length !== 24 ||
-      [137, 80, 78, 71, 13, 10, 26, 10].some((v, i) => bytes[i] !== v) ||
+      [137, 80, 78, 71, 13, 10, 26, 10].some((byte, i) => bytes[i] !== byte) ||
       String.fromCharCode(...bytes.slice(12, 16)) !== "IHDR"
     )
       throw Error("Choose a valid PNG file.");
-    const d = new DataView(bytes.buffer),
-      w = d.getUint32(16),
-      h = d.getUint32(20);
-    if (!w || !h || w > 4096 || h > 4096 || w * h > 8388608)
+    const view = new DataView(bytes.buffer),
+      width = view.getUint32(16),
+      height = view.getUint32(20);
+    if (
+      !width ||
+      !height ||
+      width > 4096 ||
+      height > 4096 ||
+      width * height > 8388608
+    )
       throw Error("Use a PNG up to 8 megapixels and 4,096 pixels per side.");
-    const im = new Image();
-    im.src = url = URL.createObjectURL(new Blob([file], { type: "image/png" }));
-    await im.decode().catch(() => {
+    const element = new Image();
+    element.src = url = URL.createObjectURL(
+      new Blob([file], { type: "image/png" }),
+    );
+    await element.decode().catch(() => {
       throw Error("Could not read this PNG. Try another file.");
     });
-    if (im.naturalWidth !== w || im.naturalHeight !== h)
+    if (element.naturalWidth !== width || element.naturalHeight !== height)
       throw Error("The PNG size could not be verified.");
     if (
-      m !== viewerState.model ||
+      model !== viewerState.model ||
       request !== imageRequest ||
-      p !== selectedTexture()
+      part !== selectedTexture()
     )
       return;
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d", { willReadFrequently: true })!;
-    ctx.drawImage(im, 0, 0);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(element, 0, 0);
     reviewState.preview = {
       demo,
       id: viewerState.id,
-      part: p.index,
+      part: part.index,
       name: clean(file.name, 150),
-      w,
-      h,
-      data: ctx.getImageData(0, 0, w, h).data,
+      w: width,
+      h: height,
+      data: ctx.getImageData(0, 0, width, height).data,
       flip: true,
     };
     reviewState.tab = "texture";
@@ -315,20 +327,22 @@ async function previewPNG(file: File, demo = false) {
     viewerState.hd = true;
     viewerState.untextured = false;
     refreshPreview();
-    if (p.original && p.original.w * h !== p.original.h * w)
+    if (part.original && part.original.w * height !== part.original.h * width)
       fileError(
         "Different aspect ratio. The preview stretches to fit the original UVs.",
       );
     else if (!demo)
-      showNotice("Temporary PNG applied to part " + (p.index + 1) + ".");
-  } catch (e) {
-    if (request === imageRequest && m === viewerState.model)
-      fileError(e instanceof Error ? e.message : "Could not read this PNG.");
+      showNotice("Temporary PNG applied to part " + (part.index + 1) + ".");
+  } catch (error) {
+    if (request === imageRequest && model === viewerState.model)
+      fileError(
+        error instanceof Error ? error.message : "Could not read this PNG.",
+      );
   } finally {
     if (url) URL.revokeObjectURL(url);
   }
 }
-function applyPreview(opt: RenderOptions, style: string) {
+function applyPreview(options: RenderOptions, style: string) {
   const trial = reviewState.preview;
   if (!trial || trial.id !== viewerState.id || viewerState.page === "gallery")
     return;
@@ -336,21 +350,22 @@ function applyPreview(opt: RenderOptions, style: string) {
     style === "preview" ||
     (!style && reviewState.layer === "preview" && !viewerState.untextured)
   ) {
-    opt.preview = trial;
-    opt.hd = true;
+    options.preview = trial;
+    options.hd = true;
   }
 }
 
-function selectTexture(n: number) {
-  if (!viewerModel().parts[n]) return;
-  reviewState.tex = n;
+function selectTexture(index: number) {
+  if (!viewerModel().parts[index]) return;
+  reviewState.tex = index;
   reviewState.zoom = 1;
-  reviewState.layer = localTexture(viewerModel().parts[n])
+  reviewState.layer = localTexture(viewerModel().parts[index])
     ? "preview"
     : viewerState.hd
       ? "hd"
       : "original";
-  if (viewerState.part >= 0 && viewerState.part !== n) selectModelPart(n, true);
+  if (viewerState.part >= 0 && viewerState.part !== index)
+    selectModelPart(index, true);
   refreshPreview();
 }
 

@@ -16,11 +16,11 @@ function loadLocalReviews() {
   try {
     const raw = localStorage.getItem(storeKey);
     if (raw == null) return;
-    const d = JSON.parse(raw);
-    if (!d || d.version !== 2) return;
-    if (Array.isArray(d.labels)) {
+    const saved = JSON.parse(raw);
+    if (!saved || saved.version !== 2) return;
+    if (Array.isArray(saved.labels)) {
       const labels = new Map<string, ReviewNote>();
-      for (const item of d.labels) {
+      for (const item of saved.labels) {
         if (
           !Array.isArray(item) ||
           typeof item[0] !== "string" ||
@@ -34,14 +34,16 @@ function loadLocalReviews() {
       reviewState.labels = labels;
     }
 
-    if (Array.isArray(d.fav))
+    if (Array.isArray(saved.fav))
       reviewState.fav = new Set(
-        d.fav.filter((v: unknown) => typeof v === "string" && reviewId.test(v)),
+        saved.fav.filter(
+          (value: unknown) => typeof value === "string" && reviewId.test(value),
+        ),
       );
-    if (Array.isArray(d.stars))
-      viewerState.stars = new Set(d.stars.filter(isId));
-    if (Array.isArray(d.views))
-      reviewState.saved = d.views.filter(isValidSavedView).slice(0, 200);
+    if (Array.isArray(saved.stars))
+      viewerState.stars = new Set(saved.stars.filter(isId));
+    if (Array.isArray(saved.views))
+      reviewState.saved = saved.views.filter(isValidSavedView).slice(0, 200);
   } catch {
     reviewState.disk = false;
   }

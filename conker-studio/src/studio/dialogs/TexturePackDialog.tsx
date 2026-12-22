@@ -5,24 +5,25 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 
 export function TexturePackDialog() {
-  const c = useStudio(),
-    stack = c.cat.layers;
+  const studio = useStudio(),
+    stack = studio.catalog.layers;
   const { local, order, disabled, conflicts } = stack;
   const change = (order: string[], disabled: string[]) =>
-    c.texturePacks.setPackOrder(order, disabled);
-  function move(i: number, j: number) {
+    studio.texturePacks.setPackOrder(order, disabled);
+  function move(from: number, to: number) {
     const next = order.slice();
-    [next[i], next[j]] = [next[j], next[i]];
+    [next[from], next[to]] = [next[to], next[from]];
     return change(next, disabled);
   }
-  const locked = c.readOnly || c.busy || !!c.job || c.secondary;
+  const locked =
+    studio.readOnly || studio.busy || !!studio.job || studio.secondary;
   return (
     <>
       <p>
         The first enabled pack with a match supplies HD. Project overrides take
         precedence on the Project layer.
       </p>
-      {c.secondary ? (
+      {studio.secondary ? (
         <p>Manage packs in the main window.</p>
       ) : (
         <>
@@ -30,30 +31,32 @@ export function TexturePackDialog() {
             primary
             disabled={locked}
             onClick={async () => {
-              if (await c.projects.ensureWritableProject()) {
-                c.open("packs");
-                await c.texturePacks.attachTexturePack();
+              if (await studio.projects.ensureWritableProject()) {
+                studio.open("packs");
+                await studio.texturePacks.attachTexturePack();
               }
             }}
           >
             Add or locate pack…
           </Button>
-          {c.job && <p>{c.job.label}</p>}
+          {studio.job && <p>{studio.job.label}</p>}
         </>
       )}
       {order.map((id, i) => {
         const pack = local.get(id),
-          on = !disabled.includes(id);
+          isEnabled = !disabled.includes(id);
         return (
           <section key={id} className="record-card">
             <Checkbox
               disabled={locked}
-              checked={on}
+              checked={isEnabled}
               onChange={() =>
-                c.run(() =>
+                studio.run(() =>
                   change(
                     order,
-                    on ? [...disabled, id] : disabled.filter((k) => k !== id),
+                    isEnabled
+                      ? [...disabled, id]
+                      : disabled.filter((packId) => packId !== id),
                   ),
                 )
               }
@@ -84,8 +87,8 @@ export function TexturePackDialog() {
                 disabled={locked}
                 onClick={() =>
                   change(
-                    order.filter((k) => k !== id),
-                    disabled.filter((k) => k !== id),
+                    order.filter((packId) => packId !== id),
+                    disabled.filter((packId) => packId !== id),
                   )
                 }
               >
@@ -99,10 +102,10 @@ export function TexturePackDialog() {
       <h4>Overlapping materials · {conflicts.length}</h4>
       <ExpandableList
         rows={conflicts}
-        render={(r) => (
-          <div key={r.id}>
-            <AssetLink id={r.id} />
-            <small>{r.candidates.map((x) => x.name).join(" → ")}</small>
+        render={(row) => (
+          <div key={row.id}>
+            <AssetLink id={row.id} />
+            <small>{row.candidates.map((pack) => pack.name).join(" → ")}</small>
           </div>
         )}
         empty="No overlaps between enabled packs."

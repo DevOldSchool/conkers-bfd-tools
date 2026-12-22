@@ -27,7 +27,7 @@ struct Probe {
 }
 fn probe(path: &Path) -> Result<Probe> {
     let mut path = path.canonicalize()?;
-    if path.is_dir() && path.extension().is_some_and(|e| e == "app") {
+    if path.is_dir() && path.extension().is_some_and(|extension| extension == "app") {
         path = path.join("Contents/MacOS").join(PROGRAM).canonicalize()?;
     }
     ensure!(
@@ -39,7 +39,7 @@ fn probe(path: &Path) -> Result<Probe> {
     let bytes = fs::read(&path)?;
     // These are compatibility hints used to reject older builds, not proof of
     // authenticity. The user must select a trusted local executable explicitly.
-    let has = |s: &[u8]| bytes.split(|&b| b == 0).any(|word| word == s);
+    let has = |text: &[u8]| bytes.split(|&byte| byte == 0).any(|word| word == text);
     let isolated = has(b"RECOMPLAUNCHER_DATA")
         && has(b"[conker] RECOMPLAUNCHER_DATA must be an absolute path\n");
     let textures = has(b"CONKER_TEXTURE_PACKS") && has(b"texture pack ");
@@ -91,7 +91,7 @@ impl Branch {
             && matches!(branch.op, 16 | 17)
             && [branch.from, branch.to]
                 .iter()
-                .all(|n| (32..65536).contains(n) && n % 2 == 0))
+                .all(|offset| (32..65536).contains(offset) && offset % 2 == 0))
         .then_some(branch)
     }
 }
@@ -117,12 +117,12 @@ impl Report {
         }
         if let Some(version) = line
             .strip_prefix("[conker] Conker's Bad Fur Day Recompiled ")
-            .and_then(|s| s.split_whitespace().next())
+            .and_then(|text| text.split_whitespace().next())
         {
             if version.len() < 90
                 && version
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+                    .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
             {
                 self.version = Some(version.into());
             }
@@ -138,7 +138,7 @@ impl Report {
                     matches!(*kind, "ACTOR" | "PROP" | "SPRITE" | "LEVEL" | "ATTACHMENT")
                 })
                 .unwrap_or("OTHER");
-            let slot = words.next().and_then(|n| n.parse().ok());
+            let slot = words.next().and_then(|word| word.parse().ok());
             if self.picks.len() >= 16 {
                 self.picks.remove(0);
             }
@@ -149,36 +149,39 @@ impl Report {
             });
             return;
         }
-        if let Some(p) = self.picks.last_mut() {
+        if let Some(pick) = self.picks.last_mut() {
             let line = line.trim();
-            if let Some(n) = line
+            if let Some(scene) = line
                 .strip_prefix("scene ")
-                .and_then(|s| s.split(',').next())
+                .and_then(|text| text.split(',').next())
             {
-                p.scene = n.parse::<usize>().ok().filter(|n| *n < 69)
+                pick.scene = scene
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|scene_id| *scene_id < 69)
             }
-            if let Some(h) = line.strip_prefix("texture hash ") {
-                if h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    p.hash = Some(h.to_ascii_lowercase())
+            if let Some(hash) = line.strip_prefix("texture hash ") {
+                if hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    pick.hash = Some(hash.to_ascii_lowercase())
                 }
             }
             if line.starts_with("actor ") || line.starts_with("prop ") {
-                p.model = line
+                pick.model = line
                     .split_once(": model ")
-                    .and_then(|(_, s)| s.split_whitespace().next()?.parse().ok());
+                    .and_then(|(_, text)| text.split_whitespace().next()?.parse().ok());
                 let mut args = line
                     .split_once("position ")
                     .into_iter()
-                    .flat_map(|(_, s)| s.trim_end_matches(',').split_whitespace())
+                    .flat_map(|(_, text)| text.trim_end_matches(',').split_whitespace())
                     .take(3)
-                    .filter_map(|s| {
-                        s.trim_end_matches(',')
+                    .filter_map(|word| {
+                        word.trim_end_matches(',')
                             .parse::<f32>()
                             .ok()
-                            .filter(|x| x.is_finite())
+                            .filter(|value| value.is_finite())
                     });
                 if let (Some(x), Some(y), Some(z)) = (args.next(), args.next(), args.next()) {
-                    p.position = Some([x, y, z])
+                    pick.position = Some([x, y, z])
                 }
             }
         }
@@ -211,15 +214,15 @@ fn read_log(path: &Path, offset: &mut u64, report: &Mutex<Report>) -> std::io::R
     input.seek(SeekFrom::Start(*offset))?;
     let mut bytes = Vec::new();
     input.take(2 * 1024 * 1024).read_to_end(&mut bytes)?;
-    let Some(end) = bytes.iter().rposition(|b| *b == b'\n') else {
+    let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
         if bytes.len() >= 2 * 1024 * 1024 {
             *offset += bytes.len() as u64
         }
         return Ok(());
     };
-    let mut r = report.lock().unwrap();
+    let mut report = report.lock().unwrap();
     for line in String::from_utf8_lossy(&bytes[..=end]).lines() {
-        r.line(line)
+        report.line(line)
     }
     *offset += end as u64 + 1;
     Ok(())
@@ -284,34 +287,34 @@ struct StateData {
 pub struct Playtest(Mutex<StateData>);
 impl Playtest {
     pub fn stop(&self) {
-        let mut s = self.0.lock().unwrap();
-        if s.run.take().is_some() {
-            s.exit = Some("Stopped".into())
+        let mut state = self.0.lock().unwrap();
+        if state.run.take().is_some() {
+            state.exit = Some("Stopped".into())
         }
     }
     fn snapshot(&self) -> Value {
-        let mut s = self.0.lock().unwrap();
-        let report = s.report.clone();
-        if let Some(run) = s.run.as_mut() {
+        let mut state = self.0.lock().unwrap();
+        let report = state.report.clone();
+        if let Some(run) = state.run.as_mut() {
             let _ = read_log(
                 &run.profile.path().join("conker-recomp-data/last-run.log"),
                 &mut run.log_offset,
                 &report,
             );
         }
-        if let Some(status) = s
+        if let Some(status) = state
             .run
             .as_mut()
-            .and_then(|r| r.child.try_wait().ok().flatten())
+            .and_then(|run| run.child.try_wait().ok().flatten())
         {
-            s.exit = Some(if status.success() {
+            state.exit = Some(if status.success() {
                 "Exited".into()
             } else {
                 "Runtime exited with an error".into()
             });
-            s.run = None;
+            state.run = None;
         }
-        let data = json!({"running":s.run.is_some(),"exit":s.exit,"package":s.package,"report":*s.report.lock().unwrap()});
+        let data = json!({"running":state.run.is_some(),"exit":state.exit,"package":state.package,"report":*state.report.lock().unwrap()});
         data
     }
 }
@@ -334,17 +337,17 @@ pub async fn choose_runtime(
     let path = file.path().to_owned();
     let selected = tauri::async_runtime::spawn_blocking(move || probe(&path))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-    let mut s = state.0.lock().unwrap();
-    if s.run.is_some() {
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    let mut current = state.0.lock().unwrap();
+    if current.run.is_some() {
         return Err("Stop the current test first".into());
     }
     let value = json!(selected);
-    s.runtime = Some(selected);
-    s.exit = None;
-    s.package = None;
-    s.report = Default::default();
+    current.runtime = Some(selected);
+    current.exit = None;
+    current.package = None;
+    current.report = Default::default();
     Ok(Some(value))
 }
 #[tauri::command]
@@ -402,8 +405,9 @@ fn start(
     // A private verified copy avoids both source writes and races after the picker.
     fs::write(data.join("conker_us.z64"), native::verified_rom(rom)?)?;
     projects::atomic(&packs.join("studio.rtz"), bytes, true)?;
-    let mut cmd = Command::new(&selected.path);
-    cmd.current_dir(&dir)
+    let mut command = Command::new(&selected.path);
+    command
+        .current_dir(&dir)
         .env_clear()
         .env("RECOMPLAUNCHER_DATA", &dir)
         .env("HOME", &dir)
@@ -423,30 +427,34 @@ fn start(
         "XDG_RUNTIME_DIR",
         "SYSTEMROOT",
     ] {
-        if let Some(v) = env::var_os(name) {
-            cmd.env(name, v);
+        if let Some(value) = env::var_os(name) {
+            command.env(name, value);
         }
     }
     if cfg!(target_os = "linux") {
         if let Some(path) = x_authority(env::var_os("XAUTHORITY"), dirs::home_dir()) {
-            cmd.env("XAUTHORITY", path);
+            command.env("XAUTHORITY", path);
         }
     }
-    let mut s = state.0.lock().unwrap();
+    let mut current = state.0.lock().unwrap();
     ensure!(
-        s.run.is_none() && s.runtime.as_ref().is_some_and(|r| r.digest == signature),
+        current.run.is_none()
+            && current
+                .runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.digest == signature),
         "Test in progress or runtime changed"
     );
-    let mut child = cmd.spawn().context("Could not launch Recomp")?;
+    let mut child = command.spawn().context("Could not launch Recomp")?;
     let output = child.stdout.take().context("Missing runtime output")?;
-    s.report = Arc::new(Mutex::new(Report {
+    current.report = Arc::new(Mutex::new(Report {
         trace_enabled: trace,
         ..Default::default()
     }));
-    s.exit = None;
-    s.package = Some(projects::fingerprint(bytes));
-    let output_closed = watch_output(output, s.report.clone());
-    s.run = Some(Run {
+    current.exit = None;
+    current.package = Some(projects::fingerprint(bytes));
+    let output_closed = watch_output(output, current.report.clone());
+    current.run = Some(Run {
         child,
         output_closed,
         profile,
@@ -473,11 +481,17 @@ pub async fn test_start(
     let signature = request
         .headers()
         .get("x-runtime")
-        .and_then(|s| s.to_str().ok())
+        .and_then(|value| value.to_str().ok())
         .ok_or("Choose a runtime")?
         .to_owned();
-    let trace = request.headers().get("x-trace").is_some_and(|v| v == "1");
-    let skip = request.headers().get("x-skip").is_some_and(|v| v == "1");
+    let trace = request
+        .headers()
+        .get("x-trace")
+        .is_some_and(|value| value == "1");
+    let skip = request
+        .headers()
+        .get("x-skip")
+        .is_some_and(|value| value == "1");
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("No test package".into());
     };
@@ -485,11 +499,11 @@ pub async fn test_start(
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Playtest>();
-        start(&state, &rom, &bytes, &signature, skip, trace).map_err(|e| e.to_string())?;
+        start(&state, &rom, &bytes, &signature, skip, trace).map_err(|error| error.to_string())?;
         Ok(state.snapshot())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
@@ -497,11 +511,11 @@ mod tests {
     use super::*;
     #[test]
     fn accepts_only_scoped_unique_transitions() {
-        let mut r = Report::default();
+        let mut report = Report::default();
         let line = "[studio-vm1] 29 200 60 118 16";
-        r.line(line);
-        assert!(r.branches.is_empty());
-        r.trace_enabled = true;
+        report.line(line);
+        assert!(report.branches.is_empty());
+        report.trace_enabled = true;
         for input in [
             line,
             line,
@@ -510,10 +524,10 @@ mod tests {
             "[studio-vm1] 29 200 60 118 25",
             "[studio-vm1] 29 200 60 118 16 trailing",
         ] {
-            r.line(input)
+            report.line(input)
         }
-        assert_eq!(r.branches.len(), 1);
-        assert_eq!(r.branches[0].to, 118);
+        assert_eq!(report.branches.len(), 1);
+        assert_eq!(report.branches[0].to, 118);
     }
     #[test]
     fn output_survives_invalid_text_and_missing_line_breaks() {
@@ -573,45 +587,47 @@ mod tests {
     #[test]
     fn incrementally_reads_bundled_runtime_log() {
         let temp = tempfile::tempdir().unwrap();
-        let f = temp.path().join("last-run.log");
+        let log_path = temp.path().join("last-run.log");
         let report = Mutex::new(Report::default());
-        let mut at = 0;
+        let mut offset = 0;
         let first =
             "[conker] texture pack studio.rtz\n[conker] inspect: picked PROP 10\n    scene ";
-        fs::write(&f, first).unwrap();
-        read_log(&f, &mut at, &report).unwrap();
+        fs::write(&log_path, first).unwrap();
+        read_log(&log_path, &mut offset, &report).unwrap();
         assert_eq!(report.lock().unwrap().picks[0].scene, None);
-        fs::write(&f, format!("{first}29, tag 1234\n")).unwrap();
+        fs::write(&log_path, format!("{first}29, tag 1234\n")).unwrap();
         for _ in 0..2 {
-            read_log(&f, &mut at, &report).unwrap()
+            read_log(&log_path, &mut offset, &report).unwrap()
         }
-        let r = report.lock().unwrap();
-        assert_eq!(r.accepted, Some(true));
-        assert_eq!(r.picks.len(), 1);
-        assert_eq!(r.picks[0].scene, Some(29));
+        let result = report.lock().unwrap();
+        assert_eq!(result.accepted, Some(true));
+        assert_eq!(result.picks.len(), 1);
+        assert_eq!(result.picks[0].scene, Some(29));
     }
     #[test]
     fn parses_only_typed_inspection_data() {
-        let mut r = Report::default();
-        for l in [
+        let mut report = Report::default();
+        for line in [
             "[conker] texture pack studio.rtz (not loaded)",
             "[conker] inspect: picked PROP 10",
             "    scene 29, tag 5000000A, frame buffer pixel 0, 0",
             "    texture hash D33F9100435AFF2D",
             "    prop 10 at 00000000: position -948 56 -76, model data 00000000; record:",
         ] {
-            r.line(l)
+            report.line(line)
         }
-        assert_eq!(r.picks[0].scene, Some(29));
-        assert_eq!(r.picks[0].slot, Some(10));
-        assert_eq!(r.picks[0].position, Some([-948., 56., -76.]));
-        assert_eq!(r.picks[0].hash.as_deref(), Some("d33f9100435aff2d"));
-        assert_eq!(r.accepted, Some(false));
-        r.line("[conker] texture pack studio.rtz");
-        assert_eq!(r.accepted, Some(true));
-        r.line("[conker] inspect: picked ACTOR 32 MODEL 114");
-        r.line("    actor 32 at 00000000: model 114 (bank 1 entry), kind 2, position 3.5 1.0 12.0");
-        assert_eq!(r.picks[1].model, Some(114));
-        assert_eq!(r.picks[1].position, Some([3.5, 1., 12.]));
+        assert_eq!(report.picks[0].scene, Some(29));
+        assert_eq!(report.picks[0].slot, Some(10));
+        assert_eq!(report.picks[0].position, Some([-948., 56., -76.]));
+        assert_eq!(report.picks[0].hash.as_deref(), Some("d33f9100435aff2d"));
+        assert_eq!(report.accepted, Some(false));
+        report.line("[conker] texture pack studio.rtz");
+        assert_eq!(report.accepted, Some(true));
+        report.line("[conker] inspect: picked ACTOR 32 MODEL 114");
+        report.line(
+            "    actor 32 at 00000000: model 114 (bank 1 entry), kind 2, position 3.5 1.0 12.0",
+        );
+        assert_eq!(report.picks[1].model, Some(114));
+        assert_eq!(report.picks[1].position, Some([3.5, 1., 12.]));
     }
 }

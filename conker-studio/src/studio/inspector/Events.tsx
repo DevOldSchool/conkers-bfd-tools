@@ -10,7 +10,7 @@ import { modelViewer } from "../desktopViewer.ts";
 import { References } from "./References.tsx";
 
 export function Events({ row }: { row: Asset }) {
-  const c = useStudio();
+  const studio = useStudio();
   if (row.kind === "route")
     return (
       <>
@@ -19,29 +19,29 @@ export function Events({ row }: { row: Asset }) {
           Table {row.table ?? "—"} · Logical {row.logical ?? "—"} · Pair{" "}
           {row.pair}
         </p>
-        {(row.events || []).map((e) => (
-          <div key={e.index} className="event-entry">
+        {(row.events || []).map((event) => (
+          <div key={event.index} className="event-entry">
             <Button
               icon="Focus"
               onClick={() => {
-                if (row === c.selected) {
-                  c.open(null);
-                  modelViewer().seek(e.time);
-                } else c.navigate({ id: row.id, time: e.time });
+                if (row === studio.selected) {
+                  studio.open(null);
+                  modelViewer().seek(event.time);
+                } else studio.navigate({ id: row.id, time: event.time });
               }}
             >
-              Time {e.time} · {e.meaning}
+              Time {event.time} · {event.meaning}
             </Button>
-            <PropertyRow label={"Operation " + e.op}>
-              Argument {e.arg}
+            <PropertyRow label={"Operation " + event.op}>
+              Argument {event.arg}
             </PropertyRow>
-            {motionHandlers[e.op] && (
+            {motionHandlers[event.op] && (
               <small>
-                func_{motionHandlers[e.op]} ·{" "}
-                {e.op === 90 ? "Unresolved callback" : "Stored event"}
+                func_{motionHandlers[event.op]} ·{" "}
+                {event.op === 90 ? "Unresolved callback" : "Stored event"}
               </small>
             )}
-            {e.attachments?.map(({ prop, kind, entry, updater }, i) =>
+            {event.attachments?.map(({ prop, kind, entry, updater }, i) =>
               prop ? (
                 <AssetLink key={i} id={prop}>
                   Prop {entry} · Kind {kind} · Updater {updater}
@@ -50,8 +50,8 @@ export function Events({ row }: { row: Asset }) {
                 <small key={i}>Parent change</small>
               ),
             )}
-            {e.target && (
-              <AssetLink id={e.target}>Open sound {e.sound}</AssetLink>
+            {event.target && (
+              <AssetLink id={event.target}>Open sound {event.sound}</AssetLink>
             )}
           </div>
         ))}

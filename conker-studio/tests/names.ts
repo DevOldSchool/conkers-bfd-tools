@@ -14,12 +14,12 @@ const clips = [
   "0007_anim_0186",
   "0007_anim_0628",
   "0628_anim_0700",
-].map((k) => "bank02_entry_0000_pair_" + k);
-const m = { id: "01-0059-00", clips, rec: { clips } };
-const filters = motionFiltersForModel(m);
+].map((pair) => "bank02_entry_0000_pair_" + pair);
+const model = { id: "01-0059-00", clips, rec: { clips } };
+const filters = motionFiltersForModel(model);
 const hits = (query: string) => {
   reviewState.search = query;
-  return matchingMotionIndices(m);
+  return matchingMotionIndices(model);
 };
 assert.deepEqual(hits("standing idle"), [0, 1, 2]);
 assert.deepEqual(hits("0628"), [2, 3]);
@@ -29,15 +29,15 @@ assert.deepEqual(hits("clip 628 idle"), [2]);
 assert.deepEqual(hits("pair 0628"), [3]);
 filters.category = "Idle";
 assert.deepEqual(hits(""), [0]);
-assert.equal(displayMotion(m, 0), "Standing idle (inferred)");
-assert.equal(displayMotion({ ...m, id: "01-0000-00" }, 0), "Standing idle");
-reviewState.labels.set(m.id + "/" + clips[0], {
+assert.equal(displayMotion(model, 0), "Standing idle (inferred)");
+assert.equal(displayMotion({ ...model, id: "01-0000-00" }, 0), "Standing idle");
+reviewState.labels.set(model.id + "/" + clips[0], {
   name: "My label",
   tags: "",
   description: "",
   confirmed: true,
 });
-assert.equal(displayMotion(m, 0), "My label");
+assert.equal(displayMotion(model, 0), "My label");
 
 // Same archive pair, four distinct contexts. A prop name must never be
 // copied simply because its motion is shared.

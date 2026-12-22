@@ -18,7 +18,7 @@ export function createPackageJobs(studio: StudioController) {
     studio.update();
     try {
       const result = await verifyPack(
-        studio.cat,
+        studio.catalog,
         project,
         config,
         new Uint8Array(await file.arrayBuffer()),
@@ -54,7 +54,7 @@ export function createPackageJobs(studio: StudioController) {
     studio.update();
     try {
       const result = await buildPack(
-        studio.cat,
+        studio.catalog,
         project,
         config,
         controller.signal,

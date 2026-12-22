@@ -3,7 +3,7 @@ import type { Layer, Data, Asset, Project } from "./types.ts";
 // The first enabled pack with a match wins. Never borrow a disabled pack.
 type LayerCatalog = { pack?: string; data: Data; list: Asset[] };
 export class PackStack {
-  cat: LayerCatalog;
+  catalog: LayerCatalog;
   local: Map<string, Layer>;
   primary?: string;
   defaultOrder: string[];
@@ -12,11 +12,11 @@ export class PackStack {
   disabled!: string[];
   missing!: string[];
   available!: Layer[];
-  constructor(cat: LayerCatalog) {
-    this.cat = cat;
+  constructor(catalog: LayerCatalog) {
+    this.catalog = catalog;
     this.local = new Map<string, Layer>();
-    this.primary = cat.pack;
-    const data = cat.data;
+    this.primary = catalog.pack;
+    const data = catalog.data;
     if (data.packId)
       this.add({
         id: data.packId,
@@ -33,7 +33,7 @@ export class PackStack {
     if (layer?.selected && layer.id) this.local.set(layer.id, layer);
   }
   apply(project?: Project | null) {
-    const data = this.cat.data;
+    const data = this.catalog.data;
     const order = project?.packs || this.defaultOrder;
     this.order = order;
     this.disabled = project?.disabledPacks || [];
@@ -46,41 +46,43 @@ export class PackStack {
       selected: Record<string, string> = {},
       matches: Record<string, string[]> = {},
       changed = new Set<string>();
-    for (const r of this.cat.list) {
-      if (!r.hashes?.length) continue;
-      const k = r.image;
+    for (const row of this.catalog.list) {
+      if (!row.hashes?.length) continue;
+      const image = row.image;
       const hits = this.available.filter(
-        (pack) => pack.selected[k] && r.hashes.includes(pack.selected[k]),
+        (pack) =>
+          pack.selected[image] && row.hashes.includes(pack.selected[image]),
       );
       const winner = hits[0];
       const from = winner?.id;
-      const key = "hd/" + k;
-      r.winner = from;
-      r.candidates = hits.map((p) => ({
-        id: p.id,
-        name: p.name,
-        hash: p.selected[k],
+      const key = "hd/" + image;
+      row.winner = from;
+      row.candidates = hits.map((pack) => ({
+        id: pack.id,
+        name: pack.name,
+        hash: pack.selected[image],
       }));
-      r.hd = winner?.selected[k];
-      r.search = r.search?.replace(
+      row.hd = winner?.selected[image];
+      row.search = row.search?.replace(
         / (?:hd|original) material\b/,
         winner ? " hd material" : " original material",
       );
       if (winner) {
-        selected[k] = winner.selected[k];
-        matches[k] = winner.matches?.[k] || [winner.selected[k]];
-        files[key] = from === this.primary ? key : "layer-" + from + "-" + k;
+        selected[image] = winner.selected[image];
+        matches[image] = winner.matches?.[image] || [winner.selected[image]];
+        files[key] =
+          from === this.primary ? key : "layer-" + from + "-" + image;
       }
       if (!Array.isArray(data.png) && data.png) {
         if (winner) data.png[key] = true;
         else delete data.png[key];
       }
-      if (this.files[key] !== files[key]) changed.add(k);
+      if (this.files[key] !== files[key]) changed.add(image);
     }
     if (changed.size) {
-      for (const m of Object.values(data.items)) {
-        if (m.materials.some((k) => changed.has(k)))
-          m.hd = m.materials.filter((k) => selected[k]).length;
+      for (const item of Object.values(data.items)) {
+        if (item.materials.some((image) => changed.has(image)))
+          item.hd = item.materials.filter((image) => selected[image]).length;
       }
     }
     this.files = data.hdFiles = files;
@@ -92,6 +94,6 @@ export class PackStack {
     return this.files[key] || key;
   }
   get conflicts() {
-    return this.cat.list.filter((r) => r.candidates?.length > 1);
+    return this.catalog.list.filter((row) => row.candidates?.length > 1);
   }
 }

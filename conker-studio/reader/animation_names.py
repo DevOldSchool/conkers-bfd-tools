@@ -64,8 +64,8 @@ REVIEWED = {
 }
 
 
-def require(ok, message):
-    if not ok:
+def require(condition, message):
+    if not condition:
         raise ValueError(message)
 
 
@@ -89,39 +89,42 @@ def reference(decomp, dest):
             "src/game/game_79F10.c",
         ]
     )
-    with zipfile.ZipFile(io.BytesIO(archive)) as z:
-        for path in z.namelist():
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        for path in bundle.namelist():
             if path.endswith((".py", ".json", ".c")):
-                z.extract(path, dest)
+                bundle.extract(path, dest)
     sys.path.insert(0, str(dest))
 
 
 class Game:
     def __init__(self, rom_path, ref):
-        from scripts import model_assets as m
+        from scripts import model_assets
         from scripts import model_attachment_events as props
         from scripts import rzip_archive as rzip
 
-        path, layout = m.resolve_rom("us", rom_path.resolve())
+        path, layout = model_assets.resolve_rom("us", rom_path.resolve())
         rom, _ = rzip.read_rom(path)
         require(rzip.rom_sha1(rom) in layout["normalized_sha1"], "Expected US ROM")
         game = rzip.game_archive(rom, layout["game_start"], layout["game_end"])
         self.game, self.layout, self.ref = game, layout, ref
-        banks = {b.index: b for b in m.parse_asset_banks(rom, layout["asset_table"])}
+        banks = {bank.index: bank for bank in model_assets.parse_asset_banks(rom, layout["asset_table"])}
         self.payloads = {}
-        for entry in m.parse_asset_entries(rom, banks[15]):
+        for entry in model_assets.parse_asset_entries(rom, banks[15]):
             raw = rom[entry.start : entry.end]
-            self.payloads[entry.index] = m.decode_rzip_chunk(raw).data if entry.compressed else raw
-        self.routes = {k: m.parse_character_animation_route_table(x) for k, x in self.payloads.items()}
-        _, self.tables = m.character_animation_group_routes(game.data, layout["game_data_vram"])
-        self.attachments = props.report(m, rom, layout, game)["events"]
+            self.payloads[entry.index] = model_assets.decode_rzip_chunk(raw).data if entry.compressed else raw
+        self.routes = {
+            table: model_assets.parse_character_animation_route_table(payload)
+            for table, payload in self.payloads.items()
+        }
+        _, self.tables = model_assets.character_animation_group_routes(game.data, layout["game_data_vram"])
+        self.attachments = props.report(model_assets, rom, layout, game)["events"]
         self.archives = {}
         # func_15084D00 and func_1503D5F0 group models independently.
-        for i in range(7):
-            ptr = self.read(0x80087240 + 4 * i)
-            for j in range(1, self.read(0x8009D954 + i, "B")):
-                self.archives[self.read(ptr + j, "B")] = self.read(ptr, "B")
-        for op, address in {
+        for group in range(7):
+            ptr = self.read(0x80087240 + 4 * group)
+            for member in range(1, self.read(0x8009D954 + group, "B")):
+                self.archives[self.read(ptr + member, "B")] = self.read(ptr, "B")
+        for opcode, address in {
             1: 0x1506BCA0,
             7: 0x1506BEDC,
             9: 0x1506BF5C,
@@ -132,7 +135,7 @@ class Game:
             106: 0x15072E38,
             160: 0x15074840,
         }.items():
-            require(self.read(0x800863FC + 4 * op) == address, f"Unexpected event {op}")
+            require(self.read(0x800863FC + 4 * opcode) == address, f"Unexpected event {opcode}")
 
     def read(self, ptr, fmt="I"):
         return struct.unpack_from(">" + fmt, self.game.data, ptr - self.layout["game_data_vram"])[0]
@@ -154,24 +157,24 @@ class Game:
     def selections(self):
         """Intersect control records with playable keys. Don't renumber holes."""
         layouts, _ = json.loads((VIEWER / "src-tauri/src/native/us.json").read_text())
-        direct = {n: clips for bank, n, seg, *_, clips in layouts if bank == 1 and seg == 0 and clips}
-        for n, clips in direct.items():
-            table = self.tables.get(n, n)
+        direct = {model: clips for bank, model, seg, *_, clips in layouts if bank == 1 and seg == 0 and clips}
+        for model, clips in direct.items():
+            table = self.tables.get(model, model)
             for pair, *_, key in clips:
                 if "_anim_" in key:
                     logical = int(key.rsplit("_", 1)[1])
                     require(self.routes[table][logical]["pair_index"] == pair, key)
-                    yield n, n, table, logical, pair
-        for n, archive in self.archives.items():
+                    yield model, model, table, logical, pair
+        for model, archive in self.archives.items():
             pairs = {clip[0] for clip in direct[archive]}
-            table = self.tables.get(n, n)
-            if n == 122:
+            table = self.tables.get(model, model)
+            if model == 122:
                 require(table not in self.routes or not self.routes[table], "Unexpected preview routes")
                 continue
             for row in self.routes[table]:
                 pair = row["pair_index"]
                 if pair in pairs:
-                    yield n, archive, table, row["logical_animation_index"], pair
+                    yield model, archive, table, row["logical_animation_index"], pair
                 else:
                     require(archive == 0 and pair in (508, 761), f"Missing pair {archive}/{pair}")
 
@@ -229,8 +232,8 @@ def behavior_names(game, names, table):
     uses = defaultdict(set)
     for binding in record["behaviors"] or ():
         for command in record["programs"][binding["program"]]:
-            op = command.get("opcode")
-            if op not in BEHAVIORS:
+            opcode = command.get("opcode")
+            if opcode not in BEHAVIORS:
                 continue
             duration, arg, speed, flags = command["parameters"]
             logical = flags & 127
@@ -238,12 +241,12 @@ def behavior_names(game, names, table):
             # Speed 255 inherits speed, and 1 means 0.5 (often turn in place).
             if not duration or logical == 127 or logical >= len(game.routes[table]):
                 continue
-            if not (1 < speed < 255) and not (op == 145 and arg):
+            if not (1 < speed < 255) and not (opcode == 145 and arg):
                 continue
-            uses[logical].add(op)
+            uses[logical].add(opcode)
 
     for logical, ops in uses.items():
-        roles = {BEHAVIORS[op][1] for op in ops}
+        roles = {BEHAVIORS[opcode][1] for opcode in ops}
         if roles == {"away"}:
             label = "Move away from target"
         elif roles == {"target"}:
@@ -275,7 +278,7 @@ def responses(game, names, table):
                 selectors[logical].add(data[pos])
     for logical, slots in phases.items():
         label = {(0,): "Hit reaction", (1,): "Hit follow-through", (2,): "Hit reaction end"}
-        parts = ", ".join(str(n + 1) for n in sorted(slots))
+        parts = ", ".join(str(slot + 1) for slot in sorted(slots))
         kinds = ", ".join(map(str, sorted(selectors[logical])))
         names.add(
             table,
@@ -300,7 +303,7 @@ def responses(game, names, table):
                     priority=2,
                 )
         # Collision activations index records from 1. Zero only clears the slot.
-        attacks = {arg & 255 for op, arg in events if op == 7 and arg & 255}
+        attacks = {arg & 255 for opcode, arg in events if opcode == 7 and arg & 255}
         for slot in attacks:
             pos = collision + (slot - 1) * 40
             require(collision and pos + 40 <= len(data), f"Bad collision record {table}/{slot}")
@@ -314,8 +317,8 @@ def responses(game, names, table):
                     role=True,
                     priority=2,
                 )
-        feet = {arg for op, arg in events if op == 97}
-        steps = [arg for op, arg in events if op == 9 and arg in (8192, 8193)]
+        feet = {arg for opcode, arg in events if opcode == 97}
+        steps = [arg for opcode, arg in events if opcode == 9 and arg in (8192, 8193)]
         if {1, 2} <= feet and len(steps) >= 2:
             names.add(
                 table,
@@ -326,7 +329,7 @@ def responses(game, names, table):
                 role=True,
                 priority=1,
             )
-        if any(op == 11 for op, arg in events):
+        if any(opcode == 11 for opcode, arg in events):
             names.add(
                 table,
                 logical,
@@ -336,7 +339,7 @@ def responses(game, names, table):
                 role=True,
                 priority=3,
             )
-        if any(op == 1 and 0 < arg < 0x80000000 for op, arg in events):
+        if any(opcode == 1 and 0 < arg < 0x80000000 for opcode, arg in events):
             names.add(
                 table,
                 logical,
@@ -430,8 +433,8 @@ def prop_names(game, names):
             elif action in PROPS:
                 entry, proof, start, end, both = PROPS[action]
             elif action == 29:
-                op = "create" if created else "remove"
-                require(27 in actions.get((30, op), ()), "Dual weapon lost second hand")
+                change = "create" if created else "remove"
+                require(27 in actions.get((30, change), ()), "Dual weapon lost second hand")
                 entry, proof, start, end, both = 26, "Submachine", "Draw Uzis", "Put away Uzis", None
                 group = "Weapons"
             elif action == 8 and (9, 1598 if created else 1599) in timed:
@@ -544,9 +547,9 @@ def idle_names(game, names, table, attachments, labels):
             logical = int(value, 16)
             if name == "choice":
                 logical = frame(logical)
-            items = [int(x, 0) for x in re.findall(r"case ([\dxA-F]+)", conditions)]
-            label = next((weapons[i] for i in items if i in weapons), None)
-            item_text = " / ".join(f"0x{i:02X}" for i in items)
+            items = [int(literal, 0) for literal in re.findall(r"case ([\dxA-F]+)", conditions)]
+            label = next((weapons[item] for item in items if item in weapons), None)
+            item_text = " / ".join(f"0x{item:02X}" for item in items)
             names.add(
                 table,
                 logical,
@@ -595,8 +598,8 @@ def item_actions(game):
     with independent event evidence, never a nearby arbitrary constant.
     """
 
-    def word(pc):
-        return struct.unpack_from(">I", game.game.code, pc - game.layout["game_vram"])[0]
+    def word(address):
+        return struct.unpack_from(">I", game.game.code, address - game.layout["game_vram"])[0]
 
     require(
         word(0x15065B78) == 0x8C399880 and word(0x1506A56C) == 0x3265FFFF and word(0x1506A580) == 0x0D417994,
@@ -610,36 +613,39 @@ def item_actions(game):
     arms = sorted(starts)
     require(arms[-1] == 0x1506A4D8, "Unexpected switch end")
     for start, end in pairwise(arms):
-        for pc in range(start, end, 4):
-            if word(pc) >> 16 == 0x2413:  # addiu s3, zero, logical
-                actions[word(pc) & 0xFFFF].update(starts[start])
-            if word(pc) == 0x0D419076:  # jal func_150641D8
+        for address in range(start, end, 4):
+            if word(address) >> 16 == 0x2413:  # addiu s3, zero, logical
+                actions[word(address) & 0xFFFF].update(starts[start])
+            if word(address) == 0x0D419076:  # jal func_150641D8
                 # Two possible initial swings and the follow-up in the delay slot.
-                args = [word(pc + offset) for offset in (-8, -4, 4)]
-                require([x >> 16 for x in args] == [0x2405, 0x2406, 0x2407], "Unexpected melee arguments")
+                args = [word(address + offset) for offset in (-8, -4, 4)]
+                require(
+                    [instruction >> 16 for instruction in args] == [0x2405, 0x2406, 0x2407],
+                    "Unexpected melee arguments",
+                )
                 for position, arg in enumerate(args):
                     melee.setdefault(arg & 0xFFFF, (starts[start], position))
     return actions, melee
 
 
 def player_names(game, names, table, actions, melee):
-    for i, row in enumerate(game.routes[table]):
+    for logical, row in enumerate(game.routes[table]):
         pair = row["pair_index"]
         if pair in REVIEWED:
             group, label, *ids = REVIEWED[pair]
             evidence = "Reviewed Conker motion"
-            if i in ids:
+            if logical in ids:
                 evidence = "Observed Conker state"
             elif ids:
                 evidence = "Same motion as a reviewed Conker state"
             elif pair not in (1, 2):
                 evidence = "Weapon movement selector in func_15064B94"
-            names.add(table, i, group, label, evidence, observed=i in ids, priority=1)
-        timed = list(game.events(table, i))
+            names.add(table, logical, group, label, evidence, observed=logical in ids, priority=1)
+        timed = list(game.events(table, logical))
         if (90, 51) in timed and (90, 52) in timed and (160, 1) in timed:
             names.add(
                 table,
-                i,
+                logical,
                 "Weapons",
                 "Fire flamethrower",
                 "Flame effect 51 and control 52 shared with flamethrower action 75",
@@ -648,7 +654,7 @@ def player_names(game, names, table, actions, melee):
         if (9, 54) in timed and (11, 0) in timed:
             names.add(
                 table,
-                i,
+                logical,
                 "Weapons",
                 "Fire slingshot",
                 "Projectile mode 0 and slingshot sound 54 in func_1506CE6C",
@@ -656,14 +662,14 @@ def player_names(game, names, table, actions, melee):
         if (9, 54) in timed and (11, 1) in timed:
             names.add(
                 table,
-                i,
+                logical,
                 "Weapons",
                 "Fire slingshot variation",
                 "Projectile mode 1 and slingshot sound 54 in func_1506CE6C",
             )
-        items = actions.get(i, set())
-        if i in melee and (160, 1) in timed and any(op == 7 and x & 255 for op, x in timed):
-            kinds, slot = melee[i]
+        items = actions.get(logical, set())
+        if logical in melee and (160, 1) in timed and any(opcode == 7 and arg & 255 for opcode, arg in timed):
+            kinds, slot = melee[logical]
             if 0x22 in kinds:
                 label = "Chainsaw attack"
             elif 0x21 in kinds:
@@ -673,7 +679,7 @@ def player_names(game, names, table, actions, melee):
                 label = "Melee follow-up" if slot == 2 else "Melee swing"
             names.add(
                 table,
-                i,
+                logical,
                 "Weapons",
                 label,
                 "Melee selector func_150641D8 and timed contact damage",
@@ -682,7 +688,7 @@ def player_names(game, names, table, actions, melee):
         if 3 in items and timed.count((7, 3090)) > 1 and pair != 209:
             names.add(
                 table,
-                i,
+                logical,
                 "Actions",
                 "Pee variation",
                 "Item 3 and the repeated collision used in the regular pee animation",
@@ -690,7 +696,7 @@ def player_names(game, names, table, actions, melee):
         if 0x3B in items and timed.count((9, 8193)) >= 2:
             names.add(
                 table,
-                i,
+                logical,
                 "Movement",
                 "Shotgun run",
                 "Story shotgun branch and two running step sounds",
@@ -699,12 +705,12 @@ def player_names(game, names, table, actions, melee):
         if (9, 688) in timed and (9 in items or 0x39 in items):
             names.add(
                 table,
-                i,
+                logical,
                 "Weapons",
                 "Reload Uzis" if 9 in items else "Reload auto rifle",
                 "Weapon counter reset in func_15065A5C with mechanical sound 688",
             )
-        callbacks = {x for op, x in timed if op == 90}
+        callbacks = {arg for opcode, arg in timed if opcode == 90}
         for item, callback, label in [
             (9, 19, "Fire Uzis"),
             (0x38, 82, "Fire Tommy gun"),
@@ -725,7 +731,7 @@ def player_names(game, names, table, actions, melee):
                         label += " running"
                 names.add(
                     table,
-                    i,
+                    logical,
                     "Weapons",
                     label,
                     f"Item 0x{item:02X} in func_15065A5C and timed callback {callback}",
@@ -734,14 +740,18 @@ def player_names(game, names, table, actions, melee):
         if (105, 133) in timed or (106, 133) in timed:
             # The inspection label for 09/102 is inconclusive. Require the
             # same motion as the corresponding story shotgun attachment.
-            op = 105 if (105, 133) in timed else 106
-            same = [j for j, r in enumerate(game.routes[table]) if r["pair_index"] == pair]
-            if any((op, 137) in game.events(table, j) for j in same):
+            opcode = 105 if (105, 133) in timed else 106
+            same = [
+                candidate
+                for candidate, route in enumerate(game.routes[table])
+                if route["pair_index"] == pair
+            ]
+            if any((opcode, 137) in game.events(table, candidate) for candidate in same):
                 names.add(
                     table,
-                    i,
+                    logical,
                     "Weapons",
-                    "Draw shotgun" if op == 105 else "Put away shotgun",
+                    "Draw shotgun" if opcode == 105 else "Put away shotgun",
                     "Action 133 shares this motion with story shotgun action 137",
                     priority=4,
                 )
@@ -849,7 +859,10 @@ def write_report(path, targets):
                 "Other labeled routes for this motion",
             ]
         )
-        for archive, pair in sorted(motions, key=lambda k: (category(k) != "New specific", category(k), k)):
+        for archive, pair in sorted(
+            motions,
+            key=lambda motion: (category(motion) != "New specific", category(motion), motion),
+        ):
             best, *other = sorted(motions[archive, pair], key=rank)
             logical, group, label, level, proof, models = best
             confidence = "Confirmed on Conker only" if level == "Observed" and 0 in models else "Inferred"
@@ -864,8 +877,8 @@ def write_report(path, targets):
                     group,
                     confidence,
                     proof,
-                    ", ".join(f"01-{n:04}-00" for n in sorted(models)),
-                    " | ".join(f"{i:04} {name}" for i, _, name, *_ in other),
+                    ", ".join(f"01-{model:04}-00" for model in sorted(models)),
+                    " | ".join(f"{route:04} {name}" for route, _, name, *_ in other),
                 ]
             )
 
@@ -874,15 +887,18 @@ def catalog(game):
     names = Names()
     selections = list(game.selections())
     require(len(selections) == 20211, "Unexpected US route coverage")
-    require(len({(m, a, i) for m, a, t, i, p in selections}) == len(selections), "Duplicate target route")
-    for op, (handler, _) in BEHAVIORS.items():
-        require(game.read(0x80086730 + 4 * op) == handler, f"Unexpected AI command {op}")
-    for table in sorted({t for _, _, t, _, _ in selections}):
+    require(
+        len({(model, archive, logical) for model, archive, _, logical, _ in selections}) == len(selections),
+        "Duplicate target route",
+    )
+    for opcode, (handler, _) in BEHAVIORS.items():
+        require(game.read(0x80086730 + 4 * opcode) == handler, f"Unexpected AI command {opcode}")
+    for table in sorted({target_table for _, _, target_table, _, _ in selections}):
         behavior_names(game, names, table)
         responses(game, names, table)
     attachments, labels = prop_names(game, names)
     actions, melee = item_actions(game)
-    for table in sorted({t for _, a, t, _, _ in selections if a == 0}):
+    for table in sorted({target_table for _, archive, target_table, _, _ in selections if archive == 0}):
         idle_names(game, names, table, attachments, labels)
         player_names(game, names, table, actions, melee)
 
@@ -914,7 +930,7 @@ def catalog(game):
         index = groups.index(tuple(sorted(ids)))
         rows.append("    " + json.dumps([index, *key], ensure_ascii=False))
     lines.extend([",\n".join(rows), "  ]", "}", ""])
-    require({(0, p) for p in REVIEWED} <= specific, "Lost a reviewed pair")
+    require({(0, pair) for pair in REVIEWED} <= specific, "Lost a reviewed pair")
     print(
         f"{len(pairs)} distinct motions ({len(specific)} specific, {len(pairs - specific)} role only), "
         f"{len(pairs) - len(REVIEWED)} new. {len(direct)} direct, {selected} selections "

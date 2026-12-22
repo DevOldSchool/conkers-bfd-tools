@@ -15,8 +15,8 @@ const read = (key: string) =>
   readFileSync(
     key.startsWith("hd/") ? join(hd, key.slice(3)) : join(base, key),
   );
-const files = readdirSync(base).filter((s) =>
-  /^\d\d-\d{4}-\d\d\.json$/.test(s),
+const files = readdirSync(base).filter((name) =>
+  /^\d\d-\d{4}-\d\d\.json$/.test(name),
 );
 assert.equal(files.length, 1485);
 const testAll = process.env.ALL_MODELS;
@@ -29,11 +29,13 @@ for (const name of files) {
     continue;
   const model: CachedModel & Mesh = JSON.parse(read(name).toString());
   model.id = id;
-  const n = id === "01-0000-00" ? 2 : 0;
-  const clip = model.clips.length ? await playback(model, read)(n) : null;
-  const parts = model.parts.map((p) => ({
-    ...p,
-    hd: !!(p.image && hd && existsSync(join(hd, p.image))),
+  const clipIndex = id === "01-0000-00" ? 2 : 0;
+  const clip = model.clips.length
+    ? await playback(model, read)(clipIndex)
+    : null;
+  const parts = model.parts.map((part) => ({
+    ...part,
+    hd: !!(part.image && hd && existsSync(join(hd, part.image))),
   }));
   const data = await glb({ ...model, parts }, clip, true, read);
   const comparison = await compareGlb(model, data);
@@ -48,11 +50,12 @@ for (const name of files) {
     const changed = data.slice();
     const position =
       doc.accessors[doc.meshes[0].primitives[0].attributes.POSITION];
-    const pos = doc.bufferViews[position.bufferView];
-    const at = 28 + length + (pos.byteOffset || 0) + (position.byteOffset || 0);
+    const positionView = doc.bufferViews[position.bufferView];
+    const offset =
+      28 + length + (positionView.byteOffset || 0) + (position.byteOffset || 0);
     new DataView(changed.buffer).setFloat32(
-      at,
-      view.getFloat32(at, true) + 1,
+      offset,
+      view.getFloat32(offset, true) + 1,
       true,
     );
     assert((await compareGlb(model, changed)).changed > 0);
@@ -66,7 +69,9 @@ for (const name of files) {
   if (result.issues.numErrors && errors++ < 5)
     console.error(
       id,
-      result.issues.messages.filter((x) => x.severity === 0).slice(0, 2),
+      result.issues.messages
+        .filter((message) => message.severity === 0)
+        .slice(0, 2),
     );
   warnings += result.issues.numWarnings;
   validated++;

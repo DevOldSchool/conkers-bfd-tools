@@ -16,18 +16,18 @@ export function Button({
   active,
   primary,
   className = "",
-  ...attrs
+  ...attributes
 }: ButtonProps) {
   const studio = useStudio();
   const button = useRef<HTMLButtonElement>(null);
-  useRestoredFocus(button, !!attrs.disabled);
+  useRestoredFocus(button, !!attributes.disabled);
   return (
     <button
       ref={button}
       type="button"
       className={"studio-button " + className + (primary ? " primary" : "")}
       aria-pressed={active}
-      {...attrs}
+      {...attributes}
       onClick={onClick && ((event) => studio.run(() => onClick(event)))}
     >
       {icon && <Icon name={icon} />}

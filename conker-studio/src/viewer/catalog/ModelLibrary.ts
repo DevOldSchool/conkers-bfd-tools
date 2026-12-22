@@ -50,7 +50,7 @@ function modelFilters() {
   );
 }
 function modelLibrary(gallery = false) {
-  const n = allModelIds().length;
+  const modelCount = allModelIds().length;
   return `<section class="catalog ${gallery ? "browse" : ""}" aria-label="Model library">
   <div class="catalogHead">
    <div class="line"><h2>${gallery ? "Model gallery" : "Library"}<span class="count" id="count">${matchingModelIds().length}</span></h2>
@@ -59,78 +59,78 @@ function modelLibrary(gallery = false) {
    ${modelSearchBox()}${modelFilters()}
   </div>
   <div class="results" role="region" aria-label="Search results" tabindex="-1"></div>
-  <div class="catalogFoot">${viewerIcon("folder", 16)}<span>${escapeHtml(modelCatalog.source || "Local library")}</span><span>${formatNumber(n)} ${n === 1 ? "model" : "models"}</span></div>
+  <div class="catalogFoot">${viewerIcon("folder", 16)}<span>${escapeHtml(modelCatalog.source || "Local library")}</span><span>${formatNumber(modelCount)} ${modelCount === 1 ? "model" : "models"}</span></div>
  </section>`;
 }
 function modelResult(id: string, gallery: boolean) {
-  const on = id === viewerState.id,
-    fav = viewerState.stars.has(id);
+  const isSelected = id === viewerState.id,
+    isStarred = viewerState.stars.has(id);
   const sub = modelVariant(id);
-  return `<div class="asset ${on ? "chosen" : ""} ${fav ? "isFavorite" : ""}" data-id="${id}">
- <button class="row" data-do="select:${id}" ${pressedAttribute(on)} aria-label="${escapeHtml(modelLabel(id))}" title="${escapeHtml(modelTooltip(id))}">
+  return `<div class="asset ${isSelected ? "chosen" : ""} ${isStarred ? "isFavorite" : ""}" data-id="${id}">
+ <button class="row" data-do="select:${id}" ${pressedAttribute(isSelected)} aria-label="${escapeHtml(modelLabel(id))}" title="${escapeHtml(modelTooltip(id))}">
    <span class="thumb" data-thumb="${id}"></span>
    <span class="rowCopy"><strong>${escapeHtml(modelTitle(id))}</strong>
    ${sub ? '<span class="variant">' + escapeHtml(sub) + "</span>" : ""}
    ${modelName(id) === id ? "" : '<span class="code">' + formattedModelId(id) + "</span>"}${gallery ? coverageTag(id) : ""}</span>
-   ${on && gallery ? '<span class="chosenMark">' + viewerIcon("check", 14) + "</span>" : ""}
+   ${isSelected && gallery ? '<span class="chosenMark">' + viewerIcon("check", 14) + "</span>" : ""}
  </button>
- ${viewerButton("star:" + id, "star", (fav ? "Unstar " : "Star ") + modelTitle(id), "star", pressedAttribute(fav))}</div>`;
+ ${viewerButton("star:" + id, "star", (isStarred ? "Unstar " : "Star ") + modelTitle(id), "star", pressedAttribute(isStarred))}</div>`;
 }
 let thumbnailObserver: IntersectionObserver;
 const pageSize = 60;
 let pageOffset = 0,
   listingKey = "";
 const thumbnailCache = new Map<string, Promise<string>>();
-async function renderModelThumbnail(el: HTMLElement) {
-  const id = el.dataset.thumb,
+async function renderModelThumbnail(element: HTMLElement) {
+  const id = element.dataset.thumb,
     token = viewerRequests.thumbnail;
-  if (!id || !el.isConnected) return;
+  if (!id || !element.isConnected) return;
   if (thumbnailCache.size >= 240 && !thumbnailCache.has(id))
     thumbnailCache.delete(thumbnailCache.keys().next().value!);
   if (!thumbnailCache.has(id))
     thumbnailCache.set(
       id,
       (async () => {
-        const lib = modelCatalog,
-          m = await loadViewerModel(id);
-        if (lib !== modelCatalog) return "";
-        const [yaw, pitch, n = 0, f = 4] = preset(id);
-        const clip = m.rec.clips.length
+        const catalog = modelCatalog,
+          model = await loadViewerModel(id);
+        if (catalog !== modelCatalog) return "";
+        const [yaw, pitch, clipIndex = 0, frame = 4] = preset(id);
+        const clip = model.rec.clips.length
           ? await loadAnimationClip(
-              m,
-              Math.min(n, m.rec.clips.length - 1),
+              model,
+              Math.min(clipIndex, model.rec.clips.length - 1),
             ).catch(() => null)
           : null;
 
-        if (lib !== modelCatalog) return "";
-        const g = computeMeshPose(
-            m,
+        if (catalog !== modelCatalog) return "";
+        const pose = computeMeshPose(
+            model,
             clip,
-            clip ? Math.min(f, clip.frames - 1) : 0,
+            clip ? Math.min(frame, clip.frames - 1) : 0,
           ),
-          c = document.createElement("canvas");
-        c.width = 350;
-        c.height = 310;
-        drawSoftwareMesh(c, g, fitCamera(g, { yaw, pitch }), {
+          canvas = document.createElement("canvas");
+        canvas.width = 350;
+        canvas.height = 310;
+        drawSoftwareMesh(canvas, pose, fitCamera(pose, { yaw, pitch }), {
           hd: false,
           margin: 0.92,
         });
-        return c.toDataURL();
+        return canvas.toDataURL();
       })(),
     );
   try {
     const url = await thumbnailCache.get(id);
-    if (el.isConnected && url && viewerRequests.thumbnail === token)
-      el.innerHTML = `<img alt="" src="${url}" draggable="false">`;
+    if (element.isConnected && url && viewerRequests.thumbnail === token)
+      element.innerHTML = `<img alt="" src="${url}" draggable="false">`;
   } catch {
-    if (el.isConnected) el.innerHTML = viewerIcon("cube", 22);
+    if (element.isConnected) element.innerHTML = viewerIcon("cube", 22);
   }
 }
 function renderModelResults(preserve = true) {
-  const el = $(".catalog .results");
-  if (!el) return;
-  const gallery = el.closest(".browse") !== null;
-  const y = preserve ? el.scrollTop : 0;
+  const grid = $(".catalog .results");
+  if (!grid) return;
+  const gallery = grid.closest(".browse") !== null;
+  const y = preserve ? grid.scrollTop : 0;
   const ids = matchingModelIds();
   $("#count").textContent = formatNumber(ids.length);
   const key = [
@@ -151,43 +151,44 @@ function renderModelResults(preserve = true) {
     Math.max(0, Math.ceil(ids.length / pageSize) - 1) * pageSize,
   );
   const end = Math.min(ids.length, pageOffset + pageSize);
-  el.parentElement!.querySelector(".paging")?.remove();
+  grid.parentElement!.querySelector(".paging")?.remove();
   if (ids.length > pageSize)
-    el.insertAdjacentHTML(
+    grid.insertAdjacentHTML(
       "afterend",
       `<nav class="paging" aria-label="Model pages">
  ${viewerButton("page:-1", "", "Previous models", "soft", pageOffset ? "" : "disabled", "‹")}
  <span>${formatNumber(pageOffset + 1)}–${formatNumber(end)} of ${formatNumber(ids.length)}</span>
  ${viewerButton("page:1", "", "Next models", "soft", end === ids.length ? "disabled" : "", "›")}</nav>`,
     );
-  el.innerHTML = ids.length
+  grid.innerHTML = ids.length
     ? ids
         .slice(pageOffset, end)
         .map((id) => modelResult(id, gallery))
         .join("")
     : `<div class="empty">${viewerIcon(viewerState.filter === "stars" ? "star" : "search", 26)}<strong>${viewerState.filter === "stars" && !viewerState.stars.size ? "No starred models" : "No matches"}</strong><p>${viewerState.filter === "stars" && !viewerState.stars.size ? "Use the star beside a model to save it here." : "Try a different name, bank or entry."}</p>${viewerButton("clearAll", "", "Show all models", "soft", "", "Show all models")}</div>`;
-  el.scrollTop = y;
-  updateModelTabStops(el);
+  grid.scrollTop = y;
+  updateModelTabStops(grid);
   thumbnailObserver?.disconnect();
   thumbnailObserver = new IntersectionObserver(
     (entries) => {
-      for (const e of entries)
-        if (e.isIntersecting) {
-          thumbnailObserver.unobserve(e.target);
-          renderModelThumbnail(e.target as HTMLElement);
+      for (const entry of entries)
+        if (entry.isIntersecting) {
+          thumbnailObserver.unobserve(entry.target);
+          renderModelThumbnail(entry.target as HTMLElement);
         }
     },
-    { root: el, rootMargin: "180px 0px" },
+    { root: grid, rootMargin: "180px 0px" },
   );
-  $$(".thumb", el).forEach((t) => thumbnailObserver.observe(t));
+  $$(".thumb", grid).forEach((element) => thumbnailObserver.observe(element));
   announce(ids.length + " matching models");
 }
-function updateModelTabStops(el: HTMLElement) {
-  const items = $$(".asset", el);
-  const current = items.find((x) => x.classList.contains("chosen")) || items[0];
+function updateModelTabStops(list: HTMLElement) {
+  const items = $$(".asset", list);
+  const current =
+    items.find((element) => element.classList.contains("chosen")) || items[0];
   for (const row of items)
-    for (const b of row.children as HTMLCollectionOf<HTMLElement>)
-      b.tabIndex = row === current ? 0 : -1;
+    for (const element of row.children as HTMLCollectionOf<HTMLElement>)
+      element.tabIndex = row === current ? 0 : -1;
 }
 
 function changeCatalogPage(delta: number) {
@@ -195,16 +196,16 @@ function changeCatalogPage(delta: number) {
   renderModelResults(false);
 }
 function redrawCatalog() {
-  const el = $(".catalog"),
+  const list = $(".catalog"),
     active = (document.activeElement as HTMLElement | null)?.dataset.do;
-  if (!el) return;
-  el.outerHTML = modelLibrary(el.classList.contains("browse"));
+  if (!list) return;
+  list.outerHTML = modelLibrary(list.classList.contains("browse"));
   renderModelResults(false);
   if (panelLayout.axes.library && $("#desk .catalog"))
     $("#desk .catalog").id = "pane-library";
   if (active)
     $$(".catalog button")
-      .find((b) => b.dataset.do === active)
+      .find((element) => element.dataset.do === active)
       ?.focus({ preventScroll: true });
 }
 

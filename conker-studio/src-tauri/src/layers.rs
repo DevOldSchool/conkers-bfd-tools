@@ -37,7 +37,9 @@ pub fn load(
         ensure!(
             Path::new(image).file_name() == Some(image.as_ref())
                 && image.ends_with(".png")
-                && allowed.get(image).is_some_and(|v| v.contains(hash)),
+                && allowed
+                    .get(image)
+                    .is_some_and(|hashes| hashes.contains(hash)),
             "Unrecognised image mapping"
         );
         assets
@@ -81,7 +83,7 @@ pub async fn attach_pack(
             .join("tools.cbfd.viewer/layers.json");
         let mut paths: BTreeMap<String, PathBuf> = fs::read(&config)
             .ok()
-            .and_then(|s| serde_json::from_slice(&s).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         let save = picked.is_some();
         let path = picked
@@ -97,5 +99,5 @@ pub async fn attach_pack(
     })
     .await
     .map_err(|_| "Pack import interrupted".to_owned())?
-    .map_err(|e| e.to_string())
+    .map_err(|error| error.to_string())
 }

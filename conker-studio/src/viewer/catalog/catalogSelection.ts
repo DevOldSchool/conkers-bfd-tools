@@ -33,15 +33,15 @@ async function chooseViewerSources() {
       studio.stopAudio?.();
       studio.update();
     }
-    const lib = await window.nativeViewer.catalog(true);
-    if (lib) {
-      if (!studio) Object.assign(initialCatalog, lib);
-      await replaceViewerCatalog(studio ? lib : initialCatalog);
-      await studio?.reindex(lib);
-      showLoadTime(lib);
+    const catalog = await window.nativeViewer.catalog(true);
+    if (catalog) {
+      if (!studio) Object.assign(initialCatalog, catalog);
+      await replaceViewerCatalog(studio ? catalog : initialCatalog);
+      await studio?.reindex(catalog);
+      showLoadTime(catalog);
     }
-  } catch (e) {
-    showNotice(String(e));
+  } catch (error) {
+    showNotice(String(error));
   } finally {
     if (studio) {
       studio.busy = false;
@@ -49,16 +49,16 @@ async function chooseViewerSources() {
     }
   }
 }
-async function replaceViewerCatalog(lib: ViewerCatalog) {
+async function replaceViewerCatalog(catalog: ViewerCatalog) {
   const id = viewerState.id;
-  for (const v of textureCache.values())
-    v.then((pic) => {
-      if (pic?.src?.startsWith("blob:")) URL.revokeObjectURL(pic.src!);
+  for (const texture of textureCache.values())
+    texture.then((image) => {
+      if (image?.src?.startsWith("blob:")) URL.revokeObjectURL(image.src!);
     });
 
   viewerRequests.thumbnail++;
   thumbnailCache.clear();
-  setCatalog(lib);
+  setCatalog(catalog);
   viewerState.query = "";
   viewerState.bank = viewerState.filter = "all";
   reviewState.coverage = "all";

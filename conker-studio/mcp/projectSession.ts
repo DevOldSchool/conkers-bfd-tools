@@ -35,7 +35,7 @@ export class ProjectSession {
     return this.session;
   }
   openFile(project: Project, savedFileHash: string) {
-    this.session = new Session(this.library.cat!, project);
+    this.session = new Session(this.library.catalog!, project);
     this.savedFileHash = savedFileHash;
     this.pendingPreview = null;
   }
@@ -109,7 +109,7 @@ export class ProjectSession {
       configs: project.configs,
       packs: project.packs,
       disabledPacks: project.disabledPacks,
-      missingPacks: this.library.cat!.layers.missing,
+      missingPacks: this.library.catalog!.layers.missing,
       undo: this.options.connect
         ? this.desktopHistory.undo
         : this.session.undo.at(-1)?.label,
@@ -135,11 +135,15 @@ export class ProjectSession {
       if (!value.current) this.session = null;
     }
     if (value.current) {
-      this.session = new Session(this.library.cat!, value.current, value.saved);
+      this.session = new Session(
+        this.library.catalog!,
+        value.current,
+        value.saved,
+      );
       this.desktopHistory = { undo: value.undo, redo: value.redo };
     }
-    this.library.cat!.syncDrafts(this.session?.current);
-    this.library.cat!.layers.apply(this.session?.current);
+    this.library.catalog!.syncDrafts(this.session?.current);
+    this.library.catalog!.layers.apply(this.session?.current);
     return value;
   }
   requireRevision(input: { project?: string; revision?: number }) {

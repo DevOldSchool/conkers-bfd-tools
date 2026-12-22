@@ -6,7 +6,7 @@ import { useState } from "react";
 import { walk } from "../scenes/logic.ts";
 
 export function ReferenceGraph({ id }: { id: string }) {
-  const c = useStudio(),
+  const studio = useStudio(),
     [direction, set] = useState<"incoming" | "outgoing">("outgoing"),
     [open, expand] = useState(new Set([id])),
     [query, filter] = useState("");
@@ -14,23 +14,23 @@ export function ReferenceGraph({ id }: { id: string }) {
   const seen = new Set([id]);
   let remaining = 120;
   function node(key: string, depth: number) {
-    const edges = walk(c.cat, key, { direction, query, limit: 50 });
+    const edges = walk(studio.catalog, key, { direction, query, limit: 50 });
     const result = [];
-    for (const [i, e] of edges.results.entries()) {
+    for (const [i, edge] of edges.results.entries()) {
       if (remaining-- <= 0) break;
-      const child = e[prop],
+      const child = edge[prop],
         repeated = seen.has(child);
       seen.add(child);
       const children =
         !repeated &&
-        !e.missing &&
+        !edge.missing &&
         depth < 5 &&
-        c.cat.refs(child)[direction].length > 0;
+        studio.catalog.refs(child)[direction].length > 0;
       result.push(
         <li key={child + i}>
           <small>
-            {e.role} · {e.evidence}
-            {e.missing
+            {edge.role} · {edge.evidence}
+            {edge.missing
               ? " · Missing target"
               : repeated
                 ? " · Already listed"
@@ -42,9 +42,9 @@ export function ReferenceGraph({ id }: { id: string }) {
                 aria-label={"Expand " + child}
                 active={open.has(child)}
                 onClick={() => {
-                  const n = new Set(open);
-                  n.has(child) ? n.delete(child) : n.add(child);
-                  expand(n);
+                  const next = new Set(open);
+                  next.has(child) ? next.delete(child) : next.add(child);
+                  expand(next);
                 }}
               >
                 {open.has(child) ? "−" : "+"}
@@ -52,8 +52,8 @@ export function ReferenceGraph({ id }: { id: string }) {
             )}
             <AssetLink
               id={child}
-              part={e.part}
-              time={prop === "from" ? e.time : undefined}
+              part={edge.part}
+              time={prop === "from" ? edge.time : undefined}
             />
           </div>
           {children && open.has(child) && node(child, depth + 1)}
@@ -81,9 +81,9 @@ export function ReferenceGraph({ id }: { id: string }) {
         type="search"
         value={query}
         placeholder="Role, source, evidence or target"
-        onChange={(e) => filter(e.target.value)}
+        onChange={(event) => filter(event.target.value)}
       />
-      <b>{c.cat.get(id).label}</b>
+      <b>{studio.catalog.get(id).label}</b>
       {node(id, 1)}
       <small>
         Expand up to five steps. Repeated records link to the same asset.

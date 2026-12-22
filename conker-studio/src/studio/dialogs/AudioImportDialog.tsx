@@ -16,40 +16,40 @@ type SoundRow = {
   issue?: string;
 };
 export function AudioImportDialog() {
-  const c = useStudio(),
+  const studio = useStudio(),
     file = useRef<HTMLInputElement>(null),
     [rows, set] = useState<SoundRow[]>([]),
     [busy, working] = useState(false),
-    [revision, record] = useState(c.project);
+    [revision, record] = useState(studio.project);
   async function inspect(files: File[]) {
     if (!files.length) return;
     if (
       files.length > 128 ||
-      files.reduce((n, f) => n + f.size, 0) > 80 * 1024 * 1024
+      files.reduce((total, file) => total + file.size, 0) > 80 * 1024 * 1024
     )
       throw Error("Select up to 128 WAV files totalling 80 MiB");
     working(true);
-    record(c.project);
+    record(studio.project);
     try {
       const items = [];
-      for (const f of files) {
-        const key = f.name
+      for (const file of files) {
+        const key = file.name
           .replace(/\.wav$/i, "")
           .toLowerCase()
           .replaceAll("-", ":");
         try {
-          const r = c.cat.audioSource(key);
-          if (!r) throw Error("Unknown audio source");
-          if (f.size > 24 * 1024 * 1024) throw Error("WAV exceeds 24 MiB");
+          const row = studio.catalog.audioSource(key);
+          if (!row) throw Error("Unknown audio source");
+          if (file.size > 24 * 1024 * 1024) throw Error("WAV exceeds 24 MiB");
           const value = await audioEdit(
-            r,
-            new Uint8Array(await f.arrayBuffer()),
+            row,
+            new Uint8Array(await file.arrayBuffer()),
           );
-          items.push({ name: f.name, row: r, value, checked: true });
-        } catch (e) {
+          items.push({ name: file.name, row, value, checked: true });
+        } catch (error) {
           items.push({
-            name: f.name,
-            issue: e instanceof Error ? e.message : String(e),
+            name: file.name,
+            issue: error instanceof Error ? error.message : String(error),
           });
         }
       }
@@ -59,8 +59,8 @@ export function AudioImportDialog() {
     }
   }
   const chosen = rows.filter(isSelected),
-    conflict = chosen.some((x) =>
-      chosen.some((y) => x !== y && y.row.id === x.row.id),
+    conflict = chosen.some((item) =>
+      chosen.some((other) => item !== other && other.row.id === item.row.id),
     );
   return (
     <>
@@ -75,39 +75,45 @@ export function AudioImportDialog() {
         type="file"
         multiple
         accept="audio/wav,.wav"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          c.run(() => c.attempt("import", () => inspect(files)));
-          e.target.value = "";
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          studio.run(() => studio.attempt("import", () => inspect(files)));
+          event.target.value = "";
         }}
       />
       <Button disabled={busy} onClick={() => file.current?.click()}>
         {busy ? "Inspecting…" : "Select WAVs…"}
       </Button>
-      {rows.map((x, i) => (
+      {rows.map((item, i) => (
         <div key={i} className="record-card">
           <Checkbox
-            disabled={!x.value}
-            checked={!!x.checked}
+            disabled={!item.value}
+            checked={!!item.checked}
             onChange={(checked) =>
-              set(rows.map((r) => (r === x ? { ...r, checked } : r)))
+              set(
+                rows.map((candidate) =>
+                  candidate === item ? { ...candidate, checked } : candidate,
+                ),
+              )
             }
           >
-            {x.name}
+            {item.name}
           </Checkbox>
-          {x.issue || !x.row || !x.value ? (
-            <p className="warning-message">{x.issue}</p>
+          {item.issue || !item.row || !item.value ? (
+            <p className="warning-message">{item.issue}</p>
           ) : (
             <>
               <small>
-                {x.row.id} · {x.value.channels} ch · {x.value.rate} Hz
+                {item.row.id} · {item.value.channels} ch · {item.value.rate} Hz
               </small>
               <PropertyRow label="Duration">
-                {(x.row.frames / x.row.rate).toFixed(3)} →{" "}
-                {(x.value.frames / x.row.rate).toFixed(3)} s
+                {(item.row.frames / item.row.rate).toFixed(3)} →{" "}
+                {(item.value.frames / item.row.rate).toFixed(3)} s
               </PropertyRow>
-              {x.row.cues?.length > 0 && (
-                <p>Review {x.row.cues.length} callback times after staging.</p>
+              {item.row.cues?.length > 0 && (
+                <p>
+                  Review {item.row.cues.length} callback times after staging.
+                </p>
               )}
             </>
           )}
@@ -116,25 +122,32 @@ export function AudioImportDialog() {
       {conflict && (
         <p className="warning-message">Choose one WAV per source.</p>
       )}
-      {revision !== c.project && (
+      {revision !== studio.project && (
         <p>Revision changed. Select the files again.</p>
       )}
       <Button
         primary
         disabled={
-          !chosen.length || busy || c.busy || conflict || revision !== c.project
+          !chosen.length ||
+          busy ||
+          studio.busy ||
+          conflict ||
+          revision !== studio.project
         }
         onClick={async () => {
           if (
-            await c.edit(
+            await studio.edit(
               "Audio · " + chosen.length + " previews",
-              chosen.map((x) => ({ target: x.row.id, value: x.value })),
+              chosen.map((item) => ({
+                target: item.row.id,
+                value: item.value,
+              })),
               revision,
             )
           ) {
-            c.open(null);
-            await c.go(chosen[0].row.id);
-            c.set({ audioLayer: "Project", audioTemp: null, range: null });
+            studio.open(null);
+            await studio.go(chosen[0].row.id);
+            studio.set({ audioLayer: "Project", audioTemp: null, range: null });
           }
         }}
       >

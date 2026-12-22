@@ -48,18 +48,18 @@ impl Session {
     }
 }
 fn discover(mut saved: Sources, roots: &[PathBuf]) -> Sources {
-    if !saved.rom.as_ref().is_some_and(|p| p.is_file()) {
+    if !saved.rom.as_ref().is_some_and(|path| path.is_file()) {
         saved.rom = roots
             .iter()
-            .map(|r| r.join("conker_us.z64"))
-            .find(|p| p.is_file())
+            .map(|root| root.join("conker_us.z64"))
+            .find(|path| path.is_file())
     }
     if saved.original {
         saved.pack = None
     } else if !saved
         .pack
         .as_ref()
-        .is_some_and(|p| p.is_file() || p.join("rt64.json").is_file())
+        .is_some_and(|path| path.is_file() || path.join("rt64.json").is_file())
     {
         saved.pack = None;
         for root in roots {
@@ -69,22 +69,24 @@ fn discover(mut saved: Sources, roots: &[PathBuf]) -> Sources {
                     .into_iter()
                     .flatten()
                     .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        if p.file_name()
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        if path
+                            .file_name()
                             .unwrap_or_default()
                             .to_string_lossy()
                             .starts_with('.')
                         {
                             return false;
                         }
-                        let ext = p
+                        let extension = path
                             .extension()
                             .unwrap_or_default()
                             .to_string_lossy()
                             .to_ascii_lowercase();
-                        (p.is_file() && (ext == "rtz" || dir == "texture_packs" && ext == "zip"))
-                            || dir == "texture_packs" && p.join("rt64.json").is_file()
+                        (path.is_file()
+                            && (extension == "rtz" || dir == "texture_packs" && extension == "zip"))
+                            || dir == "texture_packs" && path.join("rt64.json").is_file()
                     })
                     .collect();
                 if !packs.is_empty() {
@@ -98,7 +100,7 @@ fn discover(mut saved: Sources, roots: &[PathBuf]) -> Sources {
                 } else {
                     saved.pack = packs
                         .into_iter()
-                        .find(|p| p.file_name().unwrap_or_default() == "conkers-hd.rtz")
+                        .find(|path| path.file_name().unwrap_or_default() == "conkers-hd.rtz")
                 }
                 break;
             }
@@ -123,7 +125,7 @@ pub fn texture_pack_folder() -> Result<PathBuf, String> {
 fn defaults(session: &Session) -> Result<Sources, String> {
     let saved = fs::read(session.config()?)
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
     let mut roots = Vec::new();
     if let Some(dir) = recomp_data() {
@@ -210,9 +212,9 @@ pub async fn sources(
             *state.draft.lock().unwrap() = defaults(&state)?;
         }
     } else if action == "original" {
-        let mut s = state.draft.lock().unwrap();
-        s.pack = None;
-        s.original = true;
+        let mut draft = state.draft.lock().unwrap();
+        draft.pack = None;
+        draft.original = true;
     } else {
         let dialog = rfd::AsyncFileDialog::new();
         let picked = match action.as_str() {
@@ -240,27 +242,27 @@ pub async fn sources(
         };
         if let Some(file) = picked {
             let mut path = file.path().to_owned();
-            let mut s = state.draft.lock().unwrap();
+            let mut draft = state.draft.lock().unwrap();
             if action == "rom" {
-                s.rom = Some(path)
+                draft.rom = Some(path)
             } else {
-                if path.file_name().is_some_and(|n| n == "rt64.json") {
+                if path.file_name().is_some_and(|name| name == "rt64.json") {
                     path.pop();
                 }
-                s.pack = Some(path);
-                s.original = false;
+                draft.pack = Some(path);
+                draft.original = false;
             }
         }
     }
-    let s = state.draft.lock().unwrap();
-    let name = |p: &PathBuf| {
-        p.file_name()
+    let draft = state.draft.lock().unwrap();
+    let name = |path: &PathBuf| {
+        path.file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned()
     };
     Ok(
-        json!({"rom":s.rom.as_ref().map(name),"pack":s.pack.as_ref().map(name),"original":s.original}),
+        json!({"rom":draft.rom.as_ref().map(name),"pack":draft.pack.as_ref().map(name),"original":draft.original}),
     )
 }
 
@@ -324,23 +326,28 @@ fn load(lib: Library, session: &Session, fresh: bool) -> Result<Value, String> {
     let begin = Instant::now();
     let cancelled = || session.cancelled.load(std::sync::atomic::Ordering::Acquire);
     let ram = fresh.then(crate::native::Memory::default);
-    let (base, hd, mut studio) =
-        crate::native::import(rom, input.pack.as_deref(), &cache, ram.as_ref(), &|n, s| {
+    let (base, hd, mut studio) = crate::native::import(
+        rom,
+        input.pack.as_deref(),
+        &cache,
+        ram.as_ref(),
+        &|done, message| {
             anyhow::ensure!(
                 !cancelled(),
                 "Import cancelled. Your previous library is unchanged."
             );
             if fresh || env::var_os("VIEWER_BENCH").is_some() {
-                println!("{}ms {s}", begin.elapsed().as_millis());
+                println!("{}ms {message}", begin.elapsed().as_millis());
             }
-            *session.status.lock().unwrap() = format!("{:.3}|5|{s}", n as f64 / 20.);
+            *session.status.lock().unwrap() = format!("{:.3}|5|{message}", done as f64 / 20.);
             Ok(())
-        })
-        .map_err(|e| format!("Import failed. {e}"))?;
+        },
+    )
+    .map_err(|error| format!("Import failed. {error}"))?;
     let start = 98;
-    let folder = |s: String| {
+    let folder = |name: String| {
         cache
-            .join(s)
+            .join(name)
             .canonicalize()
             .map_err(|_| "Cache unavailable".to_string())
     };
@@ -383,15 +390,15 @@ fn load(lib: Library, session: &Session, fresh: bool) -> Result<Value, String> {
     data["source"] = json!(input
         .pack
         .as_ref()
-        .and_then(|p| p.file_name())
-        .map(|s| s.to_string_lossy())
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy())
         .unwrap_or("Original textures".into()));
     let mut next = std::mem::take(&mut *candidate.0.lock().unwrap());
     next.rom = Some(rom_path);
     next.inputs.extend(pack_path);
     data["modelCulling"] = json!(std::mem::take(&mut studio.model_culling));
     next.studio = studio;
-    next.catalogue = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
+    next.catalogue = serde_json::to_vec(&data).map_err(|error| error.to_string())?;
     *lib.0.lock().unwrap() = next;
     *session.temporary.lock().unwrap() = temporary;
     Ok(data)

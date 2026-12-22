@@ -39,12 +39,12 @@ impl Pictures {
     pub(super) fn index(&mut self, rom: &[u8], table: &[u8]) -> Result<Vec<Value>> {
         let (groups, sprites): (Vec<Group>, Vec<usize>) =
             serde_json::from_str(include_str!("pictures.json"))?;
-        let mut at = 1718240;
+        let mut end = 1718240;
         let ranges: Vec<_> = (0..7762)
             .map(|id| {
-                let start = at;
-                at += word(table, 61952 + id * 2);
-                &rom[start..at]
+                let start = end;
+                end += word(table, 61952 + id * 2);
+                &rom[start..end]
             })
             .collect();
         let mut streams = HashMap::<usize, Arc<[u8]>>::new();
@@ -100,13 +100,13 @@ impl Pictures {
                 }
             }
         }
-        at = 266000;
+        end = 266000;
         for code in 0x30..0x30 + 95 {
-            let (width, height) = (rom[at] as usize, rom[at + 1] as usize);
-            let next = at + u32be(rom, at + 4);
-            let data: Vec<u8> = rom[at + 8..next]
+            let (width, height) = (rom[end] as usize, rom[end + 1] as usize);
+            let next = end + u32be(rom, end + 4);
+            let data: Vec<u8> = rom[end + 8..next]
                 .iter()
-                .flat_map(|&v| std::iter::repeat_n(v & 240, (1 + v % 16) as usize))
+                .flat_map(|&run| std::iter::repeat_n(run & 240, (1 + run % 16) as usize))
                 .collect();
             ensure!(data.len() == width * height, "Invalid font RLE");
             let image = format!("glyph-{code}.png");
@@ -125,7 +125,7 @@ impl Pictures {
                     sprite: false,
                 },
             );
-            at = next;
+            end = next;
         }
         Ok(images)
     }
@@ -153,9 +153,9 @@ impl Picture {
     }
 
     fn png(&self) -> Result<Vec<u8>> {
-        let (w, h) = (self.width, self.height);
+        let (width, height) = (self.width, self.height);
         let expanded;
-        let b = if self.sprite || self.format == "RLE4" {
+        let source = if self.sprite || self.format == "RLE4" {
             &self.data[self.offset..]
         } else {
             expanded = inflate(&self.data)?;
@@ -168,19 +168,19 @@ impl Picture {
             "RGBA32" => 32,
             _ => anyhow::bail!("Unknown image format"),
         };
-        let stride = w * bits / 8;
-        let mut rgba = Vec::with_capacity(w * h * 4);
-        for row in 0..h {
-            let y = if self.bottom { h - 1 - row } else { row };
-            for x in 0..w {
-                let relative = y * stride + x * bits / 8;
-                let i = if self.sprite {
-                    let at = relative + if bits == 4 { w * h * 2 } else { 0 };
-                    let dxt = 2048usize.div_ceil(w / 4);
-                    let upload_odd = (at / 8 * dxt) >> 11;
-                    at ^ (((upload_odd ^ y) & 1) * 4)
+        let stride = width * bits / 8;
+        let mut rgba = Vec::with_capacity(width * height * 4);
+        for row in 0..height {
+            let source_row = if self.bottom { height - 1 - row } else { row };
+            for x in 0..width {
+                let relative = source_row * stride + x * bits / 8;
+                let index = if self.sprite {
+                    let address = relative + if bits == 4 { width * height * 2 } else { 0 };
+                    let dxt = 2048usize.div_ceil(width / 4);
+                    let upload_odd = (address / 8 * dxt) >> 11;
+                    address ^ (((upload_odd ^ source_row) & 1) * 4)
                 } else {
-                    let mask = if self.swap && y % 2 == 1 {
+                    let mask = if self.swap && source_row % 2 == 1 {
                         if bits == 32 {
                             8
                         } else {
@@ -191,27 +191,29 @@ impl Picture {
                     };
                     self.offset + (relative ^ mask)
                 };
-                let a = b[i];
-                let v = if bits != 4 {
-                    a
+                let byte = source[index];
+                let value = if bits != 4 {
+                    byte
                 } else if x % 2 == 0 {
-                    a >> 4
+                    byte >> 4
                 } else {
-                    a & 15
+                    byte & 15
                 };
                 let pixel = match self.format.as_str() {
-                    "CI4" | "CI8" => textures::rgba(word(b, self.palette + 2 * v as usize)),
-                    "RGBA16" => textures::rgba(word(b, i)),
-                    "RGBA32" => b[i..i + 4].try_into().unwrap(),
+                    "CI4" | "CI8" => {
+                        textures::rgba(word(source, self.palette + 2 * value as usize))
+                    }
+                    "RGBA16" => textures::rgba(word(source, index)),
+                    "RGBA32" => source[index..index + 4].try_into().unwrap(),
                     "IA4" => textures::gray(
-                        [0, 36, 73, 109, 146, 182, 219, 255][(v >> 1) as usize],
-                        (v & 1) * 255,
+                        [0, 36, 73, 109, 146, 182, 219, 255][(value >> 1) as usize],
+                        (value & 1) * 255,
                     ),
-                    "IA8" => textures::gray((v >> 4) * 17, (v & 15) * 17),
-                    "IA16" => textures::gray(v, b[i + 1]),
-                    "I4" => [v * 17; 4],
-                    "I8" => [v; 4],
-                    "RLE4" => textures::gray(v, 255),
+                    "IA8" => textures::gray((value >> 4) * 17, (value & 15) * 17),
+                    "IA16" => textures::gray(value, source[index + 1]),
+                    "I4" => [value * 17; 4],
+                    "I8" => [value; 4],
+                    "RLE4" => textures::gray(value, 255),
                     _ => unreachable!(),
                 };
                 rgba.extend(pixel);
@@ -219,7 +221,12 @@ impl Picture {
         }
         let mut bytes = vec![];
         PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
-            .write_image(&rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8)?;
+            .write_image(
+                &rgba,
+                width as u32,
+                height as u32,
+                image::ExtendedColorType::Rgba8,
+            )?;
         Ok(bytes)
     }
 }

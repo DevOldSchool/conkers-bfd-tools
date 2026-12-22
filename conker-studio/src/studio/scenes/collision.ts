@@ -1,4 +1,4 @@
-import * as T from "three";
+import * as THREE from "three";
 import type { Asset, Part } from "../types.ts";
 
 // US callbacks test strict XZ distance and overlap with the actor's
@@ -20,22 +20,22 @@ export function pickupRadius(row: Pick<Asset, "kind" | "callbacks">) {
 }
 
 export function pickupVolume(radius: number) {
-  const geometry = new T.CylinderGeometry(radius, radius, radius * 2, 32);
+  const geometry = new THREE.CylinderGeometry(radius, radius, radius * 2, 32);
   const color = 0x42ffab;
-  const mesh = new T.Mesh(
+  const mesh = new THREE.Mesh(
     geometry,
-    new T.MeshBasicMaterial({
+    new THREE.MeshBasicMaterial({
       color,
       opacity: 0.14,
       transparent: true,
       depthWrite: false,
-      side: T.DoubleSide,
+      side: THREE.DoubleSide,
     }),
   );
   mesh.add(
-    new T.LineSegments(
-      new T.EdgesGeometry(geometry, 10),
-      new T.LineBasicMaterial({
+    new THREE.LineSegments(
+      new THREE.EdgesGeometry(geometry, 10),
+      new THREE.LineBasicMaterial({
         color,
         transparent: true,
         opacity: 0.75,
@@ -51,7 +51,7 @@ export function pickupVolume(radius: number) {
 // placements, independent of the renderer's draw and material filters.
 export function collisionSurface(parts: Part[]) {
   const positions = new Float32Array(
-    parts.reduce((n, p) => n + p.indices.length * 3, 0),
+    parts.reduce((total, part) => total + part.indices.length * 3, 0),
   );
   let offset = 0;
   for (const part of parts) {
@@ -62,17 +62,17 @@ export function collisionSurface(parts: Part[]) {
       positions[offset++] = z;
     }
   }
-  const geometry = new T.BufferGeometry();
-  geometry.setAttribute("position", new T.BufferAttribute(positions, 3));
-  return new T.Mesh(
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  return new THREE.Mesh(
     geometry,
-    new T.MeshBasicMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0xffbb42,
       wireframe: true,
       depthWrite: false,
       transparent: true,
       opacity: 0.7,
-      side: T.DoubleSide,
+      side: THREE.DoubleSide,
     }),
   );
 }

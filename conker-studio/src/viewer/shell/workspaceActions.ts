@@ -64,13 +64,13 @@ function refreshPreview() {
   else renderViewerLayout();
 }
 
-function resetInspectorTools(m: ViewerModel) {
+function resetInspectorTools(model: ViewerModel) {
   Object.assign(reviewState, {
     hidden: new Set<number>(),
     marked: new Set<number>(),
     vis: "all",
     findPart: "",
-    tex: m.order[0].index,
+    tex: model.order[0].index,
     zoom: 1,
     loop: null as number[] | null,
     scroll: 0,
@@ -78,17 +78,21 @@ function resetInspectorTools(m: ViewerModel) {
     onlyStars: false,
     layer: viewerState.hd ? "hd" : "original",
   });
-  if (!m.rec.clips.length) reviewState.drawer = false;
-  if (reviewState.preview && reviewState.preview.id !== m.id)
+  if (!model.rec.clips.length) reviewState.drawer = false;
+  if (reviewState.preview && reviewState.preview.id !== model.id)
     reviewState.preview = null;
   if (viewerState.sides.includes("preview"))
     viewerState.sides = ["original", "hd"];
 }
-function handleWorkspaceCommand(a: string, v: string, n: number) {
-  if (handleMotionAction(a, n) || handleInspectorAction(a, v, n)) return true;
-  switch (a) {
+function handleWorkspaceCommand(action: string, value: string, number: number) {
+  if (
+    handleMotionAction(action, number) ||
+    handleInspectorAction(action, value, number)
+  )
+    return true;
+  switch (action) {
     case "details":
-      showLabelDialog(v);
+      showLabelDialog(value);
       break;
     case "forgetLabel": {
       const key = clipReviewKey(
@@ -115,23 +119,23 @@ function handleWorkspaceCommand(a: string, v: string, n: number) {
       showSavedViewsDialog();
       break;
     case "example":
-      exampleView(v);
+      exampleView(value);
       break;
     case "restoreView":
-      recallView(reviewState.saved[n]);
+      recallView(reviewState.saved[number]);
       break;
     case "deleteView": {
-      const item = reviewState.saved[n];
+      const item = reviewState.saved[number];
       if (!item) break;
       openViewerDialog(
         "Remove saved view?",
-        `<p>Remove “${escapeHtml(item.name)}” from this app?</p><div class="formActions">${viewerButton("saved", "", "Keep view", "soft", "", "Keep view") + viewerButton("removeView:" + n, "trash", "Remove saved view", "soft", "", "Remove")}</div>`,
+        `<p>Remove “${escapeHtml(item.name)}” from this app?</p><div class="formActions">${viewerButton("saved", "", "Keep view", "soft", "", "Keep view") + viewerButton("removeView:" + number, "trash", "Remove saved view", "soft", "", "Remove")}</div>`,
       );
       break;
     }
     case "removeView": {
       // Another window can change the order, so find the chosen view itself.
-      const chosen = JSON.stringify(reviewState.saved[n]);
+      const chosen = JSON.stringify(reviewState.saved[number]);
       updateLocalReviews(() => {
         const index = reviewState.saved.findIndex(
           (view) => JSON.stringify(view) === chosen,
@@ -150,8 +154,8 @@ function handleWorkspaceCommand(a: string, v: string, n: number) {
       reviewState.hidden.clear();
       reviewState.marked = new Set(
         viewerModel()
-          .parts.filter((p) => p.image && !p.hd)
-          .map((p) => p.index),
+          .parts.filter((part) => part.image && !part.hd)
+          .map((part) => part.index),
       );
       reviewState.vis = reviewState.marked.size ? "ghost" : "all";
       if (viewerState.page === "studio") renderViewerLayout();
@@ -163,7 +167,7 @@ function handleWorkspaceCommand(a: string, v: string, n: number) {
       break;
     case "coverage":
       closeViewerDialog();
-      reviewState.coverage = v;
+      reviewState.coverage = value;
       redrawCatalog();
       if (
         !matchingModelIds().includes(viewerState.id) &&
@@ -180,19 +184,19 @@ function bindWorkspaceEvents() {
   loadLocalReviews();
   bindMotionEvents();
   bindInspectorEvents();
-  document.addEventListener("input", (e) => {
+  document.addEventListener("input", (event) => {
     if (
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLTextAreaElement ||
-      e.target instanceof HTMLSelectElement
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement ||
+      event.target instanceof HTMLSelectElement
     )
-      e.target.setCustomValidity("");
+      event.target.setCustomValidity("");
   });
-  document.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if ((e.target as HTMLElement).id === "saveView") saveCurrentView();
-    if ((e.target as HTMLElement).id === "reviewLabel") saveLabel();
-    if ((e.target as HTMLElement).id === "loopForm") applyPlaybackLoop();
+  document.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ((event.target as HTMLElement).id === "saveView") saveCurrentView();
+    if ((event.target as HTMLElement).id === "reviewLabel") saveLabel();
+    if ((event.target as HTMLElement).id === "loopForm") applyPlaybackLoop();
   });
 }
 function mountWorkspaceTools() {
@@ -230,7 +234,7 @@ async function restoreWorkspace() {
     reviewState.marked = new Set(
       viewerModel()
         .order.slice(0, 3)
-        .map((p) => p.index),
+        .map((part) => part.index),
     );
     reviewState.vis = "ghost";
     executeViewerCommand("tab:parts");

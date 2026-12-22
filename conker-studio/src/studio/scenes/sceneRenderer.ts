@@ -7,7 +7,7 @@ import { triggerOrientation, triggerSize } from "./volumes.ts";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { transformChanges } from "./sceneEdit.ts";
 import { selection, locked } from "./placements.ts";
-import * as T from "three";
+import * as THREE from "three";
 import { sceneFields } from "../project.ts";
 import { modelViewer } from "../desktopViewer.ts";
 import {
@@ -21,64 +21,71 @@ import { attachSceneCameraControls } from "./sceneCameraControls.ts";
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
-  c: StudioController,
-  t: Tab,
+  studio: StudioController,
+  tab: Tab,
   rows: Asset[],
-  report: (s: string) => void,
-  setSpeed: (v: number) => void,
+  report: (message: string) => void,
+  setSpeed: (speed: number) => void,
 ) {
-  const renderer = new T.WebGLRenderer({
+  const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
     alpha: false,
     preserveDrawingBuffer: true,
   });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
-  renderer.outputColorSpace = T.LinearSRGBColorSpace;
-  const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(45, 1, 1, 120000);
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const scene = new THREE.Scene(),
+    camera = new THREE.PerspectiveCamera(45, 1, 1, 120000);
   // The original viewer works in 8-bit display values. Preserve that color
   // pipeline and specify background/grid colors in the same output space.
   const display = (hex: number) =>
-    new T.Color().setHex(hex, T.LinearSRGBColorSpace);
+    new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
   renderer.setClearColor(display(0x222831));
-  const grid = new T.GridHelper(100, 100, display(0x708297), display(0x445262));
+  const grid = new THREE.GridHelper(
+    100,
+    100,
+    display(0x708297),
+    display(0x445262),
+  );
   grid.material.transparent = true;
   grid.material.opacity = 0.48;
   grid.material.depthWrite = false;
   grid.renderOrder = -1;
   scene.add(grid);
-  const root = new T.Group(),
-    entries = new Map<string, T.Object3D>(),
-    templates = new Map<string, T.Group>();
-  const pickups = new Map<string, T.Mesh>();
-  const collisionMeshes = new Map<string, T.Mesh>();
+  const root = new THREE.Group(),
+    entries = new Map<string, THREE.Object3D>(),
+    templates = new Map<string, THREE.Group>();
+  const pickups = new Map<string, THREE.Mesh>();
+  const collisionMeshes = new Map<string, THREE.Mesh>();
   const surfaceParts = new Map<string, Part[]>();
-  const surfaceTemplates = new Map<string, T.Mesh>();
+  const surfaceTemplates = new Map<string, THREE.Mesh>();
   scene.add(root);
   let closed = false,
     frame = 0,
     missing = 0;
   const motion: {
-      obj: T.Object3D;
+      object: THREE.Object3D;
       spin?: boolean;
       apply: (tick: number) => void;
     }[] = [],
-    sequenceMaps = new Map<string, (T.Texture | null)[]>();
+    sequenceMaps = new Map<string, (THREE.Texture | null)[]>();
   let elapsed = 0,
     last: number | null = null,
     timer = 0;
   function animate(now: number) {
     clearTimeout(timer);
-    const visible = motion.some((m) => m.obj.visible && !(t.edit && m.spin));
-    const playing = visible && !t.paused && !document.hidden;
+    const visible = motion.some(
+      (item) => item.object.visible && !(tab.edit && item.spin),
+    );
+    const playing = visible && !tab.paused && !document.hidden;
     if (playing && last !== null) elapsed += Math.max(0, now - last);
     last = playing ? now : null;
     if (!visible) return;
     const tick = Math.floor((elapsed * 30) / 1000);
-    for (const m of motion) if (m.obj.visible) m.apply(tick);
+    for (const item of motion) if (item.object.visible) item.apply(tick);
     for (const box of selected.children)
-      if (box instanceof T.BoxHelper && box.object?.userData.baseRotation)
+      if (box instanceof THREE.BoxHelper && box.object?.userData.baseRotation)
         box.update();
     if (playing)
       timer = window.setTimeout(
@@ -94,38 +101,39 @@ export function createSceneRenderer(
   const surfaces = new Map<
     string,
     {
-      uses: { material: T.MeshBasicMaterial; part: Part }[];
+      uses: { material: THREE.MeshBasicMaterial; part: Part }[];
       original: Part["original"];
       stamp: string;
     }
   >();
-  const cullable = new Set<T.MeshBasicMaterial>();
+  const cullable = new Set<THREE.MeshBasicMaterial>();
   // Every clone of a model uses the same material. Replace its texture once,
   // leaving unrelated buffers, draw order, camera and sibling instances intact.
   async function refresh() {
     if (closed) return;
     const updates = [];
     for (const [image, entry] of surfaces) {
-      const v = t.surface === "Project" ? c.pictures.get(image) : null;
+      const projectPicture =
+        tab.surface === "Project" ? studio.pictures.get(image) : null;
       const hd =
-        t.surface && t.surface !== "Original"
-          ? c.cat.data.hdFiles?.["hd/" + image]
+        tab.surface && tab.surface !== "Original"
+          ? studio.catalog.data.hdFiles?.["hd/" + image]
           : null;
-      const stamp = v?.sha256 || hd || "Original";
+      const stamp = projectPicture?.sha256 || hd || "Original";
       if (entry.stamp === stamp) continue;
       entry.stamp = stamp;
       updates.push(
         (async () => {
           const picture =
-            v ||
+            projectPicture ||
             (hd && (await modelViewer().texture("hd/" + image))) ||
             entry.original;
           if (closed || entry.stamp !== stamp) return;
           for (const { material, part } of entry.uses) {
-            const prev = material.map;
+            const previousMap = material.map;
             material.map = createSceneTexture(part, picture);
-            if (!!prev !== !!material.map) material.needsUpdate = true;
-            prev?.dispose();
+            if (!!previousMap !== !!material.map) material.needsUpdate = true;
+            previousMap?.dispose();
           }
         })(),
       );
@@ -133,30 +141,30 @@ export function createSceneRenderer(
     await Promise.all(updates);
     draw();
   }
-  const selected = new T.Group();
+  const selected = new THREE.Group();
   scene.add(selected);
-  const handles = new TransformControls(cam, canvas);
+  const handles = new TransformControls(camera, canvas);
   handles.setSize(0.72);
   scene.add(handles.getHelper());
   handles.addEventListener("change", draw);
   let before: StudioController["project"] | null;
   handles.addEventListener("mouseDown", () => {
-    before = c.project;
+    before = studio.project;
   });
   handles.addEventListener("mouseUp", () => {
     const object = handles.object;
     if (
       !object ||
       !before ||
-      !t.edit ||
-      c.tab !== t ||
-      object.userData.id !== t.id
+      !tab.edit ||
+      studio.tab !== tab ||
+      object.userData.id !== tab.id
     ) {
       sync();
       return;
     }
     const mode = handles.mode;
-    const kind = c.row?.kind;
+    const kind = studio.row?.kind;
     const key =
       mode === "rotate"
         ? "rotation"
@@ -169,27 +177,29 @@ export function createSceneRenderer(
       mode === "translate"
         ? object.position.toArray().map(Math.round)
         : mode === "rotate"
-          ? [object.rotation.x, object.rotation.y, object.rotation.z].map((n) =>
-              Math.round(T.MathUtils.radToDeg(n)),
+          ? [object.rotation.x, object.rotation.y, object.rotation.z].map(
+              (angle) => Math.round(THREE.MathUtils.radToDeg(angle)),
             )
           : object.scale
               .toArray()
-              .map((n) =>
-                key === "dimensions" ? Math.round(n) : +n.toFixed(4),
+              .map((value) =>
+                key === "dimensions" ? Math.round(value) : +value.toFixed(4),
               );
-    const changes = transformChanges(c, t, key, next);
+    const changes = transformChanges(studio, tab, key, next);
     if (changes.length) {
       const expected = before;
-      c.run(() => c.edit("Scenes · " + key, changes, expected))?.finally(sync);
+      studio
+        .run(() => studio.edit("Scenes · " + key, changes, expected))
+        ?.finally(sync);
     } else sync();
     before = null;
   });
 
   const controls = attachSceneCameraControls({
     canvas,
-    controller: c,
-    tab: t,
-    camera: cam,
+    controller: studio,
+    tab,
+    camera,
     handles,
     root,
     draw,
@@ -199,39 +209,39 @@ export function createSceneRenderer(
     if (closed || frame) return;
     frame = requestAnimationFrame((now) => {
       frame = 0;
-      const w = canvas.clientWidth,
-        h = canvas.clientHeight;
-      if (!w || !h) return;
-      cam.aspect = w / h;
-      cam.updateProjectionMatrix();
+      const width = canvas.clientWidth,
+        height = canvas.clientHeight;
+      if (!width || !height) return;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
       if (
-        canvas.width !== Math.floor(w * renderer.getPixelRatio()) ||
-        canvas.height !== Math.floor(h * renderer.getPixelRatio())
+        canvas.width !== Math.floor(width * renderer.getPixelRatio()) ||
+        canvas.height !== Math.floor(height * renderer.getPixelRatio())
       )
-        renderer.setSize(w, h, false);
+        renderer.setSize(width, height, false);
       animate(now);
-      const pivot = new T.Vector3(...(t.center || [0, 0, 0])),
-        distance = t.distance || 4600;
+      const pivot = new THREE.Vector3(...(tab.center || [0, 0, 0])),
+        distance = tab.distance || 4600;
       controls.move(now, pivot);
-      cam.position
-        .setFromSphericalCoords(distance, Math.PI / 2 - t.tilt, t.angle)
+      camera.position
+        .setFromSphericalCoords(distance, Math.PI / 2 - tab.tilt, tab.angle)
         .add(pivot);
-      cam.lookAt(pivot);
-      grid.visible = t.grid !== false;
+      camera.lookAt(pivot);
+      grid.visible = tab.grid !== false;
       const step =
-        t.snap || Math.pow(10, Math.floor(Math.log10(distance / 10)));
+        tab.snap || Math.pow(10, Math.floor(Math.log10(distance / 10)));
       grid.scale.setScalar(step);
       grid.position.set(
         Math.round(pivot.x / step) * step,
         0,
         Math.round(pivot.z / step) * step,
       );
-      renderer.render(scene, cam);
+      renderer.render(scene, camera);
     });
   }
   function sync() {
     if (closed) return;
-    const side = t.faces === "Solid" ? T.DoubleSide : T.FrontSide;
+    const side = tab.faces === "Solid" ? THREE.DoubleSide : THREE.FrontSide;
     for (const material of cullable) {
       if (material.side === side) continue;
       material.side = side;
@@ -240,59 +250,60 @@ export function createSceneRenderer(
     disposeSceneResources(selected);
     selected.clear();
     handles.detach();
-    const ids = selection(t);
+    const ids = selection(tab);
 
-    for (const [id, obj] of entries) {
+    for (const [id, sceneObject] of entries) {
       if (id === "preview") {
-        obj.visible = true;
+        sceneObject.visible = true;
         continue;
       }
-      const source = c.cat.records.get(id);
+      const source = studio.catalog.records.get(id);
       if (!source) {
-        obj.visible = false;
+        sceneObject.visible = false;
         continue;
       }
-      const r = { ...source, ...(t.original ? {} : c.edited[id]) };
-      if (r.kind === "draft")
-        obj.children.forEach((o, i) => {
-          const member = r.members[i];
-          o.position.fromArray(member.position);
-          o.rotation.set(
+      const row = { ...source, ...(tab.original ? {} : studio.edited[id]) };
+      if (row.kind === "draft")
+        sceneObject.children.forEach((object, i) => {
+          const member = row.members[i];
+          object.position.fromArray(member.position);
+          object.rotation.set(
             radians(member.rotation[0]),
             radians(member.rotation[1]),
             radians(member.rotation[2]),
             "YZX",
           );
-          o.scale.fromArray(member.scale);
+          object.scale.fromArray(member.scale);
         });
 
-      obj.visible =
-        (r.kind === "preview" || !!t.layers[r.kind]) &&
-        !(r.kind === "initial" && r.index === 3) &&
-        !(t.original && r.kind === "draft") &&
-        (r.drawEnabled !== false || !!t.layers.hidden || ids.includes(id));
-      obj.position.fromArray(r.position);
-      if (r.rotation)
-        obj.rotation.set(
-          radians(r.rotation[0]),
-          radians(r.rotation[1]),
-          radians(r.rotation[2]),
+      sceneObject.visible =
+        (row.kind === "preview" || !!tab.layers[row.kind]) &&
+        !(row.kind === "initial" && row.index === 3) &&
+        !(tab.original && row.kind === "draft") &&
+        (row.drawEnabled !== false || !!tab.layers.hidden || ids.includes(id));
+      sceneObject.position.fromArray(row.position);
+      if (row.rotation)
+        sceneObject.rotation.set(
+          radians(row.rotation[0]),
+          radians(row.rotation[1]),
+          radians(row.rotation[2]),
           "YZX",
         );
-      if (r.spinRate) obj.userData.baseRotation = obj.rotation.clone();
-      if (r.scale) obj.scale.fromArray(r.scale);
+      if (row.spinRate)
+        sceneObject.userData.baseRotation = sceneObject.rotation.clone();
+      if (row.scale) sceneObject.scale.fromArray(row.scale);
       const pickup = pickups.get(id);
       if (pickup) {
-        pickup.position.copy(obj.position);
-        pickup.visible = !!t.layers.collision;
+        pickup.position.copy(sceneObject.position);
+        pickup.visible = !!tab.layers.collision;
       }
       let surface = collisionMeshes.get(id);
-      if (t.layers.surfaces && r.collisionIncluded && !surface) {
-        const parts = surfaceParts.get(r.model);
+      if (tab.layers.surfaces && row.collisionIncluded && !surface) {
+        const parts = surfaceParts.get(row.model);
         if (parts) {
           const template =
-            surfaceTemplates.get(r.model) ?? collisionSurface(parts);
-          surfaceTemplates.set(r.model, template);
+            surfaceTemplates.get(row.model) ?? collisionSurface(parts);
+          surfaceTemplates.set(row.model, template);
           surface = template.clone();
           surface.userData.id = id;
           collisionMeshes.set(id, surface);
@@ -300,41 +311,44 @@ export function createSceneRenderer(
         }
       }
       if (surface) {
-        surface.visible = !!t.layers.surfaces;
-        surface.position.copy(obj.position);
-        surface.rotation.copy(obj.rotation);
-        surface.scale.copy(obj.scale);
+        surface.visible = !!tab.layers.surfaces;
+        surface.position.copy(sceneObject.position);
+        surface.rotation.copy(sceneObject.rotation);
+        surface.scale.copy(sceneObject.scale);
       }
-      if (r.kind === "trigger") {
-        obj.scale.fromArray(triggerSize(r));
-        obj.rotation.copy(triggerOrientation(r));
+      if (row.kind === "trigger") {
+        sceneObject.scale.fromArray(triggerSize(row));
+        sceneObject.rotation.copy(triggerOrientation(row));
       }
-      if (r.kind === "sphere") obj.scale.setScalar(r.radius);
-      if (ids.includes(id) && obj.visible) {
-        const box = new T.BoxHelper(obj, id === t.id ? 0xffa057 : 0x6ab9ff);
+      if (row.kind === "sphere") sceneObject.scale.setScalar(row.radius);
+      if (ids.includes(id) && sceneObject.visible) {
+        const box = new THREE.BoxHelper(
+          sceneObject,
+          id === tab.id ? 0xffa057 : 0x6ab9ff,
+        );
         box.material.depthTest = false;
         box.renderOrder = 3;
         selected.add(box);
         if (
-          id === t.id &&
+          id === tab.id &&
           ids.length === 1 &&
-          t.edit &&
-          !t.original &&
-          !locked(t, id) &&
-          !c.readOnly &&
-          sceneFields(r).length
+          tab.edit &&
+          !tab.original &&
+          !locked(tab, id) &&
+          !studio.readOnly &&
+          sceneFields(row).length
         ) {
-          const mode = t.tool || "translate";
+          const mode = tab.tool || "translate";
           if (
-            (mode !== "rotate" || r.rotation) &&
-            (mode !== "scale" || r.scale || r.dimensions)
+            (mode !== "rotate" || row.rotation) &&
+            (mode !== "scale" || row.scale || row.dimensions)
           ) {
             handles.setMode(mode);
-            handles.setSpace(t.axis || "world");
-            handles.setTranslationSnap(t.snap || 1);
-            handles.setRotationSnap(radians(t.snap || 1));
+            handles.setSpace(tab.axis || "world");
+            handles.setTranslationSnap(tab.snap || 1);
+            handles.setRotationSnap(radians(tab.snap || 1));
             handles.setScaleSnap(null);
-            handles.attach(obj);
+            handles.attach(sceneObject);
           }
         }
       }
@@ -342,23 +356,26 @@ export function createSceneRenderer(
     draw();
   }
   function fit(all: boolean) {
-    const obj = all ? root : entries.get(t.id) || root;
-    const bounds = new T.Box3().setFromObject(obj);
+    const target = all ? root : entries.get(tab.id) || root;
+    const bounds = new THREE.Box3().setFromObject(target);
     if (bounds.isEmpty()) return;
-    t.center = bounds.getCenter(new T.Vector3()).toArray();
-    t.distance = Math.max(120, bounds.getSize(new T.Vector3()).length() * 1.15);
+    tab.center = bounds.getCenter(new THREE.Vector3()).toArray();
+    tab.distance = Math.max(
+      120,
+      bounds.getSize(new THREE.Vector3()).length() * 1.15,
+    );
     draw();
   }
   async function prepare() {
-    const models = t.previewModel
-      ? [t.previewModel]
+    const models = tab.previewModel
+      ? [tab.previewModel]
       : [
           ...new Set(
-            rows.flatMap((r) =>
-              r.kind === "draft"
-                ? r.members.map((m) => m.model)
-                : r.model
-                  ? [r.model]
+            rows.flatMap((row) =>
+              row.kind === "draft"
+                ? row.members.map((member) => member.model)
+                : row.model
+                  ? [row.model]
                   : [],
             ),
           ),
@@ -367,7 +384,7 @@ export function createSceneRenderer(
       // Allocate in stable source order even when cache reads complete out of order.
       const batch = await Promise.all(
         models.slice(i, i + 5).map((key) =>
-          c.cat.data.items[key]
+          studio.catalog.data.items[key]
             ? modelViewer()
                 .mesh(key)
                 .catch(() => null)
@@ -375,30 +392,35 @@ export function createSceneRenderer(
         ),
       );
       if (closed) return;
-      for (const m of batch) {
-        if (!m) {
+      for (const model of batch) {
+        if (!model) {
           missing++;
           continue;
         }
-        const group = new T.Group();
-        const source = t.surface === "Project" ? c.modelFor(m) : m;
+        const group = new THREE.Group();
+        const source =
+          tab.surface === "Project" ? studio.modelFor(model) : model;
         const parts = source.joints?.length
           ? modelViewer()
               .bind(source)
-              .map(({ p, points }) => ({ ...p, vertices: points }))
+              .map(({ part, points }) => ({ ...part, vertices: points }))
           : source.parts;
-        if (!t.previewModel) {
-          surfaceParts.set(m.id, m.parts);
+        if (!tab.previewModel) {
+          surfaceParts.set(model.id, model.parts);
         }
-        const sides = t.previewModel ? null : c.cat.levelFaces[m.id];
-        for (const [index, p] of parts.entries()) {
-          const alpha = t.previewModel ? null : c.cat.sceneAlpha[m.id]?.[index];
+        const sides = tab.previewModel
+          ? null
+          : studio.catalog.levelFaces[model.id];
+        for (const [index, part] of parts.entries()) {
+          const alpha = tab.previewModel
+            ? null
+            : studio.catalog.sceneAlpha[model.id]?.[index];
           // A zero-opacity helper must not intercept picking through it.
           if (alpha && !alpha.some(Boolean)) continue;
-          const mesh = createPartMesh(p, alpha);
+          const mesh = createPartMesh(part, alpha);
           // The RDP decal pass blends on top of coplanar terrain.
           // Bias only those draws, keeping normal occlusion and picking.
-          if (sides && c.cat.levelDecals[m.id]?.[index]) {
+          if (sides && studio.catalog.levelDecals[model.id]?.[index]) {
             mesh.material.polygonOffset = true;
             // A constant bias alone still stipples on sloping cliffs in WebKit.
             mesh.material.polygonOffsetFactor = -1;
@@ -406,26 +428,26 @@ export function createSceneRenderer(
           }
           if (sides?.[index]) cullable.add(mesh.material);
           Object.assign(mesh.userData, {
-            image: p.image,
-            texture: p.texture,
-            width: p.original?.w,
-            height: p.original?.h,
-            wrap: p.wrap,
+            image: part.image,
+            texture: part.texture,
+            width: part.original?.w,
+            height: part.original?.h,
+            wrap: part.wrap,
           });
-          if (p.image) {
-            if (!surfaces.has(p.image))
-              surfaces.set(p.image, {
+          if (part.image) {
+            if (!surfaces.has(part.image))
+              surfaces.set(part.image, {
                 uses: [],
-                original: p.original,
+                original: part.original,
                 stamp: "Original",
               });
             surfaces
-              .get(p.image)!
-              .uses.push({ material: mesh.material, part: p });
+              .get(part.image)!
+              .uses.push({ material: mesh.material, part });
           }
           group.add(mesh);
         }
-        templates.set(m.id, group);
+        templates.set(model.id, group);
       }
     }
     await loadSequences(
@@ -439,92 +461,100 @@ export function createSceneRenderer(
     if (closed) return;
     await refresh();
     if (closed) return;
-    if (t.previewModel) {
-      const preview = templates.get(t.previewModel)?.clone();
+    if (tab.previewModel) {
+      const preview = templates.get(tab.previewModel)?.clone();
       if (preview) {
-        preview.traverse((o) => {
-          o.userData.id = "preview";
+        preview.traverse((object) => {
+          object.userData.id = "preview";
         });
         entries.set("preview", preview);
         root.add(preview);
       }
     }
-    for (const r of rows) {
-      if (!r.position) continue;
-      const radius = pickupRadius(r);
+    for (const row of rows) {
+      if (!row.position) continue;
+      const radius = pickupRadius(row);
       if (radius !== null) {
         const volume = pickupVolume(radius);
-        volume.userData.id = r.id;
-        pickups.set(r.id, volume);
+        volume.userData.id = row.id;
+        pickups.set(row.id, volume);
         root.add(volume);
       }
-      let obj;
-      if (r.kind === "draft") {
-        obj = new T.Group();
-        for (const item of r.members)
-          obj.add(templates.get(item.model)?.clone() || new T.Group());
+      let sceneObject;
+      if (row.kind === "draft") {
+        sceneObject = new THREE.Group();
+        for (const item of row.members)
+          sceneObject.add(
+            templates.get(item.model)?.clone() || new THREE.Group(),
+          );
       } else
-        obj = r.model ? templates.get(r.model)?.clone() : createSceneMarker(r);
-      if (!obj && radius !== null) {
-        obj = new T.Group();
+        sceneObject = row.model
+          ? templates.get(row.model)?.clone()
+          : createSceneMarker(row);
+      if (!sceneObject && radius !== null) {
+        sceneObject = new THREE.Group();
       }
-      if (!obj) continue;
+      if (!sceneObject) continue;
       const helper =
-        r.drawEnabled === false
-          ? new T.MeshBasicMaterial({
+        row.drawEnabled === false
+          ? new THREE.MeshBasicMaterial({
               color: display(0x76cbb9),
               wireframe: true,
               transparent: true,
               opacity: 0.65,
               depthWrite: false,
-              side: T.DoubleSide,
+              side: THREE.DoubleSide,
             })
           : null;
-      const rotate = !helper && spin(r, obj);
+      const rotate = !helper && spin(row, sceneObject);
       if (rotate)
         motion.push({
-          obj,
+          object: sceneObject,
           spin: true,
           apply(tick) {
-            if (!t.edit) rotate(tick);
+            if (!tab.edit) rotate(tick);
           },
         });
-      const firstImage = obj.children.find((child) => child.userData.image)
-        ?.userData.image;
-      obj.traverse((o) => {
-        o.userData.id = r.id;
-        if (!(o instanceof T.Mesh)) return;
-        if (helper) o.material = helper;
-        if (helper || r.kind !== "scenery") return;
-        const maps = sequenceMaps.get(o.userData.sequenceKey);
-        const original = o.material;
+      const firstImage = sceneObject.children.find(
+        (child) => child.userData.image,
+      )?.userData.image;
+      sceneObject.traverse((object) => {
+        object.userData.id = row.id;
+        if (!(object instanceof THREE.Mesh)) return;
+        if (helper) object.material = helper;
+        if (helper || row.kind !== "scenery") return;
+        const maps = sequenceMaps.get(object.userData.sequenceKey);
+        const original = object.material;
         const apply =
-          scrollTile(r, o, firstImage) ||
-          deformation(r, o, c.cat.pinned[r.model]);
+          scrollTile(row, object, firstImage) ||
+          deformation(row, object, studio.catalog.pinned[row.model]);
         if (!maps && !apply) return;
-        o.material = original.clone();
+        object.material = original.clone();
         motion.push({
-          obj,
+          object: sceneObject,
           apply(tick) {
             // Only the first frame has a model texture override. Use the
             // complete ROM sequence to avoid flashing between resolutions.
             // Respect an explicit project replacement as a static override.
-            o.material.map =
+            object.material.map =
               maps &&
-              !(t.surface === "Project" && c.pictures.has(o.userData.image))
-                ? maps[sequenceFrame(r.textureSequence, tick)]
+              !(
+                tab.surface === "Project" &&
+                studio.pictures.has(object.userData.image)
+              )
+                ? maps[sequenceFrame(row.textureSequence, tick)]
                 : original.map;
             apply?.(tick);
           },
         });
       });
-      entries.set(r.id, obj);
-      root.add(obj);
+      entries.set(row.id, sceneObject);
+      root.add(sceneObject);
     }
     sync();
-    if (!t.center) fit(true);
+    if (!tab.center) fit(true);
     report(
-      t.previewModel
+      tab.previewModel
         ? missing
           ? "Model unavailable"
           : "Isolated bind pose · No placement created"
@@ -533,7 +563,7 @@ export function createSceneRenderer(
   }
   const resize = new ResizeObserver(draw);
   resize.observe(canvas);
-  const ready = prepare().catch(c.fail);
+  const ready = prepare().catch(studio.fail);
   return {
     ready,
     fit,

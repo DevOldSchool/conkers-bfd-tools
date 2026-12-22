@@ -13,7 +13,7 @@ import { useState } from "react";
 import { spaces } from "../catalog.ts";
 
 export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
-  const c = useStudio(),
+  const studio = useStudio(),
     [query, setQuery] = useState(""),
     [kind, choose] = useState(placing ? "model" : ""),
     [stars, setStars] = useState(false);
@@ -21,59 +21,61 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
   const [collection, setCollection] = useState(""),
     [showOnly, only] = useState(false),
     [name, rename] = useState("");
-  const groups = c.collections;
-  const group = groups.find((g) => g.name === collection);
+  const groups = studio.collections;
+  const group = groups.find((group) => group.name === collection);
   function save(change: (items: AssetCollection[]) => AssetCollection[]) {
-    c.collections = updateStoredList("studio-collections", change);
-    c.update();
+    studio.collections = updateStoredList("studio-collections", change);
+    studio.update();
   }
   function create() {
-    const k = name.trim();
-    if (!k || groups.some((g) => g.name === k)) {
+    const trimmed = name.trim();
+    if (!trimmed || groups.some((group) => group.name === trimmed)) {
       return;
     }
 
     save((items) =>
-      items.some((g) => g.name === k)
+      items.some((group) => group.name === trimmed)
         ? items
-        : [...items, { name: k, ids: [] }],
+        : [...items, { name: trimmed, ids: [] }],
     );
-    setCollection(k);
+    setCollection(trimmed);
     rename("");
     only(false);
   }
   function include(id: string) {
     const isMember = group?.ids.includes(id);
     save((items) =>
-      items.map((x) => {
-        if (x.name !== group?.name) {
-          return x;
+      items.map((item) => {
+        if (item.name !== group?.name) {
+          return item;
         }
 
-        const others = x.ids.filter((k) => k !== id);
-        return { ...x, ids: isMember ? others : [...others, id] };
+        const others = item.ids.filter((memberId) => memberId !== id);
+        return { ...item, ids: isMember ? others : [...others, id] };
       }),
     );
   }
-  const compatible = (r: Asset) =>
-    r.kind === "model" &&
-    (r.key.startsWith("03-") ||
-      r.key.startsWith("04-" + String(c.row?.scene).padStart(4, "0") + "-"));
-  const results = c.cat
-    .search({ query: query, kind, limit: 100000 })
+  const compatible = (row: Asset) =>
+    row.kind === "model" &&
+    (row.key.startsWith("03-") ||
+      row.key.startsWith(
+        "04-" + String(studio.row?.scene).padStart(4, "0") + "-",
+      ));
+  const results = studio.catalog
+    .search({ query, kind, limit: 100000 })
     .results.filter(
-      (r) =>
+      (row) =>
         (!status ||
           (status === "staged"
-            ? !!c.edited[r.id]
+            ? !!studio.edited[row.id]
             : status === "hd"
-              ? !!r.hd
+              ? !!row.hd
               : status === "place"
-                ? compatible(r)
-                : c.affected?.includes(r.id))) &&
-        (!stars || c.favorites.has(r.id)) &&
-        (!showOnly || !group || group.ids.includes(r.id)) &&
-        (!placing || compatible(r)),
+                ? compatible(row)
+                : studio.affected?.includes(row.id))) &&
+        (!stars || studio.favorites.has(row.id)) &&
+        (!showOnly || !group || group.ids.includes(row.id)) &&
+        (!placing || compatible(row)),
     );
   return (
     <>
@@ -81,24 +83,24 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
         aria-label="Search all assets"
         placeholder="Search all assets by name, ID, type or hash"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && results.length) {
-            e.preventDefault();
-            e.stopPropagation();
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && results.length) {
+            event.preventDefault();
+            event.stopPropagation();
             const first = results[0];
             if (placing) {
-              c.run(() => previewPlacement(c, [first]));
+              studio.run(() => previewPlacement(studio, [first]));
             } else {
-              c.go(first.id);
+              studio.go(first.id);
             }
           }
         }}
       />
       {placing && (
         <p>
-          Scene {c.row?.scene} · Compatible props and scenery. Enter previews
-          placement at the snapped camera pivot.
+          Scene {studio.row?.scene} · Compatible props and scenery. Enter
+          previews placement at the snapped camera pivot.
         </p>
       )}
       {!placing && (
@@ -110,12 +112,13 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
               aria-label="Collection name"
               value={name}
               placeholder="New collection"
-              onChange={(e) => rename(e.target.value)}
+              onChange={(event) => rename(event.target.value)}
             />
             <Button
               onClick={create}
               disabled={
-                !name.trim() || groups.some((g) => g.name === name.trim())
+                !name.trim() ||
+                groups.some((group) => group.name === name.trim())
               }
             >
               Create collection
@@ -124,12 +127,12 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
           <select
             aria-label="Active collection"
             value={collection}
-            onChange={(e) => setCollection(e.target.value)}
+            onChange={(event) => setCollection(event.target.value)}
           >
             <option value="">Choose collection</option>
-            {groups.map((g) => (
-              <option key={g.name} value={g.name}>
-                {g.name} · {g.ids.length}
+            {groups.map((group) => (
+              <option key={group.name} value={group.name}>
+                {group.name} · {group.ids.length}
               </option>
             ))}
           </select>
@@ -145,23 +148,27 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
           <select
             aria-label="Asset type"
             value={kind}
-            onChange={(e) => choose(e.target.value)}
+            onChange={(event) => choose(event.target.value)}
           >
             <option value="">All types</option>
-            {[...new Set(c.cat.list.map((r) => r.kind))].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
+            {[...new Set(studio.catalog.list.map((row) => row.kind))].map(
+              (kind) => (
+                <option key={kind}>{kind}</option>
+              ),
+            )}
           </select>
           <select
             aria-label="Asset status"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(event) => setStatus(event.target.value)}
           >
             <option value="">All states</option>
             <option value="hd">HD match</option>
             <option value="staged">Overridden</option>
             <option value="affected">Last change</option>
-            {c.space === 3 && <option value="place">Placeable here</option>}
+            {studio.space === 3 && (
+              <option value="place">Placeable here</option>
+            )}
           </select>
           <Button active={stars} onClick={() => setStars(!stars)}>
             ★ Starred
@@ -169,96 +176,100 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
           <small>{results.length.toLocaleString()} results</small>
         </div>
       )}
-      {c.space === 3 && c.tab.edit && (
+      {studio.space === 3 && studio.tab.edit && (
         <div
           className="placement-drop-zone"
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes("application/x-studio-asset")) {
-              e.preventDefault();
+          onDragOver={(event) => {
+            if (
+              event.dataTransfer.types.includes("application/x-studio-asset")
+            ) {
+              event.preventDefault();
             }
           }}
-          onDrop={(e) => {
-            e.preventDefault();
-            const r = c.cat.records.get(
-              e.dataTransfer.getData("application/x-studio-asset"),
+          onDrop={(event) => {
+            event.preventDefault();
+            const row = studio.catalog.records.get(
+              event.dataTransfer.getData("application/x-studio-asset"),
             );
-            if (!r || !compatible(r)) {
-              c.note(
+            if (!row || !compatible(row)) {
+              studio.note(
                 "Choose a compatible prop or scenery model for this scene",
               );
               return;
             }
-            c.run(() => previewPlacement(c, [r]));
+            studio.run(() => previewPlacement(studio, [row]));
           }}
         >
           Drop a model here or choose Place to preview it in Scene{" "}
-          {c.row?.scene}
+          {studio.row?.scene}
         </div>
       )}
       <ExpandableList
         key={query + kind + stars + status}
         rows={results}
-        render={(r) => (
+        render={(row) => (
           <div
             className="control-row"
-            key={r.id}
+            key={row.id}
             draggable
-            onDragStart={(e) => {
-              e.dataTransfer.setData("application/x-studio-asset", r.id);
-              e.dataTransfer.effectAllowed = "copy";
+            onDragStart={(event) => {
+              event.dataTransfer.setData("application/x-studio-asset", row.id);
+              event.dataTransfer.effectAllowed = "copy";
             }}
           >
             <AssetThumbnail
-              model={r.kind === "model" ? r.key : null}
-              image={r.kind === "texture" ? r.image : null}
-              kind={r.kind}
+              model={row.kind === "model" ? row.key : null}
+              image={row.kind === "texture" ? row.image : null}
+              kind={row.kind}
             />
             {placing ? (
               <Button
                 className="navigation-link"
-                onClick={() => previewPlacement(c, [r])}
+                onClick={() => previewPlacement(studio, [row])}
               >
-                Place {r.label} · {r.key}
+                Place {row.label} · {row.key}
               </Button>
             ) : (
               <>
-                <AssetLink id={r.id}>
+                <AssetLink id={row.id}>
                   <span>
-                    {r.review?.name || r.label}
+                    {row.review?.name || row.label}
                     <small>
-                      {r.review?.name ? r.label + " · " : ""}
-                      {spaces[r.space]} · {r.id}
+                      {row.review?.name ? row.label + " · " : ""}
+                      {spaces[row.space]} · {row.id}
                     </small>
                   </span>
                 </AssetLink>
                 <Button
-                  aria-label={"Star " + r.id}
-                  active={c.favorites.has(r.id)}
-                  onClick={() => c.star(r.id)}
+                  aria-label={"Star " + row.id}
+                  active={studio.favorites.has(row.id)}
+                  onClick={() => studio.star(row.id)}
                 >
                   ★
                 </Button>
                 {group && (
                   <Button
-                    onClick={() => include(r.id)}
-                    active={group.ids.includes(r.id)}
+                    onClick={() => include(row.id)}
+                    active={group.ids.includes(row.id)}
                   >
-                    {group.ids.includes(r.id) ? "Remove" : "Add"}
+                    {group.ids.includes(row.id) ? "Remove" : "Add"}
                   </Button>
                 )}
-                {c.space === 3 && c.tab.edit && r.kind === "model" && (
-                  <Button
-                    disabled={!compatible(r)}
-                    title={
-                      compatible(r)
-                        ? "Place model"
-                        : "No verified placement format"
-                    }
-                    onClick={() => previewPlacement(c, [r])}
-                  >
-                    Place
-                  </Button>
-                )}
+                {studio.space === 3 &&
+                  studio.tab.edit &&
+                  row.kind === "model" && (
+                    <Button
+                      disabled={!compatible(row)}
+                      title={
+                        compatible(row)
+                          ? "Place model"
+                          : "No verified placement format"
+                      }
+                      onClick={() => previewPlacement(studio, [row])}
+                    >
+                      Place
+                    </Button>
+                  )}
               </>
             )}
           </div>

@@ -27,37 +27,37 @@ use textures::*;
 pub type Progress<'a> = dyn Fn(usize, String) -> Result<()> + Sync + 'a;
 const US: &str = "4cbadd3c4e0729dec46af64ad018050eada4f47a";
 const INDEXES: [&str; 3] = ["imageHashes.json", "textures.json", "names.json"];
-fn u32be(b: &[u8], i: usize) -> usize {
-    u32::from_be_bytes(b[i..i + 4].try_into().unwrap()) as usize
+fn u32be(bytes: &[u8], offset: usize) -> usize {
+    u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize
 }
-fn word(b: &[u8], i: usize) -> usize {
-    u16::from_be_bytes([b[i], b[i + 1]]) as usize
+fn word(bytes: &[u8], offset: usize) -> usize {
+    u16::from_be_bytes([bytes[offset], bytes[offset + 1]]) as usize
 }
-fn signed(b: &[u8], i: usize) -> f64 {
-    word(b, i) as i16 as f64
+fn signed(bytes: &[u8], offset: usize) -> f64 {
+    word(bytes, offset) as i16 as f64
 }
-fn inflate(b: &[u8]) -> Result<Vec<u8>> {
-    let mut data = Vec::with_capacity(u32be(b, 0));
-    flate2::read::DeflateDecoder::new(&b[4..]).read_to_end(&mut data)?;
-    ensure!(data.len() == u32be(b, 0), "Invalid RZIP length");
+fn inflate(bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(u32be(bytes, 0));
+    flate2::read::DeflateDecoder::new(&bytes[4..]).read_to_end(&mut data)?;
+    ensure!(data.len() == u32be(bytes, 0), "Invalid RZIP length");
     Ok(data)
 }
 fn asset(rom: &[u8], bank: usize, id: usize) -> Result<Vec<u8>> {
     const TABLE: usize = 11213136;
     let base = TABLE + u32be(rom, TABLE + 8 * bank);
-    let i = base + 8 * id;
-    let start = base + u32be(rom, i);
-    let flags = u32be(rom, i + 4);
-    let b = &rom[start..start + (flags & 0xfffffff)];
+    let entry = base + 8 * id;
+    let start = base + u32be(rom, entry);
+    let flags = u32be(rom, entry + 4);
+    let payload = &rom[start..start + (flags & 0xfffffff)];
     if flags & 0x10000000 != 0 {
-        inflate(b)
+        inflate(payload)
     } else {
-        Ok(b.to_vec())
+        Ok(payload.to_vec())
     }
 }
-fn segment(b: &[u8], n: usize) -> &[u8] {
-    let i = u32be(b, n * 8);
-    &b[i..i + (u32be(b, n * 8 + 4) & 0xfffffff)]
+fn segment(bytes: &[u8], index: usize) -> &[u8] {
+    let start = u32be(bytes, index * 8);
+    &bytes[start..start + (u32be(bytes, index * 8 + 4) & 0xfffffff)]
 }
 #[derive(Deserialize)]
 struct Layout {
@@ -163,8 +163,8 @@ fn publishing_replaces_stale_folders_and_accepts_a_winner() {
     let missing = cache.path().join("missing/models");
     assert!(publish_folder(&missing, cache.path(), "other", &INDEXES).is_err());
 }
-fn point(data: &[u8], i: usize) -> Point {
-    std::array::from_fn(|k| signed(data, i + 2 * k))
+fn point(data: &[u8], offset: usize) -> Point {
+    std::array::from_fn(|axis| signed(data, offset + 2 * axis))
 }
 #[derive(Clone, Copy, Default)]
 struct FaceMode {
@@ -212,7 +212,7 @@ fn faces(
 ) {
     let has_normals = commands
         .chunks_exact(8)
-        .any(|c| c[0] == 0xdc && u32be(c, 4) <= data.len());
+        .any(|command| command[0] == 0xdc && u32be(command, 4) <= data.len());
     let mut cache = [(0, 0, 0); 128];
     let mut matrix = 0;
     let mut normal = 0;
@@ -220,7 +220,7 @@ fn faces(
         let start = u32be(data, 40);
         (start..start + u32be(data, 44))
             .step_by(4)
-            .map(|i| u32be(data, i))
+            .map(|offset| u32be(data, offset))
             .collect::<BTreeSet<_>>()
     } else {
         BTreeSet::new()
@@ -232,27 +232,28 @@ fn faces(
     };
     let mut skip = false;
     // Only draw the primary table. Secondary lists represent another renderer mode.
-    for (i, cmd) in commands.chunks_exact(8).enumerate() {
-        if secondary.contains(&(start + 8 * i)) {
+    for (command_index, command) in commands.chunks_exact(8).enumerate() {
+        if secondary.contains(&(start + 8 * command_index)) {
             skip = true
         }
         if skip {
-            skip = cmd[0] != 0xdf;
+            skip = command[0] != 0xdf;
             continue;
         }
-        let a = u32be(cmd, 0);
-        let b = u32be(cmd, 4);
-        let addr = b & 0xffffff;
+        let high = u32be(command, 0);
+        let low = u32be(command, 4);
+        let addr = low & 0xffffff;
         let mut emit = |slots: &[usize]| {
             for tri in slots.chunks_exact(3) {
                 let corners = [cache[tri[0]], cache[tri[1]], cache[tri[2]]];
-                let [p, q, r] = corners.map(|v| point(data, v.0));
+                let [first, second, third] = corners.map(|corner| point(data, corner.0));
                 // Coincident local points on different matrices may separate in motion.
                 if corners[0].1 == corners[1].1
                     && corners[1].1 == corners[2].1
-                    && (0..3).all(|i| {
-                        let j = (i + 1) % 3;
-                        (q[i] - p[i]) * (r[j] - p[j]) == (q[j] - p[j]) * (r[i] - p[i])
+                    && (0..3).all(|axis| {
+                        let next = (axis + 1) % 3;
+                        (second[axis] - first[axis]) * (third[next] - first[next])
+                            == (second[next] - first[next]) * (third[axis] - first[axis])
                     })
                 {
                     continue;
@@ -260,71 +261,71 @@ fn faces(
                 triangle(corners, mode);
             }
         };
-        match cmd[0] {
+        match command[0] {
             0xd9 => {
-                mode.cull = (mode.cull && a & CULL_BACK != 0) || b & CULL_BACK != 0;
-                mode.geometry = (mode.geometry & a) | b;
-                mode.known |= !a | b;
+                mode.cull = (mode.cull && high & CULL_BACK != 0) || low & CULL_BACK != 0;
+                mode.geometry = (mode.geometry & high) | low;
+                mode.known |= !high | low;
             }
             // External display list or end of an independently callable list.
             0xde | 0xdf => mode.known = 0,
             0xef => {
-                mode.blend = b & 0x4000 != 0;
+                mode.blend = low & 0x4000 != 0;
                 // RDP ZMODE_DEC and Z_CMP. Ordinary translucent surfaces
                 // also blend but must keep their normal depth test.
-                mode.decal = b & 0x0c10 == 0x0c10;
+                mode.decal = low & 0x0c10 == 0x0c10;
             }
-            0xfc => mode.combine = u64::from_be_bytes(cmd.try_into().unwrap()),
+            0xfc => mode.combine = u64::from_be_bytes(command.try_into().unwrap()),
             0xda => matrix = addr / 64,
             0xdc => normal = addr,
             1 => {
-                let n = (a >> 12) & 255;
-                let end = (a >> 1) & 127;
+                let count = (high >> 12) & 255;
+                let end = (high >> 1) & 127;
                 let start = addr
-                    + if bank == 1 || (bank == 9 && b >> 24 == 0) {
+                    + if bank == 1 || (bank == 9 && low >> 24 == 0) {
                         0
                     } else {
                         base
                     };
-                for k in 0..n {
-                    let slot = end - n + k;
-                    let v = start + k * 16;
+                for index in 0..count {
+                    let slot = end - count + index;
+                    let vertex = start + index * 16;
                     let key = if has_normals {
-                        let i = normal + slot * 2;
-                        if i + 2 <= data.len() {
-                            word(data, i) * 256 + data[v + 7] as usize
+                        let offset = normal + slot * 2;
+                        if offset + 2 <= data.len() {
+                            word(data, offset) * 256 + data[vertex + 7] as usize
                         } else {
                             0
                         }
                     } else {
                         1
                     };
-                    cache[slot] = (v, matrix, key);
+                    cache[slot] = (vertex, matrix, key);
                 }
             }
             5 | 6 => {
                 let mut slots = [0; 6];
-                for (i, j) in [1, 2, 3, 5, 6, 7].into_iter().enumerate() {
-                    slots[i] = cmd[j] as usize / 2
+                for (slot, byte) in [1, 2, 3, 5, 6, 7].into_iter().enumerate() {
+                    slots[slot] = command[byte] as usize / 2
                 }
-                emit(&slots[..if cmd[0] == 5 { 3 } else { 6 }])
+                emit(&slots[..if command[0] == 5 { 3 } else { 6 }])
             }
             16..=31 => emit(
                 &[
-                    b >> 25,
-                    b >> 20,
-                    b >> 15,
-                    b >> 10,
-                    b >> 5,
-                    b,
-                    a >> 10,
-                    a >> 5,
-                    a,
-                    a >> 23,
-                    a >> 18,
-                    (b >> 30) | ((a >> 15) << 2),
+                    low >> 25,
+                    low >> 20,
+                    low >> 15,
+                    low >> 10,
+                    low >> 5,
+                    low,
+                    high >> 10,
+                    high >> 5,
+                    high,
+                    high >> 23,
+                    high >> 18,
+                    (low >> 30) | ((high >> 15) << 2),
                 ]
-                .map(|x| x & 31),
+                .map(|index| index & 31),
             ),
             _ => {}
         }
@@ -394,20 +395,23 @@ fn geometry_mode_tracks_visible_triangles() {
 fn model_faces(
     rom: &[u8],
     data: &[u8],
-    l: &Layout,
+    layout: &Layout,
     emit: impl FnMut([(usize, usize, usize); 3], FaceMode),
 ) -> Result<usize> {
-    let bank = l.bank;
-    let other = l.shared.map(|e| asset(rom, 9, e)).transpose()?;
-    let commands = &other.as_deref().unwrap_or(data)[l.start..l.start + l.size];
-    let base = if l.shared.is_some() {
+    let bank = layout.bank;
+    let other = layout
+        .shared
+        .map(|entry| asset(rom, 9, entry))
+        .transpose()?;
+    let commands = &other.as_deref().unwrap_or(data)[layout.start..layout.start + layout.size];
+    let base = if layout.shared.is_some() {
         u32be(data, 0)
     } else if bank == 9 && data[20] >> 4 == 8 {
         24
     } else {
         40
     };
-    faces(data, commands, bank, base, l.start, emit);
+    faces(data, commands, bank, base, layout.start, emit);
     Ok(base)
 }
 fn model(
@@ -418,17 +422,16 @@ fn model(
     images: &[Texture],
     dir: &Output,
 ) -> Result<String> {
-    let l = layout;
-    let bank = l.bank;
-    let id = format!("{bank:02}-{:04}-{:02}", l.entry, l.segment);
+    let bank = layout.bank;
+    let id = format!("{bank:02}-{:04}-{:02}", layout.entry, layout.segment);
 
     let data = if bank == 4 {
-        segment(payload, l.segment)
+        segment(payload, layout.segment)
     } else {
         payload
     };
     let mut corners = vec![];
-    let base = model_faces(rom, data, l, |tri, _| corners.extend(tri))?;
+    let base = model_faces(rom, data, layout, |tri, _| corners.extend(tri))?;
     let joints = if bank == 1 {
         rig(data, 16)
     } else if base == 24 {
@@ -437,67 +440,73 @@ fn model(
         vec![]
     };
     let mut parts = vec![];
-    let mut spans = l.parts.iter();
+    let mut spans = layout.parts.iter();
     let mut cursor = 0;
-    for &(count, uv) in &l.runs {
+    for &(count, mapping) in &layout.runs {
         let end = cursor + count * 3;
         ensure!(end <= corners.len(), "face count {id}");
         let mut seen = HashMap::new();
         let mut vertices = vec![];
         let mut indices = vec![];
-        for (i, &(v, m, n)) in corners[cursor..end].iter().enumerate() {
-            let m = if joints.is_empty() { 0 } else { m };
-            let normal = if n == 0 { 0x1000000 + i / 3 } else { n };
-            indices.push(*seen.entry((v, m, normal)).or_insert_with(|| {
-                let mut p = point(data, v);
+        for (index, &(vertex, matrix, normal_key)) in corners[cursor..end].iter().enumerate() {
+            let matrix = if joints.is_empty() { 0 } else { matrix };
+            let normal = if normal_key == 0 {
+                0x1000000 + index / 3
+            } else {
+                normal_key
+            };
+            indices.push(*seen.entry((vertex, matrix, normal)).or_insert_with(|| {
+                let mut position = point(data, vertex);
                 if !joints.is_empty() {
-                    for (axis, offset) in p.iter_mut().zip(joints[m].global) {
+                    for (axis, offset) in position.iter_mut().zip(joints[matrix].global) {
                         *axis = float(*axis + offset)
                     }
                 }
                 let mut tex = [0.; 2];
-                if let Some(u) = uv {
-                    for k in 0..2 {
-                        let shift = u[2 + k] as i32;
+                if let Some(mapping) = mapping {
+                    for axis in 0..2 {
+                        let shift = mapping[2 + axis] as i32;
                         let scale = 2f64.powi(if shift > 10 { 16 - shift } else { -shift });
-                        tex[k] = (signed(data, v + 8 + 2 * k) / 32. * u[k] * scale - u[4 + k] / 4.)
-                            / u[6 + k];
+                        tex[axis] =
+                            (signed(data, vertex + 8 + 2 * axis) / 32. * mapping[axis] * scale
+                                - mapping[4 + axis] / 4.)
+                                / mapping[6 + axis];
                     }
                     tex[1] = 1. - tex[1]
                 }
                 vertices.push((
-                    p[0],
-                    p[1],
-                    p[2],
+                    position[0],
+                    position[1],
+                    position[2],
                     float(tex[0]),
                     float(tex[1]),
-                    data[v + 12],
-                    data[v + 13],
-                    data[v + 14],
-                    m,
+                    data[vertex + 12],
+                    data[vertex + 13],
+                    data[vertex + 14],
+                    matrix,
                 ));
                 vertices.len() - 1
             }));
         }
         let mut offset = 0;
         while offset < indices.len() {
-            let &Span(n, color, image, wrap, texture) = spans.next().unwrap();
+            let &Span(count, color, image, wrap, texture) = spans.next().unwrap();
             let mut verts = vertices.clone();
             if !color {
-                for v in &mut verts {
-                    v.5 = 255;
-                    v.6 = 255;
-                    v.7 = 255
+                for vertex in &mut verts {
+                    vertex.5 = 255;
+                    vertex.6 = 255;
+                    vertex.7 = 255
                 }
             }
             parts.push(Part {
                 vertices: verts,
-                indices: indices[offset..offset + 3 * n].to_vec(),
-                image: image.map_or("", |x| images[x].name.as_str()),
+                indices: indices[offset..offset + 3 * count].to_vec(),
+                image: image.map_or("", |index| images[index].name.as_str()),
                 wrap,
                 texture,
             });
-            offset += 3 * n;
+            offset += 3 * count;
         }
         cursor = end;
     }
@@ -505,19 +514,28 @@ fn model(
         cursor == corners.len() && spans.next().is_none(),
         "layout mismatch {id}"
     );
-    let routed = if bank == 1 && l.segment == 0 && l.clips.is_empty() {
-        routes::resolve(rom, l.entry, &joints, layouts)?
+    let routed = if bank == 1 && layout.segment == 0 && layout.clips.is_empty() {
+        routes::resolve(rom, layout.entry, &joints, layouts)?
     } else {
         None
     };
     let (shared, names) = routed.unzip();
-    if !l.clips.is_empty() {
-        let anim = asset(rom, 2, l.entry)?;
+    if !layout.clips.is_empty() {
+        let anim = asset(rom, 2, layout.entry)?;
         // A single character can have hundreds of clips and dominate a bank.
-        l.clips
+        layout
+            .clips
             .par_iter()
             .enumerate()
-            .try_for_each(|(i, c)| clip(&anim, c, &joints, dir, &format!("{id}.{i}.json")))?;
+            .try_for_each(|(index, source_clip)| {
+                clip(
+                    &anim,
+                    source_clip,
+                    &joints,
+                    dir,
+                    &format!("{id}.{index}.json"),
+                )
+            })?;
     }
     dir.json(
         &format!("{id}.json"),
@@ -525,12 +543,12 @@ fn model(
             parts,
             joints: joints
                 .iter()
-                .map(|j| (j.parent, j.local, j.global.map(float)))
+                .map(|joint| (joint.parent, joint.local, joint.global.map(float)))
                 .collect(),
             shared,
             clips: match &names {
                 Some(names) => names.iter().map(String::as_str).collect(),
-                None => l.clips.iter().map(|c| c.name.as_str()).collect(),
+                None => layout.clips.iter().map(|clip| clip.name.as_str()).collect(),
             },
         },
     )?;
@@ -548,7 +566,7 @@ fn decode(rom: &[u8], dir: &Output, progress: &Progress) -> Result<()> {
     let mapping: BTreeMap<_, _> = images
         .iter()
         .zip(&keys)
-        .map(|(t, k)| (&t.name, k))
+        .map(|(texture, keys)| (&texture.name, keys))
         .collect();
     dir.json("imageHashes.json", mapping)?;
     let mut index: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -564,11 +582,11 @@ fn decode(rom: &[u8], dir: &Output, progress: &Progress) -> Result<()> {
                 .par_iter()
                 .map(|layout| {
                     let id = model(rom, &payload, layout, &models, &images, dir)?;
-                    let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                    if n.is_multiple_of(160) {
+                    let completed = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if completed.is_multiple_of(160) {
                         progress(
-                            15 + n * 39 / 1485,
-                            format!("Decoding models · {n} of 1,485"),
+                            15 + completed * 39 / 1485,
+                            format!("Decoding models · {completed} of 1,485"),
                         )?
                     }
                     Ok(id)
@@ -576,11 +594,11 @@ fn decode(rom: &[u8], dir: &Output, progress: &Progress) -> Result<()> {
                 .collect()
         })
         .collect::<Result<Vec<_>>>()?;
-    for (id, l) in ids.into_iter().flatten().zip(&models) {
-        for p in &l.parts {
-            if let Some(i) = p.2 {
-                for k in &keys[i] {
-                    index.entry(k).or_default().insert(id.clone());
+    for (id, layout) in ids.into_iter().flatten().zip(&models) {
+        for part in &layout.parts {
+            if let Some(image) = part.2 {
+                for key in &keys[image] {
+                    index.entry(key).or_default().insert(id.clone());
                 }
             }
         }
@@ -601,14 +619,14 @@ pub fn verified_rom(path: &Path) -> Result<Vec<u8>> {
         _ => 1,
     };
     if width > 1 {
-        for w in rom.chunks_exact_mut(width) {
-            w.reverse()
+        for word_bytes in rom.chunks_exact_mut(width) {
+            word_bytes.reverse()
         }
     }
     ensure!(
         sha1::Sha1::digest(&rom)
             .iter()
-            .map(|b| format!("{b:02x}"))
+            .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
             == US,
         "Choose an unmodified US retail ROM"
@@ -625,7 +643,7 @@ pub fn import(
     let rom = verified_rom(path)?;
     progress(1, "Source verified".into())?;
     fs::create_dir_all(cache)?;
-    let tmp = tempfile::tempdir_in(cache)?;
+    let temporary = tempfile::tempdir_in(cache)?;
     let base = cache.join(US);
     // Fresh and cached imports must yield identical, portable project keys.
     if ram.is_some() {
@@ -642,7 +660,7 @@ pub fn import(
             rayon::join(
                 || -> Result<()> {
                     if !has_files(&base, &INDEXES) {
-                        let dir = tmp.path().join("models");
+                        let dir = temporary.path().join("models");
                         fs::create_dir(&dir)?;
                         decode(
                             &rom,
@@ -676,19 +694,23 @@ pub fn import(
                     prefix: "",
                 },
                 cache,
-                tmp.path(),
+                temporary.path(),
                 progress,
             )
         })
         .transpose()?;
-    if let Some(unusable) = loaded.as_ref().map(|p| p.unusable).filter(|n| *n > 0) {
+    if let Some(unusable) = loaded
+        .as_ref()
+        .map(|pack| pack.unusable)
+        .filter(|count| *count > 0)
+    {
         index.issues.push(format!(
             "HD texture pack: {unusable} matching images skipped (missing, damaged or too large)"
         ));
     }
     studio.index = serde_json::to_vec(&index)?;
     progress(98, "Opening models".into())?;
-    Ok((US.into(), loaded.map(|p| p.key), studio))
+    Ok((US.into(), loaded.map(|pack| pack.key), studio))
 }
 #[test]
 #[ignore = "requires a local US ROM and a disposable output folder"]
@@ -701,8 +723,8 @@ fn import_local() {
         pack.as_deref().map(Path::new),
         Path::new(&dir),
         None,
-        &|_, s| {
-            println!("{s}");
+        &|_, message| {
+            println!("{message}");
             Ok(())
         },
     )

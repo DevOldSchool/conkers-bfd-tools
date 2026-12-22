@@ -73,9 +73,9 @@ def decode(rom, root, tmp, total, *, layout_only=False):
         def track(entry, segment, *args, **kwargs):
             result = encode(entry, segment, *args, **kwargs)
             seen.add((entry, segment))
-            n = min(count, len(seen))
+            completed = min(count, len(seen))
             progress(
-                f"{stage} · {n} of {count}", start + (split - start) * n / count, total
+                f"{stage} · {completed} of {count}", start + (split - start) * completed / count, total
             )
             return result
 
@@ -86,15 +86,15 @@ def decode(rom, root, tmp, total, *, layout_only=False):
         )
         if layout_only:
             continue
-        for t in manifest["textures"]:
-            if t["size"] == 0 and t["width"] % 2 and t["format"] in (0, 2):
+        for texture in manifest["textures"]:
+            if texture["size"] == 0 and texture["width"] % 2 and texture["format"] in (0, 2):
                 if payloads is None:
                     payloads = model_assets.load_flat_asset_payloads(
                         "us", rom, load_layout("us")["normalized_sha1"][0]
                     )
-                keys = odd_ci4(t, payloads[t["flat_index"]])
+                keys = odd_ci4(texture, payloads[texture["flat_index"]])
                 if keys:
-                    mapping[Path(t["file"]).name] = keys
+                    mapping[Path(texture["file"]).name] = keys
         paths = sorted((dest / "geometry").glob("????-??.gltf"))
         for i, path in enumerate(paths):
             progress(
@@ -106,8 +106,8 @@ def decode(rom, root, tmp, total, *, layout_only=False):
             convert(path, out)
             if not out.exists():
                 continue
-            for p in json.loads(out.read_bytes())["parts"]:
-                name = p["image"]
+            for part in json.loads(out.read_bytes())["parts"]:
+                name = part["image"]
                 if not name:
                     continue
                 if name not in mapping:
@@ -129,17 +129,17 @@ def replacements(pack, base, out, offset, total):
         if pack.is_dir():
 
             def read(name):
-                p = (pack / name).resolve()
-                if not p.is_relative_to(pack) or p.stat().st_size > 67108864:
+                path = (pack / name).resolve()
+                if not path.is_relative_to(pack) or path.stat().st_size > 67108864:
                     raise ValueError("Invalid pack path or size")
-                return p.read_bytes()
+                return path.read_bytes()
 
         else:
             archive = zipfile.ZipFile(pack)
             files = [
-                f
-                for f in archive.namelist()
-                if f == "rt64.json" or f.endswith("/rt64.json")
+                file
+                for file in archive.namelist()
+                if file == "rt64.json" or file.endswith("/rt64.json")
             ]
             if not files:
                 raise ValueError("Missing rt64.json")
@@ -151,16 +151,16 @@ def replacements(pack, base, out, offset, total):
                     raise ValueError("Oversized pack entry")
                 return archive.read(info)
 
-        db = json.loads(read("rt64.json"))
-        if db.get("configuration", {}).get("hashVersion", 5) != 5:
+        database = json.loads(read("rt64.json"))
+        if database.get("configuration", {}).get("hashVersion", 5) != 5:
             raise ValueError("Select an RT64 v5 pack")
         entries = {}
-        for t in db["textures"]:
-            key = t.get("hashes", {}).get("rt64", "").lower()
-            path = t.get("path") or key + ".png"
+        for texture in database["textures"]:
+            key = texture.get("hashes", {}).get("rt64", "").lower()
+            path = texture.get("path") or key + ".png"
             if path.lower().endswith(".png") and re.fullmatch("[a-f0-9]{16}", key):
                 entries[key] = path
-        order = {k: i for i, k in enumerate(entries)}
+        order = {key: index for index, key in enumerate(entries)}
         mapping = json.loads((base / "imageHashes.json").read_bytes())
         selected = {}
         for i, (name, keys) in enumerate(mapping.items()):
@@ -173,7 +173,7 @@ def replacements(pack, base, out, offset, total):
             if Path(name).name != name or not name.endswith(".png"):
                 raise ValueError("Invalid image key")
             for key in sorted(
-                (k for k in keys if k in entries), key=order.get, reverse=True
+                (key for key in keys if key in entries), key=order.get, reverse=True
             ):
                 try:
                     with Image.open(
@@ -233,12 +233,12 @@ def run(rom, cache, pack):
             progress("Checking HD texture pack", offset, total)
             fingerprint = hashlib.sha256()
             if pack.is_dir():
-                for f in sorted(pack.rglob("*")):
-                    if f.suffix.lower() in (".json", ".png") and not f.is_symlink():
-                        stat = f.stat()
+                for file in sorted(pack.rglob("*")):
+                    if file.suffix.lower() in (".json", ".png") and not file.is_symlink():
+                        stat = file.stat()
                         fingerprint.update(
                             str(
-                                (f.relative_to(pack), stat.st_size, stat.st_mtime_ns)
+                                (file.relative_to(pack), stat.st_size, stat.st_mtime_ns)
                             ).encode()
                         )
                 fingerprint.update(str(pack).encode())

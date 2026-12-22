@@ -57,8 +57,8 @@ function Picker({
     setStage("Checking US ROM…");
     const timer = setInterval(
       () =>
-        invoke<string>("progress").then((s) => {
-          if (s) setStage(s);
+        invoke<string>("progress").then((progress) => {
+          if (progress) setStage(progress);
           setElapsed((performance.now() - begin) / 1000);
         }),
       200,
@@ -69,8 +69,8 @@ function Picker({
       setStage("100|100|Library ready");
       result.started = change ? begin : 0;
       finish(result);
-    } catch (e) {
-      setError({ field: "library", message: String(e) });
+    } catch (error) {
+      setError({ field: "library", message: String(error) });
       setBusy(false);
     } finally {
       clearInterval(timer);
@@ -81,10 +81,10 @@ function Picker({
       const next = await select(action);
       setChoice(next);
       setError(null);
-    } catch (e) {
+    } catch (error) {
       setError({
         field: action === "rom" ? "rom" : "textures",
-        message: String(e),
+        message: String(error),
       });
     }
     setBusy(false);
@@ -110,16 +110,16 @@ function Picker({
       className="sourceShade"
       ref={dialog}
       aria-label="ROM and HD pack"
-      onKeyDown={(e) => {
-        e.stopPropagation();
+      onKeyDown={(event) => {
+        event.stopPropagation();
         // Browsers can close a dialog on a second Escape without asking.
-        if (e.key === "Escape") {
-          e.preventDefault();
+        if (event.key === "Escape") {
+          event.preventDefault();
           dismiss();
         }
       }}
-      onCancel={(e) => {
-        e.preventDefault();
+      onCancel={(event) => {
+        event.preventDefault();
         dismiss();
       }}
     >
@@ -202,7 +202,7 @@ function Picker({
               <input
                 type="checkbox"
                 checked={fresh}
-                onChange={(e) => setFresh(e.target.checked)}
+                onChange={(event) => setFresh(event.target.checked)}
               />
               Load without cache
             </label>

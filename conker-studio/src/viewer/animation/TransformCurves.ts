@@ -29,27 +29,27 @@ function toggleCurvePlot() {
 }
 
 function transformCurves() {
-  const a = animationInspection;
-  a.curve = null;
+  const inspection = animationInspection;
+  inspection.curve = null;
   if (!viewerState.clip || !viewerModel().joints.length || viewerState.focus)
     return "";
   const { values, keyed } = localCurve(
     viewerModel(),
     viewerState.clip,
-    a.joint,
-    a.path,
+    inspection.joint,
+    inspection.path,
   );
   const names = "XYZW".slice(0, values[0].length).split("");
-  const axes = names.map((_, i) => i).filter((i) => !a.hidden.has(i));
+  const axes = names.map((_, i) => i).filter((i) => !inspection.hidden.has(i));
   const scale = curveScale(values, axes);
-  a.curve = { values, scale };
+  inspection.curve = { values, scale };
   const end = Math.max(1, values.length - 1);
   const [first, last] = reviewState.loop || [0, values.length - 1];
   const paths = axes
     .map((i) => {
       const points = values.length === 1 ? [values[0], values[0]] : values;
       return `<polyline class="component${i}" vector-effect="non-scaling-stroke" points="${points
-        .map((v, f) => f + "," + scale.y(v[i]).toFixed(3))
+        .map((value, frame) => frame + "," + scale.y(value[i]).toFixed(3))
         .join(" ")}"/>`;
     })
     .join("");
@@ -59,10 +59,10 @@ function transformCurves() {
     6,
   );
   const label =
-    jointName(a.joint) +
+    jointName(inspection.joint) +
     " · Local " +
-    a.path +
-    (a.path === "rotation" ? " quaternion" : "");
+    inspection.path +
+    (inspection.path === "rotation" ? " quaternion" : "");
   const controls = names
     .map(
       (name, i) =>
@@ -72,7 +72,7 @@ function transformCurves() {
     .join("");
   const isOpen = isCurvePlotOpen();
   const plot = `<div class="curveRow">
-      <div class="curveTicks" aria-hidden="true">${scale.ticks.map((v) => "<span>" + v.toFixed(digits) + "</span>").join("")}</div>
+      <div class="curveTicks" aria-hidden="true">${scale.ticks.map((tick) => "<span>" + tick.toFixed(digits) + "</span>").join("")}</div>
       <div class="curvePlot" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="1" aria-valuemax="${values.length}">
         <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 ${end} 100">${paths}</svg>
         ${
@@ -93,12 +93,12 @@ function transformCurves() {
   return `<section class="curves" aria-label="Local transform curves">
     <div class="curveControls">
       <button class="iconButton" data-do="curvePlot" aria-expanded="${isOpen}" ${accessibleLabel(isOpen ? "Hide curve plot" : "Show curve plot")}>${viewerIcon(isOpen ? "down" : "right", 16)}</button>
-      <strong title="${label}">${jointName(a.joint)}</strong>
+      <strong title="${label}">${jointName(inspection.joint)}</strong>
       <select aria-label="Local transform" title="${label}" id="curvePath">
         ${Object.entries(channelNames)
           .map(
             ([key, name]) =>
-              `<option value="${key}" ${key === a.path ? "selected" : ""}>${name}</option>`,
+              `<option value="${key}" ${key === inspection.path ? "selected" : ""}>${name}</option>`,
           )
           .join("")}
       </select>
@@ -133,11 +133,11 @@ function updateCurves() {
 
 function showAxisValues(value: number[]) {
   const results = $$(".components .axisValue");
-  return value.map((v, i) => {
-    const n = Math.abs(v) < 0.0005 ? "0.000" : v.toFixed(3);
-    results[i].textContent = n.length <= 7 ? n : v.toPrecision(5);
-    results[i].title = String(v);
-    return "XYZW"[i] + " " + n;
+  return value.map((component, i) => {
+    const text = Math.abs(component) < 0.0005 ? "0.000" : component.toFixed(3);
+    results[i].textContent = text.length <= 7 ? text : component.toPrecision(5);
+    results[i].title = String(component);
+    return "XYZW"[i] + " " + text;
   });
 }
 

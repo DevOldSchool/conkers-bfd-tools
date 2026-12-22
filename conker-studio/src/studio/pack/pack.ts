@@ -6,7 +6,7 @@ import { requireThat } from "../catalog.ts";
 type Texture = Pick<Asset, "kind" | "hashes" | "label" | "w" | "h">;
 type Progress = (progress: number, total: number) => void;
 export const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 export async function digest(bytes: Uint8Array) {
   return hex(
     new Uint8Array(
@@ -20,17 +20,17 @@ export function base64(data: Uint8Array) {
     out += btoa(String.fromCharCode(...data.subarray(i, i + 24576)));
   return out;
 }
-export function unbase64(s: string) {
-  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
-  const raw = atob(s),
+export function unbase64(text: string) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text);
+  const raw = atob(text),
     bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
 }
 const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const crcTable = Uint32Array.from({ length: 256 }, (_, v) => {
-  for (let i = 0; i < 8; i++) v = (v >>> 1) ^ (v & 1 ? 0xedb88320 : 0);
-  return v;
+const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
+  for (let i = 0; i < 8; i++) byte = (byte >>> 1) ^ (byte & 1 ? 0xedb88320 : 0);
+  return byte;
 });
 function nativePixels(
   bytes: Uint8Array,
@@ -52,10 +52,10 @@ function nativePixels(
     view.getUint32(bytes.length - 8) !== 0x49454e44
   )
     return;
-  for (const at of [8, 33, bytes.length - 12]) {
-    const end = at + 8 + view.getUint32(at);
+  for (const offset of [8, 33, bytes.length - 12]) {
+    const end = offset + 8 + view.getUint32(offset);
     let crc = -1;
-    for (let i = at + 4; i < end; i++)
+    for (let i = offset + 4; i < end; i++)
       crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
     requireThat(~crc >>> 0 === view.getUint32(end), "Invalid PNG CRC");
   }
@@ -88,22 +88,24 @@ function boundedPng(bytes: Uint8Array, view: DataView) {
     inflated += chunk.length;
     requireThat(inflated <= limit, damagedPng);
   });
-  for (let at = 8; at + 12 <= bytes.length;) {
-    const length = view.getUint32(at),
-      end = at + 12 + length;
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = view.getUint32(offset),
+      end = offset + 12 + length;
     requireThat(end <= bytes.length, damagedPng);
-    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
     if (["IHDR", "PLTE", "tRNS", "IDAT", "IEND"].includes(type))
-      chunks.push(bytes.subarray(at, end));
+      chunks.push(bytes.subarray(offset, end));
     if (type === "IDAT")
-      for (let from = at + 8; from < end - 4; from += inflateStep)
+      for (let from = offset + 8; from < end - 4; from += inflateStep)
         inflate.push(
           bytes.subarray(from, Math.min(from + inflateStep, end - 4)),
         );
-    at = end;
+    offset = end;
   }
 
-  const output = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  const output = new Uint8Array(
+    chunks.reduce((total, chunk) => total + chunk.length, 0),
+  );
   let offset = 0;
   for (const chunk of chunks) {
     output.set(chunk, offset);
@@ -152,19 +154,20 @@ export function pixels(bytes: Uint8Array) {
   );
   const raw =
       "palette" in png && png.palette ? convertIndexedToRgb(png) : png.data,
-    n = raw.length / (width * height);
+    channels = raw.length / (width * height);
   // Greyscale and RGB images can mark one color as transparent.
   const colorKey =
-    "transparency" in png && png.transparency?.length === n
+    "transparency" in png && png.transparency?.length === channels
       ? png.transparency
       : undefined;
   const rgba = new Uint8Array(width * height * 4);
   let alpha = false;
-  for (let i = 0, j = 0; i < raw.length; i += n, j += 4) {
+  for (let i = 0, j = 0; i < raw.length; i += channels, j += 4) {
     rgba[j] = raw[i];
-    rgba[j + 1] = n >= 3 ? raw[i + 1] : raw[i];
-    rgba[j + 2] = n >= 3 ? raw[i + 2] : raw[i];
-    rgba[j + 3] = n === 4 || n === 2 ? raw[i + n - 1] : 255;
+    rgba[j + 1] = channels >= 3 ? raw[i + 1] : raw[i];
+    rgba[j + 2] = channels >= 3 ? raw[i + 2] : raw[i];
+    rgba[j + 3] =
+      channels === 4 || channels === 2 ? raw[i + channels - 1] : 255;
     if (colorKey?.every((value, channel) => raw[i + channel] === value))
       rgba[j + 3] = 0;
     if (rgba[j + 3] < 255) alpha = true;
@@ -179,45 +182,50 @@ export function pixels(bytes: Uint8Array) {
   };
 }
 export const flip = (bytes: Uint8Array) => flipImage(pixels(bytes));
-function flipImage(p: ReturnType<typeof pixels>) {
-  const stride = p.width * 4,
-    data = new Uint8Array(p.data.length);
-  for (let y = 0; y < p.height; y++)
+function flipImage(image: ReturnType<typeof pixels>) {
+  const stride = image.width * 4,
+    data = new Uint8Array(image.data.length);
+  for (let y = 0; y < image.height; y++)
     data.set(
-      p.data.subarray(y * stride, (y + 1) * stride),
-      (p.height - y - 1) * stride,
+      image.data.subarray(y * stride, (y + 1) * stride),
+      (image.height - y - 1) * stride,
     );
-  return encode({ ...p, data });
+  return encode({ ...image, data });
 }
-function readTexture(t: Texture, bytes: Uint8Array, hash: string) {
-  requireThat(t?.kind === "texture", "Select a texture");
+function readTexture(texture: Texture, bytes: Uint8Array, hash: string) {
+  requireThat(texture?.kind === "texture", "Select a texture");
   requireThat(
-    /^[a-f0-9]{16}$/.test(hash) && t.hashes.includes(hash),
-    "Choose a verified RT64 hash for " + t.label,
+    /^[a-f0-9]{16}$/.test(hash) && texture.hashes.includes(hash),
+    "Choose a verified RT64 hash for " + texture.label,
   );
-  const p = pixels(bytes);
+  const image = pixels(bytes);
   requireThat(
-    p.width % t.w === 0 && p.width / t.w === p.height / t.h,
-    `This image is ${p.width} × ${p.height}. Use a whole-number scale of ${t.w} × ${t.h}, such as ${t.w * 2} × ${t.h * 2}`,
+    image.width % texture.w === 0 &&
+      image.width / texture.w === image.height / texture.h,
+    `This image is ${image.width} × ${image.height}. Use a whole-number scale of ${texture.w} × ${texture.h}, such as ${texture.w * 2} × ${texture.h * 2}`,
   );
-  return p;
+  return image;
 }
-export function validateTexture(t: Texture, bytes: Uint8Array, hash: string) {
-  const { width, height, alpha } = readTexture(t, bytes, hash);
+export function validateTexture(
+  texture: Texture,
+  bytes: Uint8Array,
+  hash: string,
+) {
+  const { width, height, alpha } = readTexture(texture, bytes, hash);
   return { width, height, alpha };
 }
 export async function replacement(
-  t: Texture & { hd?: string },
+  texture: Texture & { hd?: string },
   input: Uint8Array,
   orientation = "preview",
-  hash = t.hd || t.hashes[0],
+  hash = texture.hd || texture.hashes[0],
 ) {
   requireThat(
     ["pack", "preview"].includes(orientation),
     "Choose pack or preview orientation",
   );
   const bytes = orientation === "pack" ? flip(input) : input;
-  const details = validateTexture(t, bytes, hash);
+  const details = validateTexture(texture, bytes, hash);
   return {
     hash,
     orientation,
@@ -226,7 +234,7 @@ export async function replacement(
     png: base64(bytes),
   };
 }
-export function plan(cat: Catalog, project: Project, name: string) {
+export function plan(catalog: Catalog, project: Project, name: string) {
   const config = project.configs[name];
   requireThat(
     config && Object.hasOwn(project.configs, name),
@@ -250,35 +258,35 @@ export function plan(cat: Catalog, project: Project, name: string) {
       return;
     }
     if (seen.has(key)) return;
-    const c = project.configs[key];
-    if (!c || !Object.hasOwn(project.configs, key)) {
+    const config = project.configs[key];
+    if (!config || !Object.hasOwn(project.configs, key)) {
       errors.push("Missing configuration " + key);
       return;
     }
-    if (c.target !== "rtz")
+    if (config.target !== "rtz")
       errors.push(
         key +
-          (c.target === "scene"
+          (config.target === "scene"
             ? " needs a verified scene loader"
             : " needs a Recomp NRM toolchain"),
       );
-    if (!/^\d+\.\d+\.\d+$/.test(c.version))
+    if (!/^\d+\.\d+\.\d+$/.test(config.version))
       errors.push("Use a numeric major.minor.patch version");
     stack.add(key);
-    c.dependencies.forEach(visit);
+    config.dependencies.forEach(visit);
     stack.delete(key);
     seen.add(key);
-    c.inputs.forEach((id) => inputs.add(id));
+    config.inputs.forEach((id) => inputs.add(id));
   }
   visit(name);
   for (const id of inputs) {
     const value = project.edits[id],
-      t = cat.records.get(id);
-    if (!value || !t) {
+      row = catalog.records.get(id);
+    if (!value || !row) {
       errors.push("Missing input " + id);
       continue;
     }
-    if (t.kind !== "texture" || !value.png) {
+    if (row.kind !== "texture" || !value.png) {
       errors.push("No RT64 loader for " + id);
       continue;
     }
@@ -315,21 +323,28 @@ export function plan(cat: Catalog, project: Project, name: string) {
     resolved,
     files,
     errors,
-    entries: ["rt64.json", "manifest.json", ...files.map((f) => f.path)],
+    entries: ["rt64.json", "manifest.json", ...files.map((file) => file.path)],
   };
 }
 // Snapshot only selected PNGs and their validation metadata. No file paths,
 // projects, editor state or catalogue indexes are sent to the worker.
-export function preparePack(cat: Catalog, project: Project, name: string) {
-  const preview = plan(cat, project, name);
+export function preparePack(catalog: Catalog, project: Project, name: string) {
+  const preview = plan(catalog, project, name);
   requireThat(
     !preview.errors.length,
     preview.errors.join(" • "),
     "BUILD_BLOCKED",
   );
   const images = preview.files.map(({ id }) => {
-    const { kind, label, w, h, hashes } = cat.get(id);
-    return { kind, label, w, h, hashes, png: project.edits[id].png! };
+    const { kind, label, w: width, h: height, hashes } = catalog.get(id);
+    return {
+      kind,
+      label,
+      w: width,
+      h: height,
+      hashes,
+      png: project.edits[id].png!,
+    };
   });
   return { preview, images };
 }
@@ -341,21 +356,21 @@ export async function renderPack(
   const files: Record<string, Uint8Array> = {},
     textures: { hashes: { rt64: string }; path: string }[] = [];
   const settings = { configuration: { hashVersion: 5 }, textures };
-  for (const f of preview.files) {
+  for (const file of preview.files) {
     signal?.throwIfAborted();
     const item = images[textures.length],
       bytes = unbase64(item.png);
-    const image = readTexture(item, bytes, f.hash);
+    const image = readTexture(item, bytes, file.hash);
     requireThat(
-      (await digest(bytes)) === f.sha256,
+      (await digest(bytes)) === file.sha256,
       "Replacement changed",
       "STALE",
     );
-    files[f.path] = flipImage(image);
-    f.packSha256 = await digest(files[f.path]);
-    textures.push({ hashes: { rt64: f.hash }, path: f.path });
+    files[file.path] = flipImage(image);
+    file.packSha256 = await digest(files[file.path]);
+    textures.push({ hashes: { rt64: file.hash }, path: file.path });
     progress(textures.length, preview.files.length);
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   files["rt64.json"] = strToU8(JSON.stringify(settings));
   files["manifest.json"] = strToU8(JSON.stringify(preview));
@@ -381,13 +396,13 @@ export async function renderPack(
 // and unexpected extra entries, without extracting data from an untrusted ZIP.
 async function verifyWith(
   build: (
-    cat: Catalog,
+    catalog: Catalog,
     project: Project,
     name: string,
     signal?: AbortSignal,
     progress?: Progress,
   ) => ReturnType<typeof renderPack>,
-  cat: Catalog,
+  catalog: Catalog,
   project: Project,
   configuration: string,
   input: Uint8Array,
@@ -395,7 +410,7 @@ async function verifyWith(
   progress?: Progress,
 ) {
   const actual = await digest(input);
-  const result = await build(cat, project, configuration, signal, progress);
+  const result = await build(catalog, project, configuration, signal, progress);
   signal?.throwIfAborted();
   requireThat(
     actual === result.sha256 && input.length === result.bytes.length,
@@ -411,14 +426,14 @@ async function verifyWith(
 
 export function packTools(render: typeof renderPack) {
   async function buildPack(
-    cat: Catalog,
+    catalog: Catalog,
     project: Project,
     name: string,
     signal?: AbortSignal,
     progress?: Progress,
   ) {
     signal?.throwIfAborted();
-    return render(preparePack(cat, project, name), signal, progress);
+    return render(preparePack(catalog, project, name), signal, progress);
   }
   return { buildPack, verifyPack: verifyWith.bind(null, buildPack) };
 }

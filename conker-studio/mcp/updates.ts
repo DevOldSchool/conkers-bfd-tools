@@ -41,10 +41,10 @@ export function updates(
         desktop = value;
         changed();
       }
-    } catch (e) {
+    } catch (error) {
       if (
         !desktop?.unavailable &&
-        !(e instanceof Error && "code" in e && e.code === "BUSY")
+        !(error instanceof Error && "code" in error && error.code === "BUSY")
       ) {
         desktop = { unavailable: true };
         changed();

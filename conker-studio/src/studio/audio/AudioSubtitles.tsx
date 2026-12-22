@@ -28,9 +28,9 @@ export function AudioSubtitles({
       }
     >
       {captions
-        .filter((l) => l.start <= time && time < l.end)
-        .map((l, i) => (
-          <div key={i}>{l.text}</div>
+        .filter((line) => line.start <= time && time < line.end)
+        .map((line, i) => (
+          <div key={i}>{line.text}</div>
         ))}
     </div>
   );

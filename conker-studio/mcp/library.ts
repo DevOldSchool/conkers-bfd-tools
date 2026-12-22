@@ -37,7 +37,7 @@ export class Library {
   private queue: Promise<unknown> = Promise.resolve();
   private sources = "";
   private closed = false;
-  cat: Catalog | null = null;
+  catalog: Catalog | null = null;
   warnings: string[] = [];
   // Tests supply a small stand-in for the native reader.
   constructor(
@@ -48,7 +48,7 @@ export class Library {
     this.command = command;
   }
   async open(signal?: AbortSignal, progress: Progress = () => {}) {
-    if (this.cat) return this.cat;
+    if (this.catalog) return this.catalog;
     if (this.pending) return this.pending;
     this.pending = this.load(signal, progress);
     try {
@@ -59,7 +59,7 @@ export class Library {
   }
   // Requests run one at a time because replies carry no key.
   readonly read: ReadAsset = async (key) => {
-    requireThat(this.cat, "Open a catalogue first");
+    requireThat(this.catalog, "Open a catalogue first");
     requireThat(
       typeof key === "string" && /^[\w.-]+$|^hd\/[\w.-]+$/.test(key),
       "Invalid asset key",
@@ -79,16 +79,16 @@ export class Library {
       for (const item of data.layers || [])
         if (item.error) warnings.push(item.error);
       const sources = sourceKey(data);
-      const cat = createCatalog(
+      const catalog = createCatalog(
         data,
         index,
         await reader.request("sequence-bank"),
       );
       this.warnings = warnings;
       this.sources = sources;
-      this.cat = cat;
+      this.catalog = catalog;
       progress(100, 100);
-      return cat;
+      return catalog;
     } catch (error) {
       reader.stop();
       throw error;
@@ -161,29 +161,29 @@ export class Library {
   close() {
     this.closed = true;
     this.reader?.stop();
-    this.cat = null;
+    this.catalog = null;
   }
   async model(id: string) {
-    const cat = this.cat;
-    requireThat(cat, "Open a catalogue first");
-    const r = cat.get(id);
-    requireThat(r.kind === "model", "Expected model ID");
-    const m: ViewerModel & Mesh = JSON.parse(
-      new TextDecoder().decode(await this.read(r.key + ".json")),
+    const catalog = this.catalog;
+    requireThat(catalog, "Open a catalogue first");
+    const asset = catalog.get(id);
+    requireThat(asset.kind === "model", "Expected model ID");
+    const model: ViewerModel & Mesh = JSON.parse(
+      new TextDecoder().decode(await this.read(asset.key + ".json")),
     );
-    m.id = r.key;
-    m.animations = new Map();
-    m.rec = cat.data.items[m.id];
+    model.id = asset.key;
+    model.animations = new Map();
+    model.rec = catalog.data.items[model.id];
     return {
-      m,
+      m: model,
       bones,
       getClip: (route: string) => {
-        const row = cat.get(route);
+        const row = catalog.get(route);
         requireThat(
-          row.kind === "route" && row.model === m.id,
+          row.kind === "route" && row.model === model.id,
           "Choose a route of the selected model",
         );
-        return loadClip(m, row.slot, this.read);
+        return loadClip(model, row.slot, this.read);
       },
     };
   }
@@ -195,18 +195,18 @@ export class Library {
     signal: AbortSignal,
     progress: Progress,
   ) {
-    const cat = this.cat;
-    requireThat(cat, "Open a catalogue first");
-    const { m, getClip } = await this.model(id);
+    const catalog = this.catalog;
+    requireThat(catalog, "Open a catalogue first");
+    const { m: model, getClip } = await this.model(id);
     const read = async (key: string) => {
       if (layer === "Project" && key.startsWith("hd/")) {
-        const v = project!.edits[textureId(key.slice(3))];
-        if (v?.png) return unbase64(v.png).buffer;
+        const edit = project!.edits[textureId(key.slice(3))];
+        if (edit?.png) return unbase64(edit.png).buffer;
       }
-      return (await this.read(cat.layers.resolve(key))).buffer;
+      return (await this.read(catalog.layers.resolve(key))).buffer;
     };
-    const png = new Set(Object.keys(cat.layers.files));
-    const parts = m.parts.map((part) => ({
+    const png = new Set(Object.keys(catalog.layers.files));
+    const parts = model.parts.map((part) => ({
       ...part,
       hd: !!(
         part.image &&
@@ -227,7 +227,7 @@ export class Library {
     const edit = layer === "Project" ? project?.edits[id] : undefined;
     return glb(
       {
-        ...meshVariant({ ...m, parts }, edit?.points ? edit : null),
+        ...meshVariant({ ...model, parts }, edit?.points ? edit : null),
         blenderNames: true,
       },
       clips(),

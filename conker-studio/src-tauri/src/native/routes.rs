@@ -66,19 +66,26 @@ pub(super) fn resolve(
             && source
                 .iter()
                 .zip(joints)
-                .all(|(a, b)| (a.parent, a.channel) == (b.parent, b.channel)),
+                .all(
+                    |(source_joint, target_joint)| (source_joint.parent, source_joint.channel)
+                        == (target_joint.parent, target_joint.channel)
+                ),
         "Incompatible rig {model}"
     );
     let clips = &layouts
         .iter()
-        .find(|l| l.bank == 1 && l.entry == archive && l.segment == 0)
+        .find(|layout| layout.bank == 1 && layout.entry == archive && layout.segment == 0)
         .ok_or_else(|| anyhow::anyhow!("Missing animation archive {archive}"))?
         .clips;
     let mut slots = vec![];
     let mut names = vec![];
     if let Some(table) = table {
         let data = asset(rom, 15, table)?;
-        let by_pair: HashMap<_, _> = clips.iter().enumerate().map(|(i, c)| (c.pair, i)).collect();
+        let by_pair: HashMap<_, _> = clips
+            .iter()
+            .enumerate()
+            .map(|(index, clip)| (clip.pair, index))
+            .collect();
         let mut rows = data
             .get(16..)
             .unwrap_or_default()
@@ -112,11 +119,11 @@ pub(super) fn resolve(
             asset(rom, 15, model)?.is_empty(),
             "Unexpected route table {model}"
         );
-        for (slot, c) in clips.iter().enumerate() {
+        for (slot, clip) in clips.iter().enumerate() {
             slots.push(slot);
             names.push(format!(
                 "bank02_entry_{archive:04}_pair_{:04}_preview",
-                c.pair
+                clip.pair
             ));
         }
     }
@@ -124,7 +131,7 @@ pub(super) fn resolve(
         Shared {
             archive,
             slots,
-            bind: source.iter().map(|j| j.local).collect(),
+            bind: source.iter().map(|joint| joint.local).collect(),
         },
         names,
     )))

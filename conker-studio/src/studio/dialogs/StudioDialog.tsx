@@ -58,7 +58,7 @@ function DialogContent({ name }: { name: DialogName }): ReactElement {
       return <ProblemsDialog />;
     case "logic":
       return studio.traceID ? (
-        <Events key={studio.traceID} row={studio.cat.get(studio.traceID)} />
+        <Events key={studio.traceID} row={studio.catalog.get(studio.traceID)} />
       ) : (
         <ProblemsDialog />
       );

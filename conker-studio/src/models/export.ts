@@ -19,7 +19,7 @@ type Model = {
 type Clip = { n: number; tracks: [number, string, number[], number[][]][] };
 type Read = (key: string) => Promise<ArrayBuffer> | Uint8Array;
 type Row = Record<string, unknown>;
-const align = (n: number) => (n + 3) & ~3;
+const align = (byteLength: number) => (byteLength + 3) & ~3;
 export async function pngZip(
   model: Model,
   read: Read,
@@ -27,19 +27,19 @@ export async function pngZip(
 ) {
   const files: Record<string, Uint8Array> = {};
   const parts = [];
-  for (const [i, p] of model.parts.entries()) {
-    if (!p.image) continue;
-    const image = p.image;
+  for (const [i, part] of model.parts.entries()) {
+    if (!part.image) continue;
+    const image = part.image;
     if (!/^[\w.-]+\.png$/i.test(image))
       throw Error("Unexpected texture filename");
     files["original/" + image] ??= new Uint8Array(await read(image));
-    if (p.hd)
+    if (part.hd)
       files["hd/" + image] ??= new Uint8Array(await read("hd/" + image));
     parts.push({
       part: i + 1,
-      texture: p.texture,
+      texture: part.texture,
       image,
-      hd: !!p.hd,
+      hd: !!part.hd,
       rt64: selected[image],
     });
   }
@@ -95,7 +95,7 @@ export async function glb(
       VEC4: 4,
       MAT4: 16,
     };
-    const n = width[type];
+    const componentCount = width[type];
     const typed =
       componentType === 5126
         ? new Float32Array(values)
@@ -106,14 +106,14 @@ export async function glb(
       bufferView: view(new Uint8Array(typed.buffer)),
       type,
       componentType,
-      count: values.length / n,
+      count: values.length / componentCount,
     };
     if (bounds) {
-      const min = Array(n).fill(Infinity),
-        max = Array(n).fill(-Infinity);
-      typed.forEach((v, i) => {
-        min[i % n] = Math.min(min[i % n], v);
-        max[i % n] = Math.max(max[i % n], v);
+      const min = Array(componentCount).fill(Infinity),
+        max = Array(componentCount).fill(-Infinity);
+      typed.forEach((value, i) => {
+        min[i % componentCount] = Math.min(min[i % componentCount], value);
+        max[i % componentCount] = Math.max(max[i % componentCount], value);
       });
       Object.assign(item, { min, max });
     }
@@ -121,53 +121,56 @@ export async function glb(
   }
   const cached = new Map<string, number>();
   const skinned = model.joints.length > 0;
-  for (const [i, p] of model.parts.entries()) {
+  for (const [i, part] of model.parts.entries()) {
     // Blender discards a second polygon sharing the same vertex indices.
     // Give repeated faces independent corners without changing the source.
-    const v = p.vertices.slice(),
-      indices = p.indices.slice();
+    const vertices = part.vertices.slice(),
+      indices = part.indices.slice();
     const seen = new Set<string>();
-    for (let n = 0; n < indices.length; n += 3) {
+    for (let corner = 0; corner < indices.length; corner += 3) {
       const key = indices
-        .slice(n, n + 3)
+        .slice(corner, corner + 3)
         .sort((a, b) => a - b)
         .join(",");
       if (seen.has(key)) {
         for (let j = 0; j < 3; j++)
-          indices[n + j] = v.push(v[indices[n + j]]) - 1;
+          indices[corner + j] =
+            vertices.push(vertices[indices[corner + j]]) - 1;
       }
       seen.add(key);
     }
     const attributes: Record<string, number> = {
       POSITION: accessor(
-        v.flatMap((a) => a.slice(0, 3)),
+        vertices.flatMap((vertex) => vertex.slice(0, 3)),
         "VEC3",
         5126,
         true,
       ),
       COLOR_0: accessor(
-        v.flatMap((a) => a.slice(5, 8).map((c) => c / 255)),
+        vertices.flatMap((vertex) =>
+          vertex.slice(5, 8).map((channel) => channel / 255),
+        ),
         "VEC3",
       ),
     };
     if (skinned) {
       attributes.JOINTS_0 = accessor(
-        v.flatMap((a) => [a[8], 0, 0, 0]),
+        vertices.flatMap((vertex) => [vertex[8], 0, 0, 0]),
         "VEC4",
         5123,
       );
       attributes.WEIGHTS_0 = accessor(
-        v.flatMap(() => [1, 0, 0, 0]),
+        vertices.flatMap(() => [1, 0, 0, 0]),
         "VEC4",
       );
     }
     const pbr: Row = { metallicFactor: 0, roughnessFactor: 1 };
-    if (p.image) {
+    if (part.image) {
       attributes.TEXCOORD_0 = accessor(
-        v.flatMap((a) => a.slice(3, 5)),
+        vertices.flatMap((vertex) => vertex.slice(3, 5)),
         "VEC2",
       );
-      const key = (hd && p.hd ? "hd/" : "") + p.image;
+      const key = (hd && part.hd ? "hd/" : "") + part.image;
       let source = cached.get(key);
       if (source === undefined) {
         source =
@@ -180,8 +183,8 @@ export async function glb(
       }
       const sampler =
         samplers.push({
-          wrapS: p.wrap[0],
-          wrapT: p.wrap[1],
+          wrapS: part.wrap[0],
+          wrapT: part.wrap[1],
           minFilter: 9728,
           magFilter: 9728,
         }) - 1;
@@ -189,7 +192,7 @@ export async function glb(
     }
     const material =
       materials.push({
-        name: "Part " + (i + 1) + " · " + p.texture,
+        name: "Part " + (i + 1) + " · " + part.texture,
         pbrMetallicRoughness: pbr,
         doubleSided: true,
         alphaMode: "MASK",
@@ -198,7 +201,11 @@ export async function glb(
     primitives.push({
       attributes,
       material,
-      indices: accessor(indices, "SCALAR", v.length < 65536 ? 5123 : 5125),
+      indices: accessor(
+        indices,
+        "SCALAR",
+        vertices.length < 65536 ? 5123 : 5125,
+      ),
     });
   }
   const roots: number[] = [];
@@ -247,9 +254,11 @@ export async function glb(
       for (const [node, path, times, values] of clip.tracks) {
         const rotation = path === "rotation";
         const data = rotation
-          ? values.map((q) => {
-              const n = Math.hypot(...q);
-              return n ? q.map((c) => c / n) : [0, 0, 0, 1];
+          ? values.map((quaternion) => {
+              const magnitude = Math.hypot(...quaternion);
+              return magnitude
+                ? quaternion.map((component) => component / magnitude)
+                : [0, 0, 0, 1];
             })
           : values;
         const sampler =
@@ -323,9 +332,9 @@ export async function glb(
   u32(20 + size, length);
   u32(24 + size, 0x004e4942);
   let offset = 28 + size;
-  for (const b of chunks) {
-    out.set(b, offset);
-    offset += align(b.length);
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += align(chunk.length);
   }
   return out;
 }

@@ -6,55 +6,71 @@ import type {
   ViewerCamera,
 } from "../viewerTypes.ts";
 
-const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),
+const clamp = (value: number, min: number, max: number) =>
+    Math.min(max, Math.max(min, value)),
   radiansPerDegree = Math.PI / 180;
 
-function cameraView(cam: Pick<ViewerCamera, "yaw" | "pitch">) {
-  const a = Math.cos(cam.yaw * radiansPerDegree),
-    b = Math.sin(cam.yaw * radiansPerDegree),
-    c = Math.cos(cam.pitch * radiansPerDegree),
-    d = Math.sin(cam.pitch * radiansPerDegree);
-  return [a, 0, b, 0, b * d, c, -a * d, 0, -b * c, d, a * c, 0];
+function cameraView(camera: Pick<ViewerCamera, "yaw" | "pitch">) {
+  const yawCosine = Math.cos(camera.yaw * radiansPerDegree),
+    yawSine = Math.sin(camera.yaw * radiansPerDegree),
+    pitchCosine = Math.cos(camera.pitch * radiansPerDegree),
+    pitchSine = Math.sin(camera.pitch * radiansPerDegree);
+  return [
+    yawCosine,
+    0,
+    yawSine,
+    0,
+    yawSine * pitchSine,
+    pitchCosine,
+    -yawCosine * pitchSine,
+    0,
+    -yawSine * pitchCosine,
+    pitchSine,
+    yawCosine * pitchCosine,
+    0,
+  ];
 }
 function fitCamera(
-  geo: Pick<PosedGeometry, "groups">,
+  geometry: Pick<PosedGeometry, "groups">,
   angles: Pick<ViewerCamera, "pitch" | "yaw">,
 ) {
-  const a = cameraView(angles),
-    lo = [Infinity, Infinity, Infinity],
-    hi = [-Infinity, -Infinity, -Infinity];
-  for (const { points, p } of geo.groups)
-    for (const id of p.indices) {
-      const v = points[id],
-        r = transform(a, v[0], v[1], v[2]);
-      for (let k = 0; k < 3; k++) {
-        lo[k] = Math.min(lo[k], r[k]);
-        hi[k] = Math.max(hi[k], r[k]);
+  const view = cameraView(angles),
+    min = [Infinity, Infinity, Infinity],
+    max = [-Infinity, -Infinity, -Infinity];
+  for (const { points, part } of geometry.groups)
+    for (const id of part.indices) {
+      const point = points[id],
+        rotated = transform(view, point[0], point[1], point[2]);
+      for (let axis = 0; axis < 3; axis++) {
+        min[axis] = Math.min(min[axis], rotated[axis]);
+        max[axis] = Math.max(max[axis], rotated[axis]);
       }
     }
-  const [x, y, z] = lo.map((v, i) => (v + hi[i]) / 2);
-  const center = [0, 1, 2].map((i) => a[i] * x + a[4 + i] * y + a[8 + i] * z);
+  const [x, y, z] = min.map((value, axis) => (value + max[axis]) / 2);
+  const center = [0, 1, 2].map(
+    (i) => view[i] * x + view[4 + i] * y + view[8 + i] * z,
+  );
   const extent = [
-    Math.max(hi[0] - lo[0], 0.001),
-    Math.max(hi[1] - lo[1], 0.001),
+    Math.max(max[0] - min[0], 0.001),
+    Math.max(max[1] - min[1], 0.001),
   ];
   // Use the same orbit pivot and conservative near plane in both projections.
-  const delta = hi.map((v, i) => v - lo[i]);
+  const delta = max.map((value, axis) => value - min[axis]);
   const radius = Math.max(0.001, Math.hypot(...delta) / 2);
   const distance = 2.7 * radius;
   const perspectiveExtent = [0.001, 0.001];
-  for (const { points, p } of geo.groups)
-    for (const id of p.indices) {
-      const v = points[id],
-        r = transform(a, v[0], v[1], v[2]),
-        k = 2 / (1 - (r[2] - z) / distance);
+  for (const { points, part } of geometry.groups)
+    for (const id of part.indices) {
+      const point = points[id],
+        rotated = transform(view, point[0], point[1], point[2]),
+        magnification = 2 / (1 - (rotated[2] - z) / distance);
       perspectiveExtent[0] = Math.max(
         perspectiveExtent[0],
-        Math.abs(r[0] - x) * k,
+        Math.abs(rotated[0] - x) * magnification,
       );
       perspectiveExtent[1] = Math.max(
         perspectiveExtent[1],
-        Math.abs(r[1] - y) * k,
+        Math.abs(rotated[1] - y) * magnification,
       );
     }
   return Object.assign(angles, {
@@ -70,52 +86,54 @@ function fitCamera(
 }
 
 function cameraProjection(
-  cam: ViewerCamera,
-  w: number,
-  h: number,
-  opt: RenderOptions = {},
+  camera: ViewerCamera,
+  width: number,
+  height: number,
+  options: RenderOptions = {},
 ) {
-  const perspective = !!opt.perspective;
-  const [fx, fy] = perspective ? cam.perspectiveExtent : cam.extent;
-  const [side, top, bottom] = opt.inset || [0, 0, 0];
+  const perspective = !!options.perspective;
+  const [extentX, extentY] = perspective
+    ? camera.perspectiveExtent
+    : camera.extent;
+  const [side, top, bottom] = options.inset || [0, 0, 0];
   const scale =
-    cam.zoom *
+    camera.zoom *
     Math.min(
-      Math.max(1, w - 2 * side) / fx,
-      Math.max(1, h - top - bottom) / fy,
+      Math.max(1, width - 2 * side) / extentX,
+      Math.max(1, height - top - bottom) / extentY,
     ) *
-    (opt.margin || 0.86);
-  const panWidth = opt.panWidth ?? w;
-  const ox = 0.5 * w + panWidth * cam.x,
-    oy = h * (0.5 + cam.y) + (top - bottom) * 0.5;
-  const distance = perspective ? cam.distance : Infinity;
+    (options.margin || 0.86);
+  const panWidth = options.panWidth ?? width;
+  const originX = 0.5 * width + panWidth * camera.x,
+    originY = height * (0.5 + camera.y) + (top - bottom) * 0.5;
+  const distance = perspective ? camera.distance : Infinity;
   const near = distance * 0.985;
   return {
     perspective,
-    mat: cameraView(cam),
-    origin: cam.center,
+    mat: cameraView(camera),
+    origin: camera.center,
     scale,
-    ox,
-    oy,
+    originX,
+    originY,
     distance,
     near,
-    w,
-    h,
+    w: width,
+    h: height,
     panWidth,
-    project(v: number[]): ProjectedVertex {
-      const inv = perspective ? 1 / (1 - v[2] / distance) : 1,
-        s = scale * inv;
+    project(point: number[]): ProjectedVertex {
+      const depthScale = perspective ? 1 / (1 - point[2] / distance) : 1,
+        pointScale = scale * depthScale;
       return [
-        ox + v[0] * s,
-        oy - v[1] * s,
-        v[2] * s,
-        v[3],
-        v[4],
-        v[5],
-        v[6],
-        v[7],
-        inv,
-        v,
+        originX + point[0] * pointScale,
+        originY - point[1] * pointScale,
+        point[2] * pointScale,
+        point[3],
+        point[4],
+        point[5],
+        point[6],
+        point[7],
+        depthScale,
+        point,
       ];
     },
   };

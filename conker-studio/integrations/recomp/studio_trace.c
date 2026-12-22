@@ -45,9 +45,9 @@ void conker_studio_vm_fetch(uint8_t *rdram, recomp_context *ctx) {
     }
     if (previous.op && previous.program == base && previous.stack == ctx->r29 &&
         previous.scene == scene && previous.id == id) {
-        unsigned k = id ^ (previous.offset * 31u) ^ offset ^ scene;
-        for (unsigned probe = 0; probe < 1024; probe++, k++) {
-            studio_edge *entry = &seen[k % 1024];
+        unsigned slot = id ^ (previous.offset * 31u) ^ offset ^ scene;
+        for (unsigned probe = 0; probe < 1024; probe++, slot++) {
+            studio_edge *entry = &seen[slot % 1024];
             if (!entry->op) {
                 *entry = (studio_edge){id, scene, previous.offset, offset, previous.op};
                 count++;

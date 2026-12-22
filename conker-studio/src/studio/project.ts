@@ -18,8 +18,8 @@ import {
 } from "./scenes/placements.ts";
 import { requireThat } from "./catalog.ts";
 import { digest, unbase64, validateTexture } from "./pack/pack.ts";
-const same = (a: unknown, b: unknown) =>
-  a === b || JSON.stringify(a) === JSON.stringify(b);
+const same = (left: unknown, right: unknown) =>
+  left === right || JSON.stringify(left) === JSON.stringify(right);
 // Project values are immutable across revisions. Skip unmodified blobs when
 // computing dirty state or reporting the changes since the last save.
 export function pendingChanges(saved: Project, current: Project) {
@@ -44,11 +44,11 @@ export function pendingChanges(saved: Project, current: Project) {
   }
   return changed;
 }
-const plain = (x: unknown) =>
-  x && Object.getPrototypeOf(x) === Object.prototype;
+const plain = (value: unknown) =>
+  value && Object.getPrototypeOf(value) === Object.prototype;
 function checkKeys(value: object, allowed: string[]) {
   requireThat(
-    plain(value) && Object.keys(value).every((k) => allowed.includes(k)),
+    plain(value) && Object.keys(value).every((key) => allowed.includes(key)),
     "Unexpected project fields. Original preserved.",
     "INVALID_INPUT",
   );
@@ -59,14 +59,14 @@ export const profile = (): Config => ({
   dependencies: [],
   inputs: [],
 });
-export function createProject(cat: Catalog, name: string): Project {
+export function createProject(catalog: Catalog, name: string): Project {
   requireThat(name?.trim() && name.length <= 100, "Enter a project name");
   return {
     format: 1,
     id: crypto.randomUUID(),
     name: name.trim(),
-    source: cat.source,
-    packs: [...cat.layers.defaultOrder],
+    source: catalog.source,
+    packs: [...catalog.layers.defaultOrder],
     disabledPacks: [],
     revision: 0,
     reviews: {},
@@ -75,20 +75,20 @@ export function createProject(cat: Catalog, name: string): Project {
     configs: { Release: profile(), Playtest: profile() },
   };
 }
-export const copyProject = (p: Project) => ({
-  ...structuredClone(p),
+export const copyProject = (project: Project) => ({
+  ...structuredClone(project),
   id: crypto.randomUUID(),
-  name: p.name.slice(0, 93) + " copy",
+  name: project.name.slice(0, 93) + " copy",
   revision: 0,
 });
 export function sceneFields(
-  r: Pick<Asset, "kind" | "verified">,
+  row: Pick<Asset, "kind" | "verified">,
 ): (keyof import("./types.ts").Transform)[] {
-  if (r.kind === "draft") return ["position", "rotation"];
-  if (!r.verified) return [];
-  if (["placement", "scenery"].includes(r.kind))
+  if (row.kind === "draft") return ["position", "rotation"];
+  if (!row.verified) return [];
+  if (["placement", "scenery"].includes(row.kind))
     return ["position", "rotation", "scale"];
-  if (r.kind === "trigger") return ["position", "dimensions"];
+  if (row.kind === "trigger") return ["position", "dimensions"];
   return [];
 }
 type TransformField = keyof import("./types.ts").Transform;
@@ -108,13 +108,13 @@ export function transformProblem(
     ? null
     : `Enter a whole number from ${min.toLocaleString("en")} to 32,767.`;
 }
-export function checkFields(r: Asset, value: object) {
-  const allowed = sceneFields(r);
+export function checkFields(row: Asset, value: object) {
+  const allowed = sceneFields(row);
   requireThat(
     allowed.length && plain(value) && Object.keys(value).length,
     "Unsupported record",
     "UNSUPPORTED",
-    r.id,
+    row.id,
   );
   for (const [key, vector] of Object.entries(value)) {
     requireThat(
@@ -125,11 +125,11 @@ export function checkFields(r: Asset, value: object) {
       "INVALID_INPUT",
       key,
     );
-    for (const [i, n] of vector.entries()) {
-      const problem = transformProblem(key as TransformField, n);
+    for (const [i, value] of vector.entries()) {
+      const problem = transformProblem(key as TransformField, value);
       requireThat(
         !problem,
-        `${r.id} ${key} ${"XYZ"[i]} is out of range. ${problem}`,
+        `${row.id} ${key} ${"XYZ"[i]} is out of range. ${problem}`,
         "OUT_OF_RANGE",
         key + "." + i,
       );
@@ -139,19 +139,21 @@ export function checkFields(r: Asset, value: object) {
 function checkPacks(packs: string[], disabled: string[] = []) {
   requireThat(
     [packs, disabled].every(
-      (a) =>
-        Array.isArray(a) &&
-        a.length <= 32 &&
-        new Set(a).size === a.length &&
-        a.every((k) => typeof k === "string" && /^[a-f0-9]{64}$/.test(k)),
-    ) && disabled.every((k) => packs.includes(k)),
+      (hashes) =>
+        Array.isArray(hashes) &&
+        hashes.length <= 32 &&
+        new Set(hashes).size === hashes.length &&
+        hashes.every(
+          (hash) => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash),
+        ),
+    ) && disabled.every((hash) => packs.includes(hash)),
     "Invalid pack order",
   );
 }
-function checkConfig(c: Config) {
-  checkKeys(c, ["version", "target", "dependencies", "inputs"]);
+function checkConfig(config: Config) {
+  checkKeys(config, ["version", "target", "dependencies", "inputs"]);
   requireThat(
-    c.dependencies?.every?.(
+    config.dependencies?.every?.(
       (name) =>
         typeof name === "string" &&
         /^[A-Za-z0-9][\w -]{0,47}$/.test(name) &&
@@ -160,32 +162,32 @@ function checkConfig(c: Config) {
     "Invalid dependency",
   );
   requireThat(
-    c.inputs?.every?.(
+    config.inputs?.every?.(
       (id) => typeof id === "string" && /^[a-z0-9_.:-]+$/i.test(id),
     ),
     "Invalid input ID",
   );
   requireThat(
-    plain(c) &&
-      ["rtz", "nrm", "scene"].includes(c.target) &&
-      typeof c.version === "string" &&
-      c.version.length <= 40 &&
-      [c.dependencies, c.inputs].every(
-        (a) =>
-          Array.isArray(a) &&
-          a.every((k) => typeof k === "string" && k.length <= 256) &&
-          new Set(a).size === a.length,
+    plain(config) &&
+      ["rtz", "nrm", "scene"].includes(config.target) &&
+      typeof config.version === "string" &&
+      config.version.length <= 40 &&
+      [config.dependencies, config.inputs].every(
+        (ids) =>
+          Array.isArray(ids) &&
+          ids.every((id) => typeof id === "string" && id.length <= 256) &&
+          new Set(ids).size === ids.length,
       ),
     "Invalid build settings",
   );
 }
-async function checkEdit(cat: Catalog, id: string, value: Edit | null) {
-  if (isDraft(id)) return validateDraft(cat, id, value);
-  const r = cat.get(id);
+async function checkEdit(catalog: Catalog, id: string, value: Edit | null) {
+  if (isDraft(id)) return validateDraft(catalog, id, value);
+  const row = catalog.get(id);
   if (value === null) return;
-  if (r.kind === "model") return validateMesh(cat, r, value);
-  if (hasAudio(r)) return checkAudio(cat.audioSource(id), value);
-  if (r.kind === "texture") {
+  if (row.kind === "model") return validateMesh(catalog, row, value);
+  if (hasAudio(row)) return checkAudio(catalog.audioSource(id), value);
+  if (row.kind === "texture") {
     checkKeys(value, [
       "hash",
       "orientation",
@@ -206,53 +208,55 @@ async function checkEdit(cat: Catalog, id: string, value: Edit | null) {
       "Missing or oversized PNG",
     );
     const bytes = unbase64(value.png),
-      p = validateTexture(r, bytes, value.hash);
+      image = validateTexture(row, bytes, value.hash);
     requireThat(
-      p.width === value.width &&
-        p.height === value.height &&
-        p.alpha === value.alpha &&
+      image.width === value.width &&
+        image.height === value.height &&
+        image.alpha === value.alpha &&
         (await digest(bytes)) === value.sha256,
       "Texture fingerprint mismatch",
       "INVALID_INPUT",
       id,
     );
-  } else checkFields(r, value);
+  } else checkFields(row, value);
 }
-function checkReview(cat: Catalog, id: string, review: Review) {
-  const r = cat.get(id);
+function checkReview(catalog: Catalog, id: string, review: Review) {
+  const row = catalog.get(id);
   requireThat(
-    ["model", "route"].includes(r.kind),
+    ["model", "route"].includes(row.kind),
     "Choose a model or animation",
   );
   checkKeys(review, ["name", "tags", "description", "confirmed", "author"]);
-  for (const [k, n] of [
+  for (const [field, limit] of [
     ["name", 90],
     ["tags", 170],
     ["description", 650],
   ] as const)
     requireThat(
-      typeof review[k] === "string" && review[k].length <= n,
+      typeof review[field] === "string" && review[field].length <= limit,
       "Invalid project review",
     );
   requireThat(
     ["User", "Agent"].includes(review.author) &&
       typeof review.confirmed === "boolean" &&
-      [review.name, review.tags, review.description].some((x) => x.trim()) &&
+      [review.name, review.tags, review.description].some((text) =>
+        text.trim(),
+      ) &&
       (!review.confirmed || review.name.trim()),
     "Invalid review fields",
   );
 }
 export async function validateProject(
-  cat: Catalog,
-  p: Project,
+  catalog: Catalog,
+  project: Project,
   signal?: AbortSignal,
 ) {
   requireThat(
-    p?.format === 1,
+    project?.format === 1,
     "Unsupported project version. Original preserved.",
     "UNSUPPORTED_VERSION",
   );
-  checkKeys(p, [
+  checkKeys(project, [
     "format",
     "id",
     "name",
@@ -266,53 +270,53 @@ export async function validateProject(
     "configs",
   ]);
   requireThat(
-    p.source === cat.source,
+    project.source === catalog.source,
     "Open the matching ROM before applying changes",
     "SOURCE_MISMATCH",
   );
   requireThat(
-    typeof p.id === "string" &&
-      /^[0-9a-f-]{36}$/.test(p.id) &&
-      typeof p.name === "string" &&
-      p.name.trim() &&
-      p.name.length <= 100 &&
-      Number.isSafeInteger(p.revision) &&
-      p.revision >= 0 &&
-      p.revision < Number.MAX_SAFE_INTEGER &&
-      plain(p.edits) &&
-      plain(p.authors) &&
-      plain(p.configs) &&
-      Object.hasOwn(p.configs, "Release") &&
-      Array.isArray(p.packs) &&
-      p.packs.every((x) => /^[a-f0-9]{64}$/.test(x)),
+    typeof project.id === "string" &&
+      /^[0-9a-f-]{36}$/.test(project.id) &&
+      typeof project.name === "string" &&
+      project.name.trim() &&
+      project.name.length <= 100 &&
+      Number.isSafeInteger(project.revision) &&
+      project.revision >= 0 &&
+      project.revision < Number.MAX_SAFE_INTEGER &&
+      plain(project.edits) &&
+      plain(project.authors) &&
+      plain(project.configs) &&
+      Object.hasOwn(project.configs, "Release") &&
+      Array.isArray(project.packs) &&
+      project.packs.every((hash) => /^[a-f0-9]{64}$/.test(hash)),
     "Invalid project",
   );
-  if ("reviews" in p) {
-    requireThat(plain(p.reviews), "Invalid project reviews");
-    for (const [id, review] of Object.entries(p.reviews))
-      checkReview(cat, id, review);
+  if ("reviews" in project) {
+    requireThat(plain(project.reviews), "Invalid project reviews");
+    for (const [id, review] of Object.entries(project.reviews))
+      checkReview(catalog, id, review);
   }
-  checkPacks(p.packs, p.disabledPacks);
-  for (const [key, c] of Object.entries(p.configs)) {
+  checkPacks(project.packs, project.disabledPacks);
+  for (const [key, config] of Object.entries(project.configs)) {
     requireThat(
       /^[A-Za-z0-9][\w -]{0,47}$/.test(key) &&
         !Object.hasOwn(Object.prototype, key),
       "Invalid profile name",
     );
-    checkConfig(c);
+    checkConfig(config);
   }
   requireThat(
-    Object.entries(p.authors).every(
+    Object.entries(project.authors).every(
       ([id, author]) =>
-        Object.hasOwn(p.edits, id) && ["User", "Agent"].includes(author),
+        Object.hasOwn(project.edits, id) && ["User", "Agent"].includes(author),
     ),
     "Invalid edit author",
   );
   const targets = new Set<string>();
-  for (const [id, value] of Object.entries(p.edits)) {
+  for (const [id, value] of Object.entries(project.edits)) {
     signal?.throwIfAborted();
     requireThat(value !== null, "Empty override");
-    await checkEdit(cat, id, value);
+    await checkEdit(catalog, id, value);
     if (value?.hash) {
       requireThat(
         !targets.has(value.hash),
@@ -323,18 +327,18 @@ export async function validateProject(
       targets.add(value.hash);
     }
   }
-  validatePlacements(cat, p.edits);
-  return p;
+  validatePlacements(catalog, project.edits);
+  return project;
 }
 export class Session {
-  cat: Catalog;
+  catalog: Catalog;
   current: Project;
   saved: Project;
   undo: HistoryEntry[];
   redo: HistoryEntry[];
   memo?: { saved: Project; current: Project; ids: string[] };
-  constructor(cat: Catalog, project: Project, saved = project) {
-    this.cat = cat;
+  constructor(catalog: Catalog, project: Project, saved = project) {
+    this.catalog = catalog;
     this.current = project;
     this.saved = saved;
     this.undo = [];
@@ -404,7 +408,7 @@ export class Session {
             ...(change.value as Omit<Review, "author">),
             author,
           };
-          checkReview(this.cat, key, review);
+          checkReview(this.catalog, key, review);
           reviews[key] = review;
         }
         continue;
@@ -429,17 +433,17 @@ export class Session {
         configs[name] = structuredClone(value);
         continue;
       }
-      await checkEdit(this.cat, target, value);
+      await checkEdit(this.catalog, target, value);
       if (value === null) {
         delete edits[target];
         delete authors[target];
-        for (const c of Object.values(configs))
-          c.inputs = c.inputs.filter((t) => t !== target);
+        for (const config of Object.values(configs))
+          config.inputs = config.inputs.filter((input) => input !== target);
       } else {
         if (
           !isDraft(target) &&
           !edits[target] &&
-          this.cat.get(target).kind === "texture" &&
+          this.catalog.get(target).kind === "texture" &&
           !configs.Release.inputs.includes(target)
         )
           configs.Release.inputs.push(target);
@@ -447,7 +451,7 @@ export class Session {
         authors[target] = author;
       }
     }
-    validatePlacements(this.cat, edits);
+    validatePlacements(this.catalog, edits);
     const keys = new Map<string, string>();
     for (const [target, value] of Object.entries(edits))
       if (value.hash) {
@@ -477,12 +481,12 @@ export class Session {
       author,
     };
   }
-  commit(tx: Transaction) {
-    this.assert(tx.before.id, tx.before.revision);
-    this.undo.push(tx);
+  commit(transaction: Transaction) {
+    this.assert(transaction.before.id, transaction.before.revision);
+    this.undo.push(transaction);
     if (this.undo.length > 64) this.undo.shift();
     this.redo = [];
-    this.current = tx.after;
+    this.current = transaction.after;
   }
   step(direction: "undo" | "redo", id: string, revision: number) {
     this.assert(id, revision);
@@ -490,10 +494,13 @@ export class Session {
       ["undo", "redo"].includes(direction),
       "Invalid history direction",
     );
-    const tx = this[direction].pop();
-    requireThat(tx?.before && tx.after, "Nothing to " + direction);
+    const entry = this[direction].pop();
+    requireThat(entry?.before && entry.after, "Nothing to " + direction);
     const back = direction === "undo";
-    this[back ? "redo" : "undo"].push(tx);
-    this.current = { ...(back ? tx.before : tx.after), revision: revision + 1 };
+    this[back ? "redo" : "undo"].push(entry);
+    this.current = {
+      ...(back ? entry.before : entry.after),
+      revision: revision + 1,
+    };
   }
 }

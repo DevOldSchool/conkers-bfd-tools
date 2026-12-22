@@ -46,13 +46,15 @@ function isRunning(pid: number) {
 }
 
 try {
-  const lib = await library("first");
+  const firstLibrary = await library("first");
   const text = async (key: string) =>
-    new TextDecoder().decode(await lib.read(key));
-  await assert.rejects(lib.read("early"), /Open a catalogue first/);
+    new TextDecoder().decode(await firstLibrary.read(key));
+  await assert.rejects(firstLibrary.read("early"), /Open a catalogue first/);
   const seen: number[] = [];
-  const cat = await lib.open(undefined, (percent) => seen.push(percent));
-  assert.equal(cat.source, "first");
+  const catalog = await firstLibrary.open(undefined, (percent) =>
+    seen.push(percent),
+  );
+  assert.equal(catalog.source, "first");
   assert.deepEqual(seen, [50, 100]);
 
   // Concurrent requests keep their own replies, however the pipe splits them.
@@ -60,24 +62,26 @@ try {
     await Promise.all([text("a"), text("pieces"), text("hd/b.png")]),
     ["asset a", "in pieces", "asset hd/b.png"],
   );
-  await assert.rejects(lib.read("../outside"), /Invalid asset key/);
+  await assert.rejects(firstLibrary.read("../outside"), /Invalid asset key/);
   const started = await text("pid");
-  await assert.rejects(lib.read("missing"), { code: "NOT_FOUND" });
+  await assert.rejects(firstLibrary.read("missing"), { code: "NOT_FOUND" });
   assert.equal(await text("pid"), started);
   console.log("Reader framing and missing asset reply passed");
 
   // A crash fails only the request that caused it, including while others wait.
   const [crashed, waiting] = await Promise.allSettled([
-    lib.read("crash"),
+    firstLibrary.read("crash"),
     text("pid"),
   ]);
   assert(crashed.status === "rejected" && waiting.status === "fulfilled");
   assert.equal(crashed.reason.code, "IMPORT_FAILED");
   assert.notEqual(waiting.value, started);
   // The catalogue and any project that uses it survive the restart.
-  assert.equal(await lib.open(), cat);
+  assert.equal(await firstLibrary.open(), catalog);
 
-  await assert.rejects(lib.read("oversized"), { code: "IMPORT_FAILED" });
+  await assert.rejects(firstLibrary.read("oversized"), {
+    code: "IMPORT_FAILED",
+  });
   const restarted = Number(await text("pid"));
   assert.notEqual(restarted, Number(waiting.value));
 
@@ -88,14 +92,14 @@ try {
   assert.equal(await text("after"), "asset after");
 
   await fs.writeFile(rom, "second");
-  await assert.rejects(lib.read("crash"), { code: "IMPORT_FAILED" });
-  await assert.rejects(lib.read("a"), { code: "SOURCE_MISMATCH" });
-  assert.equal(await lib.open(), cat);
+  await assert.rejects(firstLibrary.read("crash"), { code: "IMPORT_FAILED" });
+  await assert.rejects(firstLibrary.read("a"), { code: "SOURCE_MISMATCH" });
+  assert.equal(await firstLibrary.open(), catalog);
   await fs.writeFile(rom, "first");
   const last = Number(await text("pid"));
-  lib.close();
+  firstLibrary.close();
   await until(() => !isRunning(last));
-  await assert.rejects(lib.read("a"));
+  await assert.rejects(firstLibrary.read("a"));
   console.log("Reader crash, restart and changed source passed");
 
   const failing = await library("fail");
@@ -131,6 +135,6 @@ try {
   assert.equal((await hanging.open()).source, "first");
   console.log("Import error reporting and cancelled import passed");
 } finally {
-  for (const lib of libraries) lib.close();
+  for (const library of libraries) library.close();
   await fs.rm(dir, { recursive: true, force: true });
 }

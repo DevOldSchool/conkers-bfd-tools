@@ -74,16 +74,16 @@ const iconPaths: Record<string, string> = {
     '<path d="M12 2A10 10 0 1 0 12 22c2 0 2-2 1-3s0-3 2-3h3a4 4 0 0 0 4-4A10 10 0 0 0 12 2Z"/><path d="M6 12h.1M8 7.5h.1M13 6h.1M17 9h.1" stroke-width="3"/>',
   shield: '<path d="m12 2 9 4v6c0 4-5 9-9 10-4-1-9-6-9-10V6ZM8 12l3 3 5-6"/>',
 };
-function viewerIcon(k: string, size = 18, cls = "") {
+function viewerIcon(name: string, size = 18, className = "") {
   return (
     '<svg width="' +
     size +
     '" height="' +
     size +
     '" class="viewerIcon ' +
-    cls +
+    className +
     '" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
-    iconPaths[k] +
+    iconPaths[name] +
     "</svg>"
   );
 }

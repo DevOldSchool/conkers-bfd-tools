@@ -16,7 +16,7 @@ export function AssetLink({
   children?: ReactNode;
 }) {
   const studio = useStudio(),
-    record = studio.cat.records.get(id);
+    record = studio.catalog.records.get(id);
   return (
     <Button
       icon="ArrowUpRight"
