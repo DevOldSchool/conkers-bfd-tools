@@ -43,29 +43,29 @@ function openViewerDialog(title: string, body: string, kind = "") {
 }
 
 function bindDialogEvents() {
-  viewerDialog.addEventListener("cancel", (e) => {
-    e.preventDefault();
+  viewerDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
     closeViewerDialog();
   });
-  viewerDialog.addEventListener("click", (e) => {
-    if (e.target === viewerDialog) {
-      const b = viewerDialog.getBoundingClientRect();
+  viewerDialog.addEventListener("click", (event) => {
+    if (event.target === viewerDialog) {
+      const bounds = viewerDialog.getBoundingClientRect();
       if (
-        e.clientX < b.left ||
-        e.clientX > b.right ||
-        e.clientY < b.top ||
-        e.clientY > b.bottom
+        event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom
       )
         closeViewerDialog();
     }
   });
 }
 function menuChoices(
-  cmd: string,
+  command: string,
   choices: (string | number)[][],
   current: unknown,
 ) {
-  return `<div class="options">${choices.map(([key, name, hint]) => `<button data-do="${cmd}:${key}" ${pressedAttribute(key === current)}><span>${escapeHtml(name)}${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>${key === current ? viewerIcon("check", 18) : ""}</button>`).join("")}</div>`;
+  return `<div class="options">${choices.map(([key, name, hint]) => `<button data-do="${command}:${key}" ${pressedAttribute(key === current)}><span>${escapeHtml(name)}${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</span>${key === current ? viewerIcon("check", 18) : ""}</button>`).join("")}</div>`;
 }
 
 export {

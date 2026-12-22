@@ -8,8 +8,8 @@ import { modelViewer } from "../desktopViewer.ts";
 import { readStoredList, updateStoredList } from "../storedList.ts";
 
 function LayoutPresets() {
-  const c = useStudio(),
-    key = "studio-presets-" + c.space;
+  const studio = useStudio(),
+    key = "studio-presets-" + studio.space;
   type Preset = {
     title: string;
     layout: StudioController["layout"];
@@ -23,21 +23,21 @@ function LayoutPresets() {
   function create() {
     const title = name.trim();
     save((presets) => [
-      ...presets.filter((v) => v.title !== title),
+      ...presets.filter((preset) => preset.title !== title),
       {
         title,
-        layout: { ...c.layout },
-        models: c.space === 0 ? modelViewer().panelSizes() : undefined,
+        layout: { ...studio.layout },
+        models: studio.space === 0 ? modelViewer().panelSizes() : undefined,
       },
     ]);
     setName("");
   }
   async function restore(option: Preset) {
-    if (c.space === 0) modelViewer().restorePanels(option.models ?? {});
-    else c.layouts[c.space] = { ...option.layout };
-    c.update();
-    await c.recoverViews?.();
-    c.open(null);
+    if (studio.space === 0) modelViewer().restorePanels(option.models ?? {});
+    else studio.layouts[studio.space] = { ...option.layout };
+    studio.update();
+    await studio.recoverViews?.();
+    studio.open(null);
   }
   return (
     <>
@@ -48,25 +48,28 @@ function LayoutPresets() {
           placeholder="Preset name"
           maxLength={40}
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(event) => setName(event.target.value)}
         />
         <Button
           disabled={
-            !name.trim() || options.some((v) => v.title === name.trim())
+            !name.trim() ||
+            options.some((preset) => preset.title === name.trim())
           }
           onClick={create}
         >
           Save preset
         </Button>
       </div>
-      {options.map((v) => (
-        <div className="control-row" key={v.title}>
-          <Button onClick={() => restore(v)}>{v.title}</Button>
+      {options.map((option) => (
+        <div className="control-row" key={option.title}>
+          <Button onClick={() => restore(option)}>{option.title}</Button>
           <Button
             icon="X"
-            aria-label={"Remove layout " + v.title}
+            aria-label={"Remove layout " + option.title}
             onClick={() =>
-              save((presets) => presets.filter((x) => x.title !== v.title))
+              save((presets) =>
+                presets.filter((saved) => saved.title !== option.title),
+              )
             }
           />
         </div>
@@ -75,8 +78,8 @@ function LayoutPresets() {
   );
 }
 export function SettingsDialog() {
-  const c = useStudio(),
-    layout = c.layout;
+  const studio = useStudio(),
+    layout = studio.layout;
   const [key, set] = useState(localStorage.getItem("studio-command") || "p");
   const [place, setPlace] = useState(
     localStorage.getItem("studio-place") || "p",
@@ -90,8 +93,8 @@ export function SettingsDialog() {
       </small>
       {(
         [
-          ["Movement speed", "studio-scene-speed", c.sceneDefault, 12],
-          ["Mouse sensitivity", "studio-scene-look", c.lookSensitivity, 4],
+          ["Movement speed", "studio-scene-speed", studio.sceneDefault, 12],
+          ["Mouse sensitivity", "studio-scene-look", studio.lookSensitivity, 4],
         ] as const
       ).map(([label, storage, value, max]) => (
         <label className="camera-preference" key={storage}>
@@ -103,13 +106,13 @@ export function SettingsDialog() {
             max={max}
             step="0.1"
             value={value}
-            onChange={(e) => {
-              const next = Number(e.target.value);
+            onChange={(event) => {
+              const next = Number(event.target.value);
               localStorage.setItem(storage, String(next));
               if (storage === "studio-scene-speed")
-                c.sceneSpeed = c.sceneDefault = next;
-              else c.lookSensitivity = next;
-              c.update();
+                studio.sceneSpeed = studio.sceneDefault = next;
+              else studio.lookSensitivity = next;
+              studio.update();
             }}
           />
           <span>{value.toFixed(1)}×</span>
@@ -120,8 +123,11 @@ export function SettingsDialog() {
           onClick={() => {
             localStorage.removeItem("studio-scene-speed");
             localStorage.removeItem("studio-scene-look");
-            c.sceneDefault = c.sceneSpeed = c.lookSensitivity = 1;
-            c.update();
+            studio.sceneDefault =
+              studio.sceneSpeed =
+              studio.lookSensitivity =
+                1;
+            studio.update();
           }}
         >
           Reset camera settings
@@ -131,8 +137,8 @@ export function SettingsDialog() {
         Right-click + wheel temporarily adjusts speed. Click the viewport
         multiplier to return to your saved speed.
       </small>
-      <h4>Layout · {spaces[c.space]}</h4>
-      {c.space !== 0 &&
+      <h4>Layout · {spaces[studio.space]}</h4>
+      {studio.space !== 0 &&
         (["left", "right"] as const).map((side) => (
           <label key={side}>
             {side === "left" ? "Library" : "Inspector"} width
@@ -141,9 +147,9 @@ export function SettingsDialog() {
               min={190}
               max={480}
               value={layout[side]}
-              onChange={(e) => {
-                layout[side] = +e.target.value;
-                c.update();
+              onChange={(event) => {
+                layout[side] = +event.target.value;
+                studio.update();
               }}
             />
           </label>
@@ -151,27 +157,32 @@ export function SettingsDialog() {
       <div className="control-row">
         <Button
           onClick={() => {
-            localStorage.setItem("studio-layouts", JSON.stringify(c.layouts));
-            c.open(null);
+            localStorage.setItem(
+              "studio-layouts",
+              JSON.stringify(studio.layouts),
+            );
+            studio.open(null);
           }}
         >
           Save layout
         </Button>
         <Button
           onClick={() => {
-            c.layouts = {};
+            studio.layouts = {};
             localStorage.removeItem("studio-layouts");
             modelViewer().reset();
-            c.pin = null;
-            c.open(null);
+            studio.pin = null;
+            studio.open(null);
           }}
         >
           Reset layout
         </Button>
       </div>
       <LayoutPresets />
-      {c.recoverViews && (
-        <Button onClick={c.recoverViews}>Centre all secondary windows</Button>
+      {studio.recoverViews && (
+        <Button onClick={studio.recoverViews}>
+          Centre all secondary windows
+        </Button>
       )}
       <h4>Keyboard shortcuts</h4>
       <PropertyRow label="Workspaces">⌘ / Ctrl + 1–5</PropertyRow>
@@ -186,7 +197,7 @@ export function SettingsDialog() {
         <input
           value={key}
           maxLength={1}
-          onChange={(e) => set(e.target.value.toLowerCase())}
+          onChange={(event) => set(event.target.value.toLowerCase())}
         />
       </label>
       <label>
@@ -194,7 +205,7 @@ export function SettingsDialog() {
         <input
           value={place}
           maxLength={1}
-          onChange={(e) => setPlace(e.target.value.toLowerCase())}
+          onChange={(event) => setPlace(event.target.value.toLowerCase())}
         />
       </label>
       {!/^[a-z]$/.test(key) ||
@@ -207,7 +218,7 @@ export function SettingsDialog() {
           onClick={() => {
             localStorage.setItem("studio-command", key);
             localStorage.setItem("studio-place", place);
-            c.open(null);
+            studio.open(null);
           }}
         >
           Apply shortcut
@@ -215,7 +226,7 @@ export function SettingsDialog() {
       )}
       <h4>Agent access</h4>
       <p>Let a local MCP client inspect or edit the open project.</p>
-      <Button onClick={() => c.open("mcp")}>Agent access (MCP)…</Button>
+      <Button onClick={() => studio.open("mcp")}>Agent access (MCP)…</Button>
       <p>
         Display preferences, personal reviews and saved views stay on this
         device.

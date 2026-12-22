@@ -24,13 +24,13 @@ const browser = await chromium.launch({
   headless: true,
 });
 try {
-  const cat = await library.open(undefined, () => {});
-  const dataset = Buffer.from(JSON.stringify(cat.data));
+  const catalog = await library.open(undefined, () => {});
+  const dataset = Buffer.from(JSON.stringify(catalog.data));
   const page = await browser.newPage({
     viewport: { width: 1500, height: 960 },
     serviceWorkers: "block",
   });
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(12500);
   let loads = 0,
     sequenceReads = 0,
@@ -90,7 +90,7 @@ try {
             const file = files[handle];
             switch (action) {
               case "recent":
-                return files.map((f) => f.path);
+                return files.map((file) => file.path);
               case "create": {
                 const entry = {
                   handle: files.length,
@@ -131,7 +131,7 @@ try {
       .getByRole("button", { name, exact: typeof name === "string" })
       .first()
       .click();
-  const wait = (fn: () => unknown) => page.waitForFunction(fn);
+  const wait = (condition: () => unknown) => page.waitForFunction(condition);
   const showLayers = async () => {
     const isShown = await page
       .getByLabel("Collision", { exact: true })
@@ -158,8 +158,8 @@ try {
   await page.goto(origin);
   await page.locator(".workspace-navigation").waitFor();
   assert.equal(
-    await page.evaluate(() => studio.cat.list.length),
-    cat.list.length,
+    await page.evaluate(() => studio.catalog.list.length),
+    catalog.list.length,
   );
   assert.equal(await page.evaluate(() => studio.project), undefined);
   const selectedBack = (mode: string) =>
@@ -175,17 +175,17 @@ try {
       const chocolate = await window.modelDesk.mesh("03-0003-00");
       const conker = await window.modelDesk.mesh("01-0000-00");
       return [
-        mixed.parts.some((p) => p.cullBack === true),
-        mixed.parts.some((p) => p.cullBack === false),
-        chocolate.parts.every((p) => p.cullBack === true),
-        conker.parts.every((p) => p.cullBack === false),
+        mixed.parts.some((part) => part.cullBack === true),
+        mixed.parts.some((part) => part.cullBack === false),
+        chocolate.parts.every((part) => part.cullBack === true),
+        conker.parts.every((part) => part.cullBack === false),
       ];
     }),
     [true, true, true, true],
   );
   // Check visible pixels and software picking on the same back-facing faces.
   const visibility = await page.evaluate(() => {
-    const cam = {
+    const camera = {
       center: [0, 0, 0],
       yaw: 0,
       pitch: 0,
@@ -197,23 +197,25 @@ try {
       radius: 60,
       distance: 120,
     };
-    const proj = window.modelDesk.cameraProjection(cam, 120, 40, { margin: 1 });
+    const projection = window.modelDesk.cameraProjection(camera, 120, 40, {
+      margin: 1,
+    });
     const points = [-40, 0, 40].flatMap((x) =>
       [
         [x - 14, -14],
         [x, 14],
         [x + 14, -14],
-      ].map(([a, b]) => [a, b, 0, 0, 0, 255, 255, 255]),
+      ].map(([x, y]) => [x, y, 0, 0, 0, 255, 255, 255]),
     );
-    const geo: PosedGeometry = {
-      skel: [],
-      lo: [-54, -14, 0],
-      hi: [54, 14, 0],
+    const geometry: PosedGeometry = {
+      skinMatrices: [],
+      min: [-54, -14, 0],
+      max: [54, 14, 0],
       center: [0, 0, 0],
       span: [108, 28, 0],
       groups: [
         {
-          p: {
+          part: {
             image: "",
             texture: 0,
             n: 0,
@@ -233,11 +235,11 @@ try {
     cpu.width = 120;
     cpu.height = 40;
     return ["auto", "show", "hide", "tint"].map((back) => {
-      const options = { proj, back, untextured: true };
-      canvas = window.nativeViewer.draw(canvas, geo, options);
+      const options = { proj: projection, back, untextured: true };
+      canvas = window.nativeViewer.draw(canvas, geometry, options);
       const gl = canvas.getContext("webgl2");
       if (!gl) throw Error("Missing WebGL2");
-      window.modelDesk.drawSoftwareMesh(cpu, geo, cam, options);
+      window.modelDesk.drawSoftwareMesh(cpu, geometry, camera, options);
       return [20, 60, 100].map((x) => {
         const pixel = new Uint8Array(4);
         gl.readPixels(x, 20, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -288,9 +290,9 @@ try {
     await page.setViewportSize({ width, height: 960 });
     assert(
       await toolbar.evaluate(
-        (el) =>
-          el.scrollWidth <= el.clientWidth &&
-          (el as HTMLElement).offsetHeight === 44,
+        (element) =>
+          element.scrollWidth <= element.clientWidth &&
+          (element as HTMLElement).offsetHeight === 44,
       ),
     );
   }
@@ -333,7 +335,11 @@ try {
     name: "Search commands",
   });
   await commandSearch.waitFor();
-  assert(await commandSearch.evaluate((el) => el === document.activeElement));
+  assert(
+    await commandSearch.evaluate(
+      (element) => element === document.activeElement,
+    ),
+  );
   await commandSearch.fill("Close view");
   await commandSearch.press("Enter");
   assert(await page.getByRole("dialog", { name: "Commands" }).isVisible());
@@ -343,7 +349,9 @@ try {
     name: "Search all assets",
   });
   await assetSearch.waitFor();
-  assert(await assetSearch.evaluate((el) => el === document.activeElement));
+  assert(
+    await assetSearch.evaluate((element) => element === document.activeElement),
+  );
   await page.keyboard.press("Escape");
   await assetSearch.waitFor({ state: "hidden" });
   await click("Search");
@@ -415,12 +423,12 @@ try {
   {
     // Windy's rock overlays use ZMODE_DEC. The opaque terrain and
     // moving water in the same view must keep normal depth testing.
-    const cliff = cat.levelDecals["04-0006-01"];
+    const cliff = catalog.levelDecals["04-0006-01"];
     assert.equal(cliff.length, 66);
     assert(cliff.every(Boolean));
-    assert.equal(cat.levelDecals["04-0006-00"], undefined);
-    assert.equal(cat.levelDecals["04-0006-07"], undefined);
-    const records = [...cat.records.values()];
+    assert.equal(catalog.levelDecals["04-0006-00"], undefined);
+    assert.equal(catalog.levelDecals["04-0006-07"], undefined);
+    const records = [...catalog.records.values()];
     for (const [radius, count] of [
       [80, 163],
       [100, 149],
@@ -433,62 +441,62 @@ try {
         "placements",
         matches.length,
         "scenes",
-        new Set(matches.map((r) => r.scene)).size,
+        new Set(matches.map((row) => row.scene)).size,
       );
     }
     const inputs = records.filter(
-      (r) => r.collisionIncluded && cat.data.items[r.model],
+      (row) => row.collisionIncluded && catalog.data.items[row.model],
     );
     console.log(
       "Collision inputs",
       inputs.length,
       "scenes",
-      new Set(inputs.map((r) => r.scene)).size,
+      new Set(inputs.map((row) => row.scene)).size,
     );
-    assert.equal(cat.get("initial:6:3").collisionIncluded, true);
-    assert.equal(cat.get("initial:6:1").collisionIncluded, false);
+    assert.equal(catalog.get("initial:6:3").collisionIncluded, true);
+    assert.equal(catalog.get("initial:6:1").collisionIncluded, false);
     for (let i = 0; i < 3; i++) {
-      const pickup = cat.get("placement:6:" + (13 + i));
-      const bound = cat.get("sphere:6:" + (7 + i));
+      const pickup = catalog.get("placement:6:" + (13 + i));
+      const bound = catalog.get("sphere:6:" + (7 + i));
       assert.equal(pickupRadius(pickup), 80);
       assert.equal(bound.radius, 300);
       assert.deepEqual(pickup.position, bound.position);
     }
-    const wall = cat.get("placement:6:17");
+    const wall = catalog.get("placement:6:17");
     assert.equal(wall.model, "03-0051-00");
     assert.equal(wall.drawEnabled, false);
     assert.equal(wall.collisionIncluded, true);
-    assert.equal(cat.get("placement:1:0").drawEnabled, true);
+    assert.equal(catalog.get("placement:1:0").drawEnabled, true);
     for (let i = 30; i <= 34; i++)
-      assert.equal(cat.get("scenery:2:" + i).drawEnabled, false);
-    assert(cat.sceneAlpha["04-0002-09"][10].every((a) => a === 0));
+      assert.equal(catalog.get("scenery:2:" + i).drawEnabled, false);
+    assert(catalog.sceneAlpha["04-0002-09"][10].every((value) => value === 0));
     for (const id of ["04-0004-05", "04-0004-06"]) {
-      for (const alpha of Object.values(cat.sceneAlpha[id])) {
+      for (const alpha of Object.values(catalog.sceneAlpha[id])) {
         assert.equal(Math.min(...alpha), 0);
         assert.equal(Math.max(...alpha), 128);
       }
     }
     const { writeFile } = await import("node:fs/promises");
-    assert.deepEqual(cat.get("scenery:2:9").tileScroll, {
+    assert.deepEqual(catalog.get("scenery:2:9").tileScroll, {
       texture: 4141,
       s: 0,
       t: -8,
     });
-    assert.equal(cat.get("scenery:6:3").spinRate, 64);
-    assert.deepEqual(cat.get("scenery:7:1").tileOrbit, {
+    assert.equal(catalog.get("scenery:6:3").spinRate, 64);
+    assert.deepEqual(catalog.get("scenery:7:1").tileOrbit, {
       s: 83,
       t: 83,
       rate: 10,
     });
     assert.deepEqual(
-      cat.get("scenery:23:4").textureSequence.frames,
+      catalog.get("scenery:23:4").textureSequence.frames,
       [255, 256, 257],
     );
     assert.deepEqual(
-      cat.get("scenery:23:6").textureSequence.frames,
+      catalog.get("scenery:23:6").textureSequence.frames,
       [258, 259, 260],
     );
-    for (const [n, center, distance, angle, tilt, label = n] of [
+    for (const [sceneId, center, distance, angle, tilt, label = sceneId] of [
       [2, [8750, -420, 0], 1840, -1.98, 0.12, "snot"],
       [6, [2763, -18, -678], 4200, -0.4, 0.12, "windmill"],
       [7, [-700, -1692, 1700], 2450, 0, 1.4, "orbit"],
@@ -497,10 +505,10 @@ try {
       [4, [-300, -850, 9400], 13300, -0.08, 0.63],
       [6, [-1300, -1600, 0], 9800, 1.25, 0.65],
     ] satisfies [number, number[], number, number, number, string?][]) {
-      await page.evaluate(async (n) => {
-        await studio.go("scene:" + n);
+      await page.evaluate(async (nextScene) => {
+        await studio.go("scene:" + nextScene);
         studio.set({ grid: true, paused: false });
-      }, n);
+      }, sceneId);
       await sceneFrame();
       await page.evaluate(
         ({ center, distance, angle, tilt, label }) =>
@@ -538,7 +546,7 @@ try {
       await page.waitForTimeout(180);
       assert(
         (await scenePixels()) === rendered,
-        "Paused scene " + n + " stays still",
+        "Paused scene " + sceneId + " stays still",
       );
       if (process.env.TEST_SCENE_DIR)
         await writeFile(
@@ -626,7 +634,7 @@ try {
       await page.waitForTimeout(180);
       assert(
         (await scenePixels()) === staticView,
-        "No motion outside scenery " + n,
+        "No motion outside scenery " + sceneId,
       );
     }
     await page.evaluate(
@@ -650,8 +658,8 @@ try {
   await viewport.focus();
   const box = await viewport.boundingBox();
   assert(box);
-  const mx = Math.round(box.x + box.width / 2),
-    my = Math.round(box.y + box.height / 2);
+  const centerX = Math.round(box.x + box.width / 2),
+    centerY = Math.round(box.y + box.height / 2);
   function eye({
     center,
     distance,
@@ -670,7 +678,7 @@ try {
       center[2] + horizontal * Math.cos(angle),
     ];
   }
-  await page.mouse.move(mx, my);
+  await page.mouse.move(centerX, centerY);
   await page.mouse.down({ button: "right" });
   await sceneFrame();
   const locked = await page.evaluate(() => !!document.pointerLockElement);
@@ -685,7 +693,7 @@ try {
   await page.mouse.wheel(0, 200);
   await wait(() => studio.sceneSpeed < 1);
   assert.deepEqual(await sceneFrame(), stationary);
-  await page.mouse.move(mx + 55, my - 34, { steps: 4 });
+  await page.mouse.move(centerX + 55, centerY - 34, { steps: 4 });
   const turned = await sceneFrame();
   console.log("Free look", {
     locked,
@@ -694,43 +702,52 @@ try {
   });
   assert(turned.angle < stationary.angle && turned.tilt < stationary.tilt);
   assert.equal(turned.id, stationary.id);
-  assert(eye(turned).every((v, i) => Math.abs(v - eye(stationary)[i]) < 1e-6));
+  assert(
+    eye(turned).every(
+      (coordinate, axis) => Math.abs(coordinate - eye(stationary)[axis]) < 1e-6,
+    ),
+  );
   await page.keyboard.down("w");
-  await page.mouse.move(mx + 75, my - 20, { steps: 3 });
+  await page.mouse.move(centerX + 75, centerY - 20, { steps: 3 });
   const walking = await sceneFrame();
   assert(walking.angle < turned.angle);
   await sceneFrame();
   await page.keyboard.up("w");
   const walked = await sceneFrame();
-  const delta = walked.center.map((v, i) => v - walking.center[i]);
+  const delta = walked.center.map(
+    (coordinate, axis) => coordinate - walking.center[axis],
+  );
   assert(Math.hypot(...delta) > 0);
   assert(
     delta.every(
-      (v, i) =>
+      (coordinate, i) =>
         Math.abs(
-          v / Math.hypot(...delta) -
+          coordinate / Math.hypot(...delta) -
             (walking.center[i] - eye(walking)[i]) / walking.distance,
         ) < 1e-6,
     ),
   );
   await page.mouse.up({ button: "right" });
   await wait(() => !document.pointerLockElement);
-  await page.mouse.move(mx, my);
+  await page.mouse.move(centerX, centerY);
   assert.deepEqual(await sceneFrame(), walked);
   await page.mouse.wheel(0, 100);
-  await page.waitForFunction((d) => studio.tab.distance! > d, walked.distance);
+  await page.waitForFunction(
+    (distance) => studio.tab.distance! > distance,
+    walked.distance,
+  );
   assert(await page.evaluate(() => studio.sceneSpeed < 1));
   await speedButton.click();
   assert.equal(await page.evaluate(() => studio.sceneSpeed), 1);
-  await page.mouse.move(mx, my);
+  await page.mouse.move(centerX, centerY);
   await page.mouse.wheel(0, -100);
   await page.waitForFunction(
-    (d) => Math.abs(studio.tab.distance! - d) < 1e-5,
+    (distance) => Math.abs(studio.tab.distance! - distance) < 1e-5,
     walked.distance,
   );
   walked.distance = (await sceneFrame()).distance;
   await page.mouse.down({ button: "middle" });
-  await page.mouse.move(mx + 15, my);
+  await page.mouse.move(centerX + 15, centerY);
   await page.mouse.up({ button: "middle" });
   const panned = await sceneFrame();
   assert.notDeepEqual(panned.center, walked.center);
@@ -743,8 +760,8 @@ try {
       configurable: true,
       get: () => target,
     });
-    const change = (el: Element | null) => {
-      target = el;
+    const change = (element: Element | null) => {
+      target = element;
       document.dispatchEvent(new Event("pointerlockchange"));
     };
     canvas.requestPointerLock = async () => change(canvas);
@@ -765,7 +782,7 @@ try {
   assert(Math.abs(relative.tilt - panned.tilt - 0.04) < 1e-6);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   assert(await page.evaluate(() => !document.pointerLockElement));
-  await page.mouse.move(mx, my);
+  await page.mouse.move(centerX, centerY);
   await page.mouse.up({ button: "right" });
   assert.deepEqual(await sceneFrame(), relative);
   await viewport.evaluate((canvas) => {
@@ -776,7 +793,10 @@ try {
   stationary = relative;
   await page.keyboard.down("w");
   await page.waitForFunction(
-    (center) => studio.tab.center!.some((v, i) => v !== center[i]),
+    (center) =>
+      studio.tab.center!.some(
+        (coordinate, axis) => coordinate !== center[axis],
+      ),
     stationary.center,
   );
   await page.keyboard.up("w");
@@ -784,7 +804,10 @@ try {
   assert.deepEqual({ ...moved, center: stationary.center }, stationary);
   assert.deepEqual(await sceneFrame(), moved);
   await page.keyboard.down("d");
-  await page.waitForFunction((x) => studio.tab.center![0] > x, moved.center[0]);
+  await page.waitForFunction(
+    (previousX) => studio.tab.center![0] > previousX,
+    moved.center[0],
+  );
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   const strafe = await sceneFrame();
   assert.equal(strafe.center[1], moved.center[1]);
@@ -821,7 +844,7 @@ try {
     await wait(() => studio.space === 1);
     assert.equal(
       await page.evaluate(() => studio.row?.image),
-      cat.data.items["03-0003-00"].materials[0],
+      catalog.data.items["03-0003-00"].materials[0],
     );
     await click("Back");
     await wait(() => studio.space === 0 && !studio.restoring);
@@ -829,14 +852,14 @@ try {
     await wait(() => studio.space === 3);
     assert.deepEqual(await sceneFrame(), before);
   }
-  const t = cat.list.find(
-    (r) => r.kind === "texture" && r.hashes.length && r.native === 1693,
+  const asset = catalog.list.find(
+    (row) => row.kind === "texture" && row.hashes.length && row.native === 1693,
   );
-  assert(t);
-  const im = pixels(await library.read(t.image));
-  im.data[0] ^= 255;
-  const png = encode(im);
-  await page.evaluate((id) => studio.go(id), t.id);
+  assert(asset);
+  const decoded = pixels(await library.read(asset.image));
+  decoded.data[0] ^= 255;
+  const png = encode(decoded);
+  await page.evaluate((id) => studio.go(id), asset.id);
   await page.locator(".workspace-inspector input[type=file]").setInputFiles({
     name: "test.png",
     mimeType: "image/png",
@@ -930,7 +953,10 @@ try {
     manifest = JSON.parse(new TextDecoder().decode(entries["manifest.json"]));
   assert.equal(manifest.revision, 4);
   assert.equal(manifest.files.length, 1);
-  assert.deepEqual(pixels(flip(entries[manifest.files[0].path])).data, im.data);
+  assert.deepEqual(
+    pixels(flip(entries[manifest.files[0].path])).data,
+    decoded.data,
+  );
   await page.evaluate(async () => {
     await studio.switchProject("close");
     await studio.switchProject("loadRecent", 0);
@@ -994,8 +1020,8 @@ try {
     const rows = list.locator(".asset-row:not(.open-asset)");
     await rows
       .nth(112)
-      .evaluate((el) => el.scrollIntoView({ block: "center" }));
-    const top = await list.evaluate((el) => el.scrollTop);
+      .evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const top = await list.evaluate((element) => element.scrollTop);
     assert(top > 1000);
     for (const i of [112, 113, 111]) {
       await rows.nth(i).click();
@@ -1005,7 +1031,7 @@ try {
       if (space === 2) await page.getByLabel("Seek sample").waitFor();
       if (space === 3) await waitForScene();
       await page.waitForTimeout(180);
-      assert.equal(await list.evaluate((el) => el.scrollTop), top);
+      assert.equal(await list.evaluate((element) => element.scrollTop), top);
       assert.equal(await rows.nth(i).getAttribute("aria-pressed"), "true");
     }
     return top;
@@ -1015,8 +1041,8 @@ try {
     await page.getByLabel("Replacement status").selectOption(filter);
     await checkLibrary();
   }
-  const material = cat.list.find(
-    (r) => r.category === "Materials" && r.native === 332,
+  const material = catalog.list.find(
+    (row) => row.category === "Materials" && row.native === 332,
   );
   assert(material);
   if (material.hd === "6f6d15eb665ecee7") {
@@ -1041,8 +1067,8 @@ try {
         mode === "Pack" ? 1 : 2,
       );
       const expected = pixels(await library.read("hd/" + material.image));
-      const rendered = await canvas.evaluate((el) =>
-        (el as HTMLCanvasElement).toDataURL(),
+      const rendered = await canvas.evaluate((element) =>
+        (element as HTMLCanvasElement).toDataURL(),
       );
       const actual = pixels(Buffer.from(rendered.split(",")[1], "base64"));
       assert.equal(actual.height, 256);
@@ -1089,13 +1115,18 @@ try {
   const picker = page.getByLabel("Jump to vocal");
   assert.equal(await picker.locator("option").count(), 9);
   const lyrics = page.locator(".audio-subtitle");
-  const first = displayText(cat.get("script:53:0").texts[0].split("\xbd")[0]);
+  const first = displayText(
+    catalog.get("script:53:0").texts[0].split("\xbd")[0],
+  );
   assert.equal(await lyrics.innerText(), "");
   await picker.selectOption({ index: 3 });
   await lyrics
-    .getByText(displayText(cat.get("script:53:1").texts[0].split("\xbd")[3]), {
-      exact: true,
-    })
+    .getByText(
+      displayText(catalog.get("script:53:1").texts[0].split("\xbd")[3]),
+      {
+        exact: true,
+      },
+    )
     .waitFor();
   await picker.selectOption({ index: 1 });
   await lyrics.getByText(first, { exact: true }).waitFor();
@@ -1105,23 +1136,23 @@ try {
   assert.equal(await lyrics.innerText(), first);
   assert.equal(await page.evaluate(() => studio.tab.time), cueTime);
   await click("Play range");
-  await page.waitForFunction((t) => studio.tab.time > t, cueTime);
+  await page.waitForFunction((time) => studio.tab.time > time, cueTime);
   await click("Instrumental");
   await lyrics.waitFor({ state: "hidden" });
   const changed = await page.evaluate(() => studio.tab.time);
   assert(changed > cueTime);
-  await page.waitForFunction((t) => studio.tab.time > t, changed);
+  await page.waitForFunction((time) => studio.tab.time > time, changed);
   await click("Full mix");
   await lyrics.getByText(first, { exact: true }).waitFor();
   await click("Stop");
   async function checkPlayhead(fraction: number) {
     const { left, knob, line, width } = await page
       .locator(".audio-timeline")
-      .evaluate((el) => ({
-        left: el.getBoundingClientRect().left,
-        width: el.getBoundingClientRect().width,
-        knob: parseFloat(getComputedStyle(el, "::after").left),
-        line: parseFloat(getComputedStyle(el, "::before").left),
+      .evaluate((element) => ({
+        left: element.getBoundingClientRect().left,
+        width: element.getBoundingClientRect().width,
+        knob: parseFloat(getComputedStyle(element, "::after").left),
+        line: parseFloat(getComputedStyle(element, "::before").left),
       }));
     assert.equal(knob, line);
     assert(
@@ -1133,21 +1164,21 @@ try {
   await checkPlayhead(0);
   await seek.press("End");
   await checkPlayhead(1);
-  const at = Math.round(42.747 * 22050);
-  await page.evaluate((n) => studio.seekAudio!(n), at);
+  const sample = Math.round(42.747 * 22050);
+  await page.evaluate((frame) => studio.seekAudio!(frame), sample);
   await page.waitForFunction(
-    (n) =>
+    (frame) =>
       Number(
         document.querySelector<HTMLInputElement>('[aria-label="Seek sample"]')!
           .value,
-      ) === n,
-    at,
+      ) === frame,
+    sample,
   );
-  await checkPlayhead(at / max);
+  await checkPlayhead(sample / max);
   // Check the actual rendered pixels as well as the stylesheet positions.
   const shot = pixels(await page.locator(".audio-timeline").screenshot());
   function markerCenter(y: number) {
-    const xs = [];
+    const positions = [];
     for (let x = 0; x < shot.width; x++) {
       const i = 4 * (y * shot.width + x);
       if (
@@ -1155,10 +1186,10 @@ try {
         shot.data[i + 1] > 200 &&
         shot.data[i + 2] > 200
       )
-        xs.push(x);
+        positions.push(x);
     }
-    assert(xs.length > 0 && xs.length <= 18);
-    return (xs[0] + xs.at(-1)!) / 2;
+    assert(positions.length > 0 && positions.length <= 18);
+    return (positions[0] + positions.at(-1)!) / 2;
   }
   assert(Math.abs(markerCenter(6) - markerCenter(shot.height - 13)) <= 1);
   const wave = await page.getByLabel("Audio waveform").boundingBox(),
@@ -1183,7 +1214,7 @@ try {
   await wait(() => studio.tab.time > 0);
   await click("Stop");
   await page.getByText(/Transcript · Seek/).click();
-  const lines = cat.get("stream:19").playbacks![0].lines;
+  const lines = catalog.get("stream:19").playbacks![0].lines;
   await page
     .locator(".workspace-inspector details button")
     .filter({ hasText: lines[1].text })
@@ -1214,9 +1245,9 @@ try {
       !studio.frameScene &&
       !studio.sceneReady,
   );
-  assert.equal(await list.evaluate((el) => el.scrollTop), audioTop);
+  assert.equal(await list.evaluate((element) => element.scrollTop), audioTop);
   await click("Scenes");
-  assert.equal(await list.evaluate((el) => el.scrollTop), sceneTop);
+  assert.equal(await list.evaluate((element) => element.scrollTop), sceneTop);
   await click("Models");
   await page.evaluate(() => studio.go("model:01-0000-00"));
   // The export dialog must be styled even when startup skips the source picker.
@@ -1226,7 +1257,7 @@ try {
   assert.equal(
     await exportDialog
       .locator(".clipModes")
-      .evaluate((el) => getComputedStyle(el).display),
+      .evaluate((element) => getComputedStyle(element).display),
     "grid",
   );
   await exportDialog.getByText("Choose…", { exact: true }).click();
@@ -1239,8 +1270,8 @@ try {
       rows = rail.locator(button);
     await rows
       .nth(index)
-      .evaluate((el) => el.scrollIntoView({ block: "center" }));
-    const top = await rail.evaluate((el) => el.scrollTop);
+      .evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const top = await rail.evaluate((element) => element.scrollTop);
     assert(top > 0, selector);
     for (const i of [index, index + 1]) {
       await rows.nth(i).click();
@@ -1250,7 +1281,11 @@ try {
         "true",
         selector,
       );
-      assert.equal(await rail.evaluate((el) => el.scrollTop), top, selector);
+      assert.equal(
+        await rail.evaluate((element) => element.scrollTop),
+        top,
+        selector,
+      );
     }
   }
   await checkRail(".animationClipList", ".animationResult", 35);

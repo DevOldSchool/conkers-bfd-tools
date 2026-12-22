@@ -9,15 +9,15 @@ from PIL import Image
 
 
 def compare(before, after):
-    assert {p.name for p in before.iterdir()} == {p.name for p in after.iterdir()}
+    assert {path.name for path in before.iterdir()} == {path.name for path in after.iterdir()}
     counts = Counter()
     for src in before.iterdir():
         dst = after / src.name
         if src.suffix == ".png":
-            with Image.open(src) as a, Image.open(dst) as b:
-                assert a.size == b.size, src.name
+            with Image.open(src) as expected, Image.open(dst) as actual:
+                assert expected.size == actual.size, src.name
                 assert (
-                    a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+                    expected.convert("RGBA").tobytes() == actual.convert("RGBA").tobytes()
                 ), src.name
             counts["images"] += 1
         else:

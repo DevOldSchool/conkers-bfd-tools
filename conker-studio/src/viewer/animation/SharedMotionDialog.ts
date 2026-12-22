@@ -34,8 +34,11 @@ import type {
 import { sharedLibrary } from "./sharedMotionIndex.ts";
 
 function sharedCount(group: SharedMotion) {
-  const n = group.playable;
-  return formatNumber(n) + (n === 1 ? " character" : " characters");
+  const playableCount = group.playable;
+  return (
+    formatNumber(playableCount) +
+    (playableCount === 1 ? " character" : " characters")
+  );
 }
 
 function routeChoices(
@@ -53,18 +56,19 @@ function routeChoices(
   return `<h3>${escapeHtml(modelName(id))}</h3><small>${escapeHtml(id)} · ${source}</small>
     ${preview ? "<p>The rig can preview this archive. No route table was found for this model.</p>" : ""}
     ${routes
-      .map(({ m, n, logical, preview: only, key }) => {
-        const selected = id === viewerState.id && viewerState.clip?.n === n;
-        const found = match?.m.id === id && match.key === key;
-        const name = displayMotion(m, n);
+      .map(({ model, clipIndex, logical, preview: only, key }) => {
+        const selected =
+          id === viewerState.id && viewerState.clip?.n === clipIndex;
+        const found = match?.model.id === id && match.key === key;
+        const name = displayMotion(model, clipIndex);
         const number = only
           ? "Preview"
           : logical
             ? "Clip " + logical
             : "Direct";
-        const info = motionFiltersForModel(m).info[n];
-        return `<button data-do="route:${id}/${n}" ${pressedAttribute(selected)}
-        ${accessibleLabel([modelLabel(id), number, name, motionStatus(m, n), info?.evidence].filter(Boolean).join(" · "))}
+        const info = motionFiltersForModel(model).info[clipIndex];
+        return `<button data-do="route:${id}/${clipIndex}" ${pressedAttribute(selected)}
+        ${accessibleLabel([modelLabel(id), number, name, motionStatus(model, clipIndex), info?.evidence].filter(Boolean).join(" · "))}
         class="routeChoice${found ? " matchedRoute" : ""}">
         <span>${number}${name === number ? "" : "<strong>" + escapeHtml(name) + "</strong>"}</span>
         ${selected ? viewerIcon("check", 16) : viewerIcon("arrow", 16)}</button>`;
@@ -92,14 +96,17 @@ function showCharacters(group: SharedMotion, match?: MotionRoute) {
   const search = $(".routePicker input", viewerDialog),
     list = $(".routeList", viewerDialog),
     choices = $(".routeDetails", viewerDialog);
-  let active = match?.m.id || viewerState.id;
+  let active = match?.model.id || viewerState.id;
   function choose(id: string) {
     active = id;
-    for (const el of list.children as HTMLCollectionOf<HTMLElement>) {
-      el.setAttribute("aria-pressed", String(el.dataset.character === id));
-      el.tabIndex = el.dataset.character === id ? 0 : -1;
+    for (const element of list.children as HTMLCollectionOf<HTMLElement>) {
+      element.setAttribute(
+        "aria-pressed",
+        String(element.dataset.character === id),
+      );
+      element.tabIndex = element.dataset.character === id ? 0 : -1;
     }
-    const target = group.characters.find((c) => c.id === id);
+    const target = group.characters.find((character) => character.id === id);
     choices.innerHTML = target ? routeChoices(target, match) : "";
     choices.scrollTop = 0;
     if (target)
@@ -107,8 +114,8 @@ function showCharacters(group: SharedMotion, match?: MotionRoute) {
   }
   function filter() {
     const query = search.value.trim().toLowerCase();
-    const hits = group.characters.filter((c) =>
-      modelLabel(c.id).toLowerCase().includes(query),
+    const hits = group.characters.filter((character) =>
+      modelLabel(character.id).toLowerCase().includes(query),
     );
     list.innerHTML = hits
       .map(
@@ -119,7 +126,9 @@ function showCharacters(group: SharedMotion, match?: MotionRoute) {
       )
       .join("");
     if (hits.length) {
-      choose(hits.some((c) => c.id === active) ? active : hits[0].id);
+      choose(
+        hits.some((character) => character.id === active) ? active : hits[0].id,
+      );
       $('[aria-pressed="true"]', list).scrollIntoView({ block: "nearest" });
     } else {
       list.textContent = "No matching characters";
@@ -127,24 +136,24 @@ function showCharacters(group: SharedMotion, match?: MotionRoute) {
     }
   }
   search.addEventListener("input", filter);
-  list.addEventListener("click", (e) => {
-    const button = (e.target as HTMLElement).closest<HTMLElement>(
+  list.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>(
       "[data-character]",
     );
     if (button) choose(button.dataset.character!);
   });
-  $(".chooseCharacter", viewerDialog).addEventListener("keydown", (e) => {
-    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return;
+  $(".chooseCharacter", viewerDialog).addEventListener("keydown", (event) => {
+    if (!["ArrowUp", "ArrowDown", "Enter"].includes(event.key)) return;
     const buttons = $$("button", list);
     if (!buttons.length) return;
-    e.preventDefault();
-    if (e.key === "Enter") {
+    event.preventDefault();
+    if (event.key === "Enter") {
       ($(".matchedRoute", choices) || $("button", choices)).focus();
       return;
     }
     const index =
-      buttons.indexOf(e.target as HTMLButtonElement) +
-      (e.key === "ArrowDown" ? 1 : -1);
+      buttons.indexOf(event.target as HTMLButtonElement) +
+      (event.key === "ArrowDown" ? 1 : -1);
     if (index < 0) return search.focus();
     const next = buttons[Math.min(index, buttons.length - 1)];
     choose(next.dataset.character!);
@@ -155,16 +164,16 @@ function showCharacters(group: SharedMotion, match?: MotionRoute) {
 
 function openRoute(value: string) {
   const [id, index] = value.split("/"),
-    n = Number(index);
-  const file = modelCatalog.items[id]?.clips[n];
+    clipIndex = Number(index);
+  const file = modelCatalog.items[id]?.clips[clipIndex];
   const group = sharedLibrary(modelCatalog).groups?.get(file);
   const route = group?.characters
-    .find((c) => c.id === id)
-    ?.routes.find((r) => r.n === n);
+    .find((character) => character.id === id)
+    ?.routes.find((route) => route.clipIndex === clipIndex);
   if (!route) return;
   closeViewerDialog();
   if (id === viewerState.id) {
-    if (viewerState.clip?.n !== n) selectAnimationClip(n);
+    if (viewerState.clip?.n !== clipIndex) selectAnimationClip(clipIndex);
     return;
   }
   selectModel(id, false, { file, key: route.key });

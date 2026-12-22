@@ -71,17 +71,17 @@ export function registerChangeTools({
         const changes: Change[] = [];
         for (const item of input.changes) {
           signal.throwIfAborted();
-          const { op } = item;
+          const { op: operation } = item;
           let id = item.target;
           let value = null;
-          if (op === "mesh") {
+          if (operation === "mesh") {
             const { m: model } = await library.model(id);
             const file = await existing(
               await scoped(options.input, item.file, "glb"),
               64 * 1024 * 1024,
             );
             value = (await compareGlb(model, file)).value;
-          } else if (op === "audio") {
+          } else if (operation === "audio") {
             const row = catalog.audioSource(id);
             requireThat(row?.frames, "Unknown playable entry", "UNSUPPORTED");
             id = row.id;
@@ -103,7 +103,7 @@ export function registerChangeTools({
                 value,
               );
             }
-          } else if (op === "packs") {
+          } else if (operation === "packs") {
             requireThat(
               item.order.every(
                 (id) =>
@@ -112,7 +112,7 @@ export function registerChangeTools({
               "Pack unavailable",
             );
             value = { order: item.order, disabled: item.disabled };
-          } else if (op === "profile") {
+          } else if (operation === "profile") {
             requireThat(
               id.startsWith("config:"),
               "Use config:Name for a profile",
@@ -123,7 +123,7 @@ export function registerChangeTools({
               inputs: item.inputs,
               target: item.targetFormat,
             };
-          } else if (op === "replace") {
+          } else if (operation === "replace") {
             const data = await existing(
               await scoped(options.input, item.file, "png"),
               24 * 1024 * 1024,
@@ -134,7 +134,7 @@ export function registerChangeTools({
               item.orientation,
               item.hash,
             );
-          } else if (op === "transform") {
+          } else if (operation === "transform") {
             requireThat(
               ["placement", "trigger", "scenery"].includes(
                 catalog.get(id).kind,
@@ -163,8 +163,8 @@ export function registerChangeTools({
             affected: catalog.refs(change.target).incoming.length,
             removedFrom:
               change.value === null
-                ? Object.keys(project.configs).filter((k) =>
-                    project.configs[k].inputs.includes(change.target),
+                ? Object.keys(project.configs).filter((id) =>
+                    project.configs[id].inputs.includes(change.target),
                   )
                 : [],
           })),

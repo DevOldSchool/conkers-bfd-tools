@@ -19,32 +19,32 @@ const targets = {
 };
 
 export function BuilderLeft() {
-  const c = useStudio(),
-    p = c.project,
-    k = c.tab.config,
-    config = p?.configs[k];
+  const studio = useStudio(),
+    project = studio.project,
+    configuration = studio.tab.config,
+    config = project?.configs[configuration];
   const [name, setName] = useState("");
-  const blocked = c.busy || c.readOnly;
+  const blocked = studio.busy || studio.readOnly;
   const value = name.trim();
   const valid =
     /^[A-Za-z0-9][\w -]{0,47}$/.test(value) &&
     !Object.hasOwn(Object.prototype, value) &&
-    !Object.hasOwn(p?.configs || {}, value);
+    !Object.hasOwn(project?.configs || {}, value);
   async function create() {
-    const tab = c.tab;
+    const tab = studio.tab;
     if (
-      await c.edit("New configuration · " + value, [
+      await studio.edit("New configuration · " + value, [
         { target: "config:" + value, value: profile() },
       ])
     ) {
       setName("");
-      c.set({ config: value }, tab);
+      studio.set({ config: value }, tab);
     }
   }
   return (
     <>
       <h4>Shared project</h4>
-      <h2>{p?.name || "Browsing ROM"}</h2>
+      <h2>{project?.name || "Browsing ROM"}</h2>
       <PropertyRow label="Source">US retail</PropertyRow>
       {config && (
         <>
@@ -54,18 +54,21 @@ export function BuilderLeft() {
           </PropertyRow>
         </>
       )}
-      <Button icon="Settings2" onClick={() => c.projects.showRecentProjects()}>
+      <Button
+        icon="Settings2"
+        onClick={() => studio.projects.showRecentProjects()}
+      >
         Project settings
       </Button>
-      {p && (
+      {project && (
         <>
           <h4>Build configuration</h4>
           <div className="control-row">
-            {Object.keys(p.configs).map((key) => (
+            {Object.keys(project.configs).map((key) => (
               <Button
                 key={key}
-                active={k === key}
-                onClick={() => c.set({ config: key })}
+                active={configuration === key}
+                onClick={() => studio.set({ config: key })}
               >
                 {key}
               </Button>
@@ -78,7 +81,7 @@ export function BuilderLeft() {
               placeholder="Unique name"
               maxLength={48}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(event) => setName(event.target.value)}
             />
             {name && !valid && (
               <small>
@@ -101,8 +104,11 @@ export function BuilderLeft() {
               onClick={() =>
                 config &&
                 config.target !== target &&
-                c.edit("Build target · " + k, [
-                  { target: "config:" + k, value: { ...config, target } },
+                studio.edit("Build target · " + configuration, [
+                  {
+                    target: "config:" + configuration,
+                    value: { ...config, target },
+                  },
                 ])
               }
             >

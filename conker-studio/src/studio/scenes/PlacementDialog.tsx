@@ -5,17 +5,17 @@ import { useState } from "react";
 import { transformMember, validateDraft } from "./placements.ts";
 
 export function PlacementDialog() {
-  const c = useStudio(),
-    t = c.tab,
-    { target, value, expected, tab } = c.place;
+  const studio = useStudio(),
+    currentTab = studio.tab,
+    { target, value, expected, tab } = studio.place;
   const [draft, update] = useState(value);
   let error = "";
   try {
-    validateDraft(c.cat, target, draft);
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
+    validateDraft(studio.catalog, target, draft);
+  } catch (thrown) {
+    error = thrown instanceof Error ? thrown.message : String(thrown);
   }
-  const snap = t.snap || 1;
+  const snap = currentTab.snap || 1;
   return (
     <>
       <h4>
@@ -26,36 +26,37 @@ export function PlacementDialog() {
         Project draft only. Members use the existing meshes. Native callbacks,
         group slots and runtime behavior are not copied.
       </p>
-      {(["position", "rotation"] as const).map((k) => (
-        <div key={k}>
-          <h4>Parent {k} · World</h4>
-          {draft[k].map((v, i) => (
-            <label key={i}>
-              {"XYZ"[i]}
+      {(["position", "rotation"] as const).map((field) => (
+        <div key={field}>
+          <h4>Parent {field} · World</h4>
+          {draft[field].map((value, axis) => (
+            <label key={axis}>
+              {"XYZ"[axis]}
               <input
-                aria-label={"Parent " + k + " " + "XYZ"[i]}
+                aria-label={"Parent " + field + " " + "XYZ"[axis]}
                 type="number"
                 step={snap}
-                defaultValue={v}
-                onChange={(e) => {
-                  const next = draft[k].slice();
-                  next[i] = Math.round(e.target.valueAsNumber / snap) * snap;
-                  update({ ...draft, [k]: next });
+                defaultValue={value}
+                onChange={(event) => {
+                  const next = draft[field].slice();
+                  next[axis] =
+                    Math.round(event.target.valueAsNumber / snap) * snap;
+                  update({ ...draft, [field]: next });
                 }}
               />
             </label>
           ))}
-          <small>Snapped · {draft[k].join(" / ")}</small>
+          <small>Snapped · {draft[field].join(" / ")}</small>
         </div>
       ))}
-      {draft.members.map((m) => {
-        const world = transformMember(draft, m);
+      {draft.members.map((member) => {
+        const world = transformMember(draft, member);
         return (
-          <div key={m.id} className="record-card">
-            <strong>{m.model}</strong>
-            <small>{m.id}</small>
+          <div key={member.id} className="record-card">
+            <strong>{member.model}</strong>
+            <small>{member.id}</small>
             <PropertyRow label="Local position">
-              {m.position.join(", ")}
+              {member.position.join(", ")}
             </PropertyRow>
             <PropertyRow label="World position">
               {world.position.join(", ")}
@@ -69,17 +70,23 @@ export function PlacementDialog() {
       {error && <p className="warning-message">{error}</p>}
       <Button
         primary
-        disabled={!!error || c.busy || !t.edit || tab !== t || c.readOnly}
+        disabled={
+          !!error ||
+          studio.busy ||
+          !currentTab.edit ||
+          tab !== currentTab ||
+          studio.readOnly
+        }
         onClick={async () => {
           if (
-            await c.edit(
+            await studio.edit(
               "Place " + draft.members.length + " models",
               [{ target, value: draft }],
               expected,
             )
           ) {
-            await c.navigate({ id: target, tab: t });
-            c.set({ inspector: "Properties", selection: [] }, t);
+            await studio.navigate({ id: target, tab: currentTab });
+            studio.set({ inspector: "Properties", selection: [] }, currentTab);
           }
         }}
       >

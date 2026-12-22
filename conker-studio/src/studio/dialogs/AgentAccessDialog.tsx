@@ -4,7 +4,7 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { useState } from "react";
 
 export function AgentAccessDialog() {
-  const c = useStudio(),
+  const studio = useStudio(),
     [scopes, set] = useState(["inspect"]);
   return (
     <>
@@ -15,21 +15,23 @@ export function AgentAccessDialog() {
       </p>
       <code>npm run --silent mcp -- --rom &lt;file&gt;</code>
       <h4>Optional desktop attachment</h4>
-      {!c.agentSettings ? (
+      {!studio.agentSettings ? (
         <p>Use the main desktop window to grant access.</p>
-      ) : c.grant ? (
+      ) : studio.grant ? (
         <>
           <p>
             Enabled until revoked, the project changes or Studio exits. Keep
             this local socket path private.
           </p>
           <code className="agent-connection-command">
-            --connect "{c.grant.path}"
+            --connect "{studio.grant.path}"
           </code>
-          <p>Allowed · {c.grant.scopes.join(", ")}</p>
-          <Button onClick={() => c.agentSettings(null)}>Revoke access</Button>
+          <p>Allowed · {studio.grant.scopes.join(", ")}</p>
+          <Button onClick={() => studio.agentSettings(null)}>
+            Revoke access
+          </Button>
         </>
-      ) : !c.project ? (
+      ) : !studio.project ? (
         <p>Open a project to enable local attachment.</p>
       ) : (
         <>
@@ -48,23 +50,25 @@ export function AgentAccessDialog() {
               checked={scopes.includes(key)}
               onChange={(checked) =>
                 set(
-                  checked ? [...scopes, key] : scopes.filter((x) => x !== key),
+                  checked
+                    ? [...scopes, key]
+                    : scopes.filter((scope) => scope !== key),
                 )
               }
             >
               {label}
             </Checkbox>
           ))}
-          <Button onClick={() => c.agentSettings(scopes)}>
+          <Button onClick={() => studio.agentSettings(scopes)}>
             Enable local session
           </Button>
         </>
       )}
       <h4>Recent actions</h4>
-      {c.agentLog?.map((x, i) => (
-        <small key={i}>{x}</small>
+      {studio.agentLog?.map((entry, i) => (
+        <small key={i}>{entry}</small>
       ))}
-      {!c.agentLog?.length && <p>No client actions yet</p>}
+      {!studio.agentLog?.length && <p>No client actions yet</p>}
     </>
   );
 }

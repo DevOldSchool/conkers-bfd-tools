@@ -38,133 +38,138 @@ import { executeViewerCommand } from "./viewerCommands.ts";
 import { bindWorkspaceEvents } from "./workspaceActions.ts";
 
 function searchChange() {
-  const el = $("#query");
-  viewerState.query = el.value;
-  $(".search kbd", el.parentElement!).hidden = !!viewerState.query;
-  $("[data-do=clear]", el.parentElement!).hidden = !viewerState.query;
+  const input = $("#query");
+  viewerState.query = input.value;
+  $(".search kbd", input.parentElement!).hidden = !!viewerState.query;
+  $("[data-do=clear]", input.parentElement!).hidden = !viewerState.query;
   renderModelResults(false);
 }
 
 function bindViewerEvents() {
-  document.addEventListener("focusin", (e) => {
-    const item = (e.target as HTMLElement).closest(".asset");
+  document.addEventListener("focusin", (event) => {
+    const item = (event.target as HTMLElement).closest(".asset");
     if (!item) return;
-    for (const b of $$('.asset button[tabindex="0"]', item.parentElement!))
-      b.tabIndex = -1;
-    for (const b of item.children as HTMLCollectionOf<HTMLElement>)
-      b.tabIndex = 0;
+    for (const element of $$(
+      '.asset button[tabindex="0"]',
+      item.parentElement!,
+    ))
+      element.tabIndex = -1;
+    for (const element of item.children as HTMLCollectionOf<HTMLElement>)
+      element.tabIndex = 0;
   });
 
   bindDialogEvents();
-  document.addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-do]");
-    if (!b || b.disabled) return;
-    executeViewerCommand(b.dataset.do!);
+  document.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      "[data-do]",
+    );
+    if (!button || button.disabled) return;
+    executeViewerCommand(button.dataset.do!);
   });
 
-  document.addEventListener("input", (e) => {
-    const t = e.target as HTMLInputElement;
-    switch (t.id) {
+  document.addEventListener("input", (event) => {
+    const input = event.target as HTMLInputElement;
+    switch (input.id) {
       case "query":
         searchChange();
         break;
       case "findIn": {
         let found = false;
-        $$(".options button", viewerDialog).forEach((b) => {
-          b.hidden = !b.textContent
+        $$(".options button", viewerDialog).forEach((element) => {
+          element.hidden = !element.textContent
             .toLowerCase()
-            .includes(t.value.toLowerCase().trim());
-          found ||= !b.hidden;
+            .includes(input.value.toLowerCase().trim());
+          found ||= !element.hidden;
         });
         $("#none").hidden = found;
         break;
       }
       case "gridAlpha":
-        setGrid(+t.value > 0, +t.value);
+        setGrid(+input.value > 0, +input.value);
         break;
       case "scrub":
-        seekFrame(+t.value - 1);
+        seekFrame(+input.value - 1);
         break;
       case "wipe":
-        viewerState.wipe = +t.value;
-        $(".compareField").style.setProperty("--wipe", t.value + "%");
+        viewerState.wipe = +input.value;
+        $(".compareField").style.setProperty("--wipe", input.value + "%");
         break;
     }
   });
-  document.addEventListener("change", (e) => {
-    if ((e.target as HTMLElement).id === "frame" && viewerState.clip) {
-      seekFrame(+(e.target as HTMLInputElement).value - 1);
-      (e.target as HTMLInputElement).value = String(viewerState.frame + 1);
+  document.addEventListener("change", (event) => {
+    if ((event.target as HTMLElement).id === "frame" && viewerState.clip) {
+      seekFrame(+(event.target as HTMLInputElement).value - 1);
+      (event.target as HTMLInputElement).value = String(viewerState.frame + 1);
     }
   });
-  document.addEventListener("keydown", (e) => {
-    if (window.studio && !window.studio.modelKeys(e)) return;
-    const t = e.target as HTMLInputElement,
-      k = e.key.toLowerCase();
+  document.addEventListener("keydown", (event) => {
+    if (window.studio && !window.studio.modelKeys(event)) return;
+    const input = event.target as HTMLInputElement,
+      key = event.key.toLowerCase();
     if (
-      panelKeydown(e) ||
-      handleAnimationKey(e) ||
-      handleFilmstripKey(e) ||
-      handleCameraKey(e)
+      panelKeydown(event) ||
+      handleAnimationKey(event) ||
+      handleFilmstripKey(event) ||
+      handleCameraKey(event)
     )
       return;
     if (panelLayout.drag) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (t.id === "frame" && k === "enter") {
-      e.preventDefault();
-      t.blur();
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (input.id === "frame" && key === "enter") {
+      event.preventDefault();
+      input.blur();
       $(".scene canvas")?.focus({ preventScroll: true });
       return;
     }
     if (
-      t.id === "query" &&
-      ["enter", "arrowdown", "arrowup", "escape"].includes(k)
+      input.id === "query" &&
+      ["enter", "arrowdown", "arrowup", "escape"].includes(key)
     ) {
-      e.preventDefault();
-      if (k === "escape") {
+      event.preventDefault();
+      if (key === "escape") {
         if (viewerState.query) executeViewerCommand("clear");
         else if (viewerDialog.open) closeViewerDialog();
         else $("canvas")?.focus();
         return;
       }
       const list = $$(".asset .row");
-      if (k === "enter") list[0]?.click();
-      else list[k === "arrowup" ? list.length - 1 : 0]?.focus();
+      if (key === "enter") list[0]?.click();
+      else list[key === "arrowup" ? list.length - 1 : 0]?.focus();
       return;
     }
-    if (t.id === "findIn" && ["arrowdown", "arrowup"].includes(k)) {
-      e.preventDefault();
+    if (input.id === "findIn" && ["arrowdown", "arrowup"].includes(key)) {
+      event.preventDefault();
       $$(".options button:not([hidden])", viewerDialog)
-        .at(k === "arrowdown" ? 0 : -1)
+        .at(key === "arrowdown" ? 0 : -1)
         ?.focus();
       return;
     }
     if (
-      t.matches(".partRow,.options button") &&
-      ["arrowup", "arrowdown"].includes(k)
+      input.matches(".partRow,.options button") &&
+      ["arrowup", "arrowdown"].includes(key)
     ) {
-      e.preventDefault();
-      const rows = $$("button:not([hidden])", t.parentElement!),
-        i = rows.indexOf(t);
-      if (i === 0 && k === "arrowup" && $("#findIn")) $("#findIn").focus();
+      event.preventDefault();
+      const rows = $$("button:not([hidden])", input.parentElement!),
+        i = rows.indexOf(input);
+      if (i === 0 && key === "arrowup" && $("#findIn")) $("#findIn").focus();
       else
         rows[
-          clamp(i + (k === "arrowup" ? -1 : 1), 0, rows.length - 1)
+          clamp(i + (key === "arrowup" ? -1 : 1), 0, rows.length - 1)
         ]?.focus();
       return;
     }
-    if (t.id === "findIn" && k === "enter") {
-      e.preventDefault();
+    if (input.id === "findIn" && key === "enter") {
+      event.preventDefault();
       $(".options button:not([hidden])", viewerDialog)?.click();
       return;
     }
     if (
-      t.closest(".row") &&
-      ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)
+      input.closest(".row") &&
+      ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)
     ) {
-      e.preventDefault();
+      event.preventDefault();
       const rows = $$(".asset .row"),
-        i = rows.indexOf(t.closest<HTMLElement>(".row")!);
+        i = rows.indexOf(input.closest<HTMLElement>(".row")!);
       let cols = 1;
       if ($(".browse")) {
         const top = rows[0].getBoundingClientRect().top;
@@ -174,40 +179,40 @@ function bindViewerEvents() {
         )
           cols++;
       }
-      const d =
-        k === "arrowup"
+      const direction =
+        key === "arrowup"
           ? -cols
-          : k === "arrowdown"
+          : key === "arrowdown"
             ? cols
-            : k === "arrowleft"
+            : key === "arrowleft"
               ? -1
               : 1;
-      rows[clamp(i + d, 0, rows.length - 1)]?.focus();
+      rows[clamp(i + direction, 0, rows.length - 1)]?.focus();
       return;
     }
-    if (t.matches("input,textarea,select") || viewerDialog.open) return;
-    if (k === "escape") {
+    if (input.matches("input,textarea,select") || viewerDialog.open) return;
+    if (key === "escape") {
       if (viewerState.focus) executeViewerCommand("focus");
       else if (viewerState.part >= 0) selectModelPart(-1);
       return;
     }
-    if (k === "/") {
-      e.preventDefault();
+    if (key === "/") {
+      event.preventDefault();
       if (!$("#query")) executeViewerCommand("choose");
       $("#query")?.focus();
       return;
     }
-    if (k === "?") {
-      e.preventDefault();
+    if (key === "?") {
+      event.preventDefault();
       showViewerHelp();
       return;
     }
-    if (!t.matches("canvas,body") || !viewerState.model) return;
+    if (!input.matches("canvas,body") || !viewerState.model) return;
     if (
       viewerState.page === "studio" &&
-      ["a", "b", "s", "t", "w"].includes(k)
+      ["a", "b", "s", "t", "w"].includes(key)
     ) {
-      e.preventDefault();
+      event.preventDefault();
       executeViewerCommand(
         {
           a:
@@ -231,7 +236,7 @@ function bindViewerEvents() {
                 ? "original"
                 : "hd"),
           w: "wire",
-        }[k]!,
+        }[key]!,
       );
       $("canvas")?.focus({ preventScroll: true });
       return;
@@ -239,50 +244,51 @@ function bindViewerEvents() {
     if (
       viewerState.page !== "gallery" &&
       viewerState.model.rec.clips.length &&
-      [" ", "arrowleft", "arrowright", ",", "."].includes(k)
+      [" ", "arrowleft", "arrowright", ",", "."].includes(key)
     ) {
-      e.preventDefault();
-      if (k === " ") playAnimation();
-      else if (k === "," || k === ".") stepFrame(k === "," ? -1 : 1);
+      event.preventDefault();
+      if (key === " ") playAnimation();
+      else if (key === "," || key === ".") stepFrame(key === "," ? -1 : 1);
       else
         selectAnimationClip(
           clamp(
-            (viewerState.clip?.n ?? -1) + (k === "arrowleft" ? -1 : 1),
+            (viewerState.clip?.n ?? -1) + (key === "arrowleft" ? -1 : 1),
             -1,
             viewerState.model.rec.clips.length - 1,
           ),
         );
       return;
     }
-    if (k === "0") {
+    if (key === "0") {
       if (viewerState.part >= 0) selectModelPart(-1);
       else if (partStatus()) executeViewerCommand("showParts");
     }
-    if (["r", "u", "+", "-", "="].includes(k))
+    if (["r", "u", "+", "-", "="].includes(key))
       setCamera(
-        { r: "default", u: "under", "+": "in", "=": "in", "-": "out" }[k]!,
+        { r: "default", u: "under", "+": "in", "=": "in", "-": "out" }[key]!,
       );
   });
   bindWorkspaceEvents();
   bindAnimationEvents();
   bindPanelEvents();
   bindCameraEvents();
-  document.addEventListener("pointerover", (e) => {
-    const button = (e.target as HTMLElement).closest<HTMLElement>(
+  document.addEventListener("pointerover", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>(
       "#desk .partRow",
     );
-    if (!button || viewerState.part !== -1 || e.pointerType !== "mouse") return;
-    const n = +button.dataset.do!.split(":")[1];
-    if (n !== viewerState.hover) {
-      viewerState.hover = n;
+    if (!button || viewerState.part !== -1 || event.pointerType !== "mouse")
+      return;
+    const index = +button.dataset.do!.split(":")[1];
+    if (index !== viewerState.hover) {
+      viewerState.hover = index;
       scheduleViewportRender();
     }
   });
-  document.addEventListener("pointerout", (e) => {
-    const b = (e.target as HTMLElement).closest(".partRow");
+  document.addEventListener("pointerout", (event) => {
+    const partRow = (event.target as HTMLElement).closest(".partRow");
     if (
-      b &&
-      !b.contains(e.relatedTarget as Node | null) &&
+      partRow &&
+      !partRow.contains(event.relatedTarget as Node | null) &&
       viewerState.hover !== -1
     ) {
       viewerState.hover = -1;

@@ -7,7 +7,7 @@ import type { AudioJob, Rendered } from "./audio-cache.ts";
 import type { Channels, Mix } from "./music.ts";
 const reads = new Map<
   string,
-  { resolve: (value: Uint8Array) => void; reject: (err: Error) => void }
+  { resolve: (value: Uint8Array) => void; reject: (error: Error) => void }
 >();
 function read(key: string) {
   return new Promise<Uint8Array>((resolve, reject) => {
@@ -20,23 +20,23 @@ function read(key: string) {
 // Increment the version when the renderer or timing profile changes.
 const version = 1;
 const budget = 256 * 1024 * 1024;
-function request<T>(op: IDBRequest<T>) {
+function request<T>(pending: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
-    op.onsuccess = () => resolve(op.result);
-    op.onerror = () => reject(op.error);
+    pending.onsuccess = () => resolve(pending.result);
+    pending.onerror = () => reject(pending.error);
   });
 }
 let opening: Promise<IDBDatabase> | undefined;
 async function database() {
   if (!opening) {
-    const op = indexedDB.open("studio-sequence-previews", version);
-    op.onupgradeneeded = () => {
-      const db = op.result;
+    const openRequest = indexedDB.open("studio-sequence-previews", version);
+    openRequest.onupgradeneeded = () => {
+      const db = openRequest.result;
       if (db.objectStoreNames.contains("renders"))
         db.deleteObjectStore("renders");
       db.createObjectStore("renders");
     };
-    opening = request(op).then((db) => {
+    opening = request(openRequest).then((db) => {
       db.onversionchange = () => db.close();
       return db;
     });
@@ -49,24 +49,24 @@ async function cached(key: string): Promise<Mix | undefined> {
 }
 async function save(key: string, result: Mix) {
   const size = [...result.channels, ...(result.vocals ?? [])].reduce(
-    (n, c) => n + c.byteLength,
+    (total, channel) => total + channel.byteLength,
     0,
   );
   if (size > budget) return;
   const db = await database();
-  const tx = db.transaction("renders", "readwrite"),
-    store = tx.objectStore("renders");
+  const transaction = db.transaction("renders", "readwrite"),
+    store = transaction.objectStore("renders");
   const done = new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
-    tx.onabort = () => reject(tx.error);
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error);
   });
   // A small directory avoids reading every PCM array during eviction.
   const get = store.get("directory");
   get.onsuccess = () => {
     const entries = (
       (get.result ?? []) as { key: string; size: number }[]
-    ).filter((e) => e.key !== key);
-    let total = entries.reduce((n, e) => n + e.size, size);
+    ).filter((entry) => entry.key !== key);
+    let total = entries.reduce((total, entry) => total + entry.size, size);
     while (total > budget) {
       const oldest = entries.shift()!;
       store.delete(oldest.key);
@@ -96,7 +96,7 @@ async function decode({ row, bank, plan, key }: AudioJob) {
   const buffers = new Set<ArrayBuffer>();
   for (const mode of result.vocals ? modes : ["Original"]) {
     const channels = mixChannels(result, mode);
-    for (const ch of channels) buffers.add(ch.buffer as ArrayBuffer);
+    for (const channel of channels) buffers.add(channel.buffer as ArrayBuffer);
     tracks[mode] = {
       channels,
       lines: sequence ? peaks(channels[0], channels[0].length) : null,
@@ -120,7 +120,7 @@ self.onmessage = ({
   AudioJob | { key: string; bytes: Uint8Array } | { key: string; error: string }
 >) => {
   if ("row" in data) {
-    decode(data).catch((e) => self.postMessage({ error: e.message }));
+    decode(data).catch((error) => self.postMessage({ error: error.message }));
   } else {
     const wait = reads.get(data.key)!;
     reads.delete(data.key);

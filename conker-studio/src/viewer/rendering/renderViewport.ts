@@ -23,28 +23,30 @@ function scheduleViewportRender() {
   pendingRenderFrame = requestAnimationFrame(() => {
     pendingRenderFrame = 0;
     if (!viewerState.model) return;
-    const t0 = performance.now(),
+    const started = performance.now(),
       originalGeometry = currentGeometry(),
-      t1 = performance.now();
-    for (let c of $$(".scene canvas")) {
-      const w = c.clientWidth,
-        h = c.clientHeight;
-      if (!w || !h) continue;
+      posed = performance.now();
+    for (let canvas of $$(".scene canvas")) {
+      const width = canvas.clientWidth,
+        height = canvas.clientHeight;
+      if (!width || !height) continue;
       const scale = Math.min(
         viewerState.playing || cameraDrag || panelLayout.drag ? 1 : 1.85,
-        Math.sqrt((viewerState.playing ? 700000 : 1900000) / (w * h)),
+        Math.sqrt((viewerState.playing ? 700000 : 1900000) / (width * height)),
       );
       if (
-        c.width !== Math.round(w * scale) ||
-        c.height !== Math.round(h * scale)
+        canvas.width !== Math.round(width * scale) ||
+        canvas.height !== Math.round(height * scale)
       ) {
-        c.width = Math.round(w * scale);
-        c.height = Math.round(h * scale);
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
       }
-      const k =
-        viewerState.page === "compare" ? viewerState.sides[+c.dataset.n!] : "";
-      const opt: RenderOptions = k
-        ? comparisonStyle(k)
+      const key =
+        viewerState.page === "compare"
+          ? viewerState.sides[+canvas.dataset.n!]
+          : "";
+      const options: RenderOptions = key
+        ? comparisonStyle(key)
         : {
             hd: viewerState.hd,
             wire: viewerState.wire,
@@ -57,10 +59,10 @@ function scheduleViewportRender() {
       const mesh =
         editor &&
         (editor.tab?.meshTemp?.model === viewerState.id ||
-          (opt.hd && editor.projectLayer))
+          (options.hd && editor.projectLayer))
           ? editor.modelFor(viewerState.model, true)
           : viewerState.model;
-      const g =
+      const pose =
         mesh === viewerState.model
           ? originalGeometry
           : geometryOf(
@@ -71,38 +73,52 @@ function scheduleViewportRender() {
               reviewState,
               viewerState.page,
             );
-      const layout = cameraLayout(c),
-        ratio = c.width / w;
-      const proj = cameraProjection(viewerCamera(), c.width, c.height, {
-        ...layout,
-        panWidth: layout.panWidth * ratio,
-        inset: layout.inset.map((n) => n * ratio),
-      });
-      const screen = cameraProjection(viewerCamera(), w, h, layout);
-      drawFloor(c, screen);
-      if (viewerState.page === "animation") drawRig(c, g, screen);
-      applyPreview(opt, k);
-      if (opt.hd && window.studio?.projectLayer)
-        opt.project = window.studio.pictures;
-      const slot = c;
+      const layout = cameraLayout(canvas),
+        ratio = canvas.width / width;
+      const projection = cameraProjection(
+        viewerCamera(),
+        canvas.width,
+        canvas.height,
+        {
+          ...layout,
+          panWidth: layout.panWidth * ratio,
+          inset: layout.inset.map((inset) => inset * ratio),
+        },
+      );
+      const screen = cameraProjection(viewerCamera(), width, height, layout);
+      drawFloor(canvas, screen);
+      if (viewerState.page === "animation") drawRig(canvas, pose, screen);
+      applyPreview(options, key);
+      if (options.hd && window.studio?.projectLayer)
+        options.project = window.studio.pictures;
+      const slot = canvas;
       if (window.nativeViewer.webgl2) {
-        c = window.nativeViewer.draw(c, g, { ...opt, proj });
+        canvas = window.nativeViewer.draw(canvas, pose, {
+          ...options,
+          proj: projection,
+        });
       } else {
         // Do not retry a rejected context on every animation frame.
-        drawSoftwareMesh(c, g, viewerCamera(), { ...opt, proj });
+        drawSoftwareMesh(canvas, pose, viewerCamera(), {
+          ...options,
+          proj: projection,
+        });
       }
-      if (slot !== c) {
+      if (slot !== canvas) {
         viewerResizeObserver.unobserve(slot);
-        viewerResizeObserver.observe(c);
+        viewerResizeObserver.observe(canvas);
       }
-      c.pick = (x: number, y: number) => {
+      canvas.pick = (x: number, y: number) => {
         const buffer: ViewerCanvas = document.createElement("canvas");
-        buffer.width = c.width;
-        buffer.height = c.height;
-        drawSoftwareMesh(buffer, g, viewerCamera(), { ...opt, proj });
-        return buffer._buf!.ids[y * c.width + x] - 1;
+        buffer.width = canvas.width;
+        buffer.height = canvas.height;
+        drawSoftwareMesh(buffer, pose, viewerCamera(), {
+          ...options,
+          proj: projection,
+        });
+        return buffer._buf!.ids[y * canvas.width + x] - 1;
       };
-      c.style.cursor =
+      canvas.style.cursor =
         cameraDrag?.kind === "zoom"
           ? "ns-resize"
           : cameraDrag?.kind === "look"
@@ -113,7 +129,7 @@ function scheduleViewportRender() {
                 ? "grabbing"
                 : "grab";
     }
-    if (samples) samples.push([t1 - t0, performance.now() - t1]);
+    if (samples) samples.push([posed - started, performance.now() - posed]);
     refreshControls();
   });
 }

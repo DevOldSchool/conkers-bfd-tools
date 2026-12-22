@@ -33,21 +33,21 @@ const storeKey = "offline-viewer/review-v2";
 const reviewId = /^\d\d-\d{4}-\d\d(?:\/[\w.\- ]{1,180})?$/;
 const isId = (id: unknown) =>
   typeof id === "string" && /^\d\d-\d{4}-\d\d$/.test(id);
-const clean = (v: unknown, n: number) =>
-  typeof v === "string" ? v.trim().slice(0, n) : "";
-const clipReviewKey = (m: ModelRoutes, n: number) =>
-  n >= 0 ? m.id + "/" + m.clips[n] : m.id;
-const reviewSearchText = (k: string) => {
-  const l = reviewState.labels.get(k);
-  return l ? [l.name, l.tags, l.description].join(" ") : "";
+const clean = (value: unknown, maxLength: number) =>
+  typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+const clipReviewKey = (model: ModelRoutes, clipIndex: number) =>
+  clipIndex >= 0 ? model.id + "/" + model.clips[clipIndex] : model.id;
+const reviewSearchText = (key: string) => {
+  const label = reviewState.labels.get(key);
+  return label ? [label.name, label.tags, label.description].join(" ") : "";
 };
-function validateReviewNote(x: Record<string, unknown>) {
-  if (!x || typeof x !== "object") return null;
+function validateReviewNote(note: Record<string, unknown>) {
+  if (!note || typeof note !== "object") return null;
   const info = {
-    name: clean(x.name, 90),
-    tags: clean(x.tags, 170),
-    description: clean(x.description, 650),
-    confirmed: x.confirmed === true,
+    name: clean(note.name, 90),
+    tags: clean(note.tags, 170),
+    description: clean(note.description, 650),
+    confirmed: note.confirmed === true,
   };
   return info.name || info.tags || info.description ? info : null;
 }

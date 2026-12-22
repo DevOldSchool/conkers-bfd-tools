@@ -80,48 +80,58 @@ function program([rows, strings]: [
   [number, number, boolean, number[][]][],
   Record<number, string>,
 ]) {
-  return rows.map(([offset, op, wide, values], i) => {
+  return rows.map(([offset, operation, wide, values], i) => {
     const args = values.map(([mode, value]) => ({
       mode: modes[mode],
       value,
       text: mode === 2 ? strings[value] : undefined,
     }));
     const branches = [];
-    const dest = args.at(-1);
-    if ([15, 16, 17, 25].includes(op) && dest?.mode === "program-offset")
+    const destination = args.at(-1);
+    if (
+      [15, 16, 17, 25].includes(operation) &&
+      destination?.mode === "program-offset"
+    )
       branches.push({
-        offset: dest.value,
-        when: op === 15 ? "Jump" : op === 25 ? "Internal call" : "Branch taken",
+        offset: destination.value,
+        when:
+          operation === 15
+            ? "Jump"
+            : operation === 25
+              ? "Internal call"
+              : "Branch taken",
       });
-    if (![15, 26, 28].includes(op) && rows[i + 1])
+    if (![15, 26, 28].includes(operation) && rows[i + 1])
       branches.push({
         offset: rows[i + 1][0],
         when:
-          op === 25
+          operation === 25
             ? "On return"
-            : [16, 17].includes(op)
+            : [16, 17].includes(operation)
               ? "Branch skipped"
               : "Next",
       });
-    const native = op === 25 && dest?.mode === "native-index";
+    const native = operation === 25 && destination?.mode === "native-index";
     const handler = native
-      ? ({ 1: "1509DD20", 2: "1509DD30" } as Record<number, string>)[dest.value]
+      ? ({ 1: "1509DD20", 2: "1509DD30" } as Record<number, string>)[
+          destination.value
+        ]
       : null;
     return {
       offset,
-      op,
+      op: operation,
       wide,
       args,
       handler,
       meaning: native
-        ? "Native call " + dest.value
-        : operations[op] || "Operation " + op,
+        ? "Native call " + destination.value
+        : operations[operation] || "Operation " + operation,
       branches,
       unresolved: native && !handler,
     };
   });
 }
-function triggers(r: Asset) {
+function triggers(row: Asset) {
   const result: Command[] = [];
   const push = (
     handler: string,
@@ -129,28 +139,35 @@ function triggers(r: Asset) {
     when: string,
     args: number[],
   ) =>
-    result.push({ op: r.type, meaning, when, args, handler, unresolved: true });
-  if (r.type === 2)
+    result.push({
+      op: row.type,
+      meaning,
+      when,
+      args,
+      handler,
+      unresolved: true,
+    });
+  if (row.type === 2)
     push("1000FC18", "Zone action", "State equals 2", [
-      r.parameter >>> 16,
-      ...r.position,
-      r.action,
+      row.parameter >>> 16,
+      ...row.position,
+      row.action,
     ]);
-  else if (r.type === 7) {
+  else if (row.type === 7) {
     push(
       "1000E46C",
       "Event condition",
       "State equals 2 and shape differs from 3",
-      [r.mode, 0, r.action, 0],
+      [row.mode, 0, row.action, 0],
     );
     push("1000E46C", "Event action", "Previous condition returns nonzero", [
-      r.mode,
+      row.mode,
       100,
-      r.parameter,
+      row.parameter,
       0,
     ]);
-  } else if (r.type === 6)
-    push("150A0D8C", "Strength test", "Enabled volume", [r.angles[1]]);
+  } else if (row.type === 6)
+    push("150A0D8C", "Strength test", "Enabled volume", [row.angles[1]]);
   else
     push(
       (
@@ -158,10 +175,10 @@ function triggers(r: Asset) {
           number,
           string
         >
-      )[r.type],
+      )[row.type],
       "Zone dispatch",
       "Unresolved gate",
-      [r.mode, r.action, r.parameter],
+      [row.mode, row.action, row.parameter],
     );
   return result;
 }
@@ -171,28 +188,29 @@ type CommandSource = Pick<Asset, "kind" | "id"> &
     events?: { op: number; arg: number; time: number }[];
   };
 export async function commands(
-  r: CommandSource,
+  source: CommandSource,
   read?: (key: string) => Promise<Uint8Array>,
 ) {
   let rows: Command[] = [];
-  if (r.file) {
-    const raw = JSON.parse(new TextDecoder().decode(await read!(r.file)));
-    switch (r.kind) {
+  if (source.file) {
+    const raw = JSON.parse(new TextDecoder().decode(await read!(source.file)));
+    switch (source.kind) {
       case "program":
         rows = program(raw);
         break;
       case "behavior":
         rows = (raw as [number, number, number[], number[]][]).map(
-          ([offset, op, args, selectors]) => {
-            const entry = behavior[op];
+          ([offset, operation, args, selectors]) => {
+            const entry = behavior[operation];
             return {
               offset,
-              op,
+              op: operation,
               args,
               selectors,
-              meaning: op >= 247 ? "Marker" : entry?.[0] || "Actor command",
+              meaning:
+                operation >= 247 ? "Marker" : entry?.[0] || "Actor command",
               handler: entry?.[1],
-              unresolved: op < 247 && !entry,
+              unresolved: operation < 247 && !entry,
               logical:
                 entry && args[0] && (args[3] & 127) !== 127
                   ? args[3] & 127
@@ -203,10 +221,10 @@ export async function commands(
         break;
       case "script":
         rows = (raw[0] as number[][]).map(
-          ([track, position, op, delta, selector, ...args]) => ({
+          ([track, position, operation, delta, selector, ...args]) => ({
             track,
             position,
-            op,
+            op: operation,
             delta,
             selector,
             args,
@@ -223,41 +241,41 @@ export async function commands(
                       8: "Sequence command",
                       11: "Stream command",
                     } as Record<number, string>
-                  )[op] || "Script command",
+                  )[operation] || "Script command",
             audio:
-              position >= 4 && (op === 11 || op === 8)
-                ? (op === 11 ? "stream:" : "sequence:") + selector
+              position >= 4 && (operation === 11 || operation === 8)
+                ? (operation === 11 ? "stream:" : "sequence:") + selector
                 : undefined,
             subtitle:
-              position >= 4 && op === 7 && args[0] === 0
-                ? r.texts?.[selector]
+              position >= 4 && operation === 7 && args[0] === 0
+                ? source.texts?.[selector]
                 : undefined,
-            unresolved: position >= 4 && ![7, 8, 11].includes(op),
+            unresolved: position >= 4 && ![7, 8, 11].includes(operation),
           }),
         );
         break;
     }
-  } else if (r.kind === "trigger") rows = triggers(r as Asset);
-  else if (r.callbacks)
-    rows = r.callbacks
+  } else if (source.kind === "trigger") rows = triggers(source as Asset);
+  else if (source.callbacks)
+    rows = source.callbacks
       .map((address, i) => ({
         meaning: "Model callback " + i,
-        args: [r.handler!, r.selector!, r.initialState!],
+        args: [source.handler!, source.selector!, source.initialState!],
         handler: address.slice(2),
         unresolved: true,
       }))
-      .filter((x) => x.handler !== "00000000");
-  else if (r.kind === "route")
-    rows = r.events!.map((x) => ({
-      ...x,
-      args: [x.arg],
-      handler: motionHandlers[x.op],
-      unresolved: !motionHandlers[x.op] || x.op === 90,
+      .filter((command) => command.handler !== "00000000");
+  else if (source.kind === "route")
+    rows = source.events!.map((event) => ({
+      ...event,
+      args: [event.arg],
+      handler: motionHandlers[event.op],
+      unresolved: !motionHandlers[event.op] || event.op === 90,
     }));
   return rows.map((row, index) => ({
     ...row,
     index,
-    id: r.id + ":command:" + index,
+    id: source.id + ":command:" + index,
     evidence: row.unresolved ? "unresolved" : "decoded",
   }));
 }
@@ -272,7 +290,7 @@ export function page<T>(list: T[], offset: number, limit: number) {
   };
 }
 export function walk(
-  cat: Catalog,
+  catalog: Catalog,
   id: string,
   {
     direction = "outgoing",
@@ -292,7 +310,7 @@ export function walk(
     depth >= 1 && depth <= 5 && limit >= 1 && limit <= 100 && offset >= 0,
     "Invalid traversal limits",
   );
-  cat.get(id);
+  catalog.get(id);
   const key = direction === "outgoing" ? "to" : "from",
     seen = new Set([id]),
     edges = [];
@@ -300,15 +318,15 @@ export function walk(
     truncated = false;
   outer: for (let level = 1; level <= depth && frontier.length; level++) {
     const next = [];
-    for (const at of frontier)
-      for (const edge of cat.refs(at)[direction]) {
+    for (const id of frontier)
+      for (const edge of catalog.refs(id)[direction]) {
         if (edges.length >= 50000) {
           truncated = true;
           break outer;
         }
         const to = edge[key],
           repeated = seen.has(to),
-          missing = !cat.records.has(to);
+          missing = !catalog.records.has(to);
         edges.push({ ...edge, level, repeated, missing });
         if (!repeated && !missing) {
           seen.add(to);
@@ -318,17 +336,17 @@ export function walk(
     frontier = next;
   }
   const filtered = query
-    ? edges.filter((e) =>
+    ? edges.filter((edge) =>
         (
-          e.role +
+          edge.role +
           " " +
-          e.evidence +
+          edge.evidence +
           " " +
-          e.from +
+          edge.from +
           " " +
-          e.to +
+          edge.to +
           " " +
-          cat.records.get(e[key])?.label
+          catalog.records.get(edge[key])?.label
         )
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -363,7 +381,7 @@ export function observedBranches(
       row.op === edge.op &&
       rows.has(edge.to) &&
       row.branches?.length === 2 &&
-      row.branches.filter((b) => b.offset === edge.to).length === 1
+      row.branches.filter((branch) => branch.offset === edge.to).length === 1
     );
   });
 }

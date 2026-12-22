@@ -23,25 +23,25 @@ export function PanelSplitter({ side }: { side: "left" | "right" }) {
       aria-valuenow={studio.layout[side]}
       aria-valuemin={minWidth}
       aria-valuemax={maxWidth}
-      onPointerDown={(e) => {
-        drag.current = [e.clientX, studio.layout[side]];
-        e.currentTarget.setPointerCapture(e.pointerId);
+      onPointerDown={(event) => {
+        drag.current = [event.clientX, studio.layout[side]];
+        event.currentTarget.setPointerCapture(event.pointerId);
       }}
-      onPointerMove={(e) => {
+      onPointerMove={(event) => {
         if (!drag.current) {
           return;
         }
 
-        resize(drag.current[1] + (e.clientX - drag.current[0]) * direction);
+        resize(drag.current[1] + (event.clientX - drag.current[0]) * direction);
       }}
       onLostPointerCapture={() => (drag.current = null)}
       onDoubleClick={() => resize(side === "left" ? 256 : 320)}
-      onKeyDown={(e) => {
-        if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
-          e.preventDefault();
+      onKeyDown={(event) => {
+        if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
           resize(
             studio.layout[side] +
-              (e.key === "ArrowLeft" ? -keyboardStep : keyboardStep) *
+              (event.key === "ArrowLeft" ? -keyboardStep : keyboardStep) *
                 direction,
           );
         }

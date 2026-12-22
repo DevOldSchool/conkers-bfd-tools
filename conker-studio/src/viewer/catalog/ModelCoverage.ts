@@ -15,7 +15,7 @@ const categories = [
 ];
 function coverageControl(gallery: boolean) {
   const tag =
-    categories.find((x) => x[0] === reviewState.coverage)?.[1] ||
+    categories.find((category) => category[0] === reviewState.coverage)?.[1] ||
     "All coverage";
   if (!gallery && reviewState.coverage === "all") return "";
   if (!gallery)
@@ -28,15 +28,15 @@ function coverageControl(gallery: boolean) {
   return `<button class="coverageFilterButton soft" data-do="cover" ${pressedAttribute(reviewState.coverage !== "all")} aria-label="Filter HD coverage, ${tag}">${viewerIcon("image", 16)}<span>${reviewState.coverage === "all" ? "HD coverage" : tag}</span>${viewerIcon("down", 15)}</button>`;
 }
 function coverageTag(id: string) {
-  const r = modelCatalog.items[id],
-    state = modelCoverage(r),
+  const item = modelCatalog.items[id],
+    state = modelCoverage(item),
     text =
       state === "none"
         ? "No textures"
         : state === "original"
           ? "Original only"
-          : r.hd + " / " + r.linked + " HD";
-  return `<span class="coverageTag ${state}" title="${r.hd} of ${r.linked} textured parts in HD">${text}</span>`;
+          : item.hd + " / " + item.linked + " HD";
+  return `<span class="coverageTag ${state}" title="${item.hd} of ${item.linked} textured parts in HD">${text}</span>`;
 }
 function showCoverageDialog() {
   const ids = matchingModelIds(true);
@@ -44,11 +44,12 @@ function showCoverageDialog() {
     "HD coverage",
     `<p class="supportingText">Count textured parts with an HD image in the current results.</p>${menuChoices(
       "coverage",
-      categories.map(([k, t]) => [
-        k,
-        t,
+      categories.map(([coverage, label]) => [
+        coverage,
+        label,
         formatNumber(
-          ids.filter((id) => inCoverage(modelCatalog.items[id], k)).length,
+          ids.filter((id) => inCoverage(modelCatalog.items[id], coverage))
+            .length,
         ) + " models",
       ]),
       reviewState.coverage,

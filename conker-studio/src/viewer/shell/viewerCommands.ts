@@ -49,12 +49,15 @@ import { compactLayout } from "./compactLayout.ts";
 import { searchChange } from "./viewerEvents.ts";
 import { handleWorkspaceCommand } from "./workspaceActions.ts";
 
-function executeViewerCommand(str: string) {
-  const [action, v] = str.split(":"),
-    num = Number(v);
-  if (viewerState.page === "animation" && handleAnimationAction(action, v, num))
+function executeViewerCommand(command: string) {
+  const [action, value] = command.split(":"),
+    number = Number(value);
+  if (
+    viewerState.page === "animation" &&
+    handleAnimationAction(action, value, number)
+  )
     return;
-  if (handleWorkspaceCommand(action, v, num)) return;
+  if (handleWorkspaceCommand(action, value, number)) return;
   if (
     [
       "part",
@@ -71,13 +74,13 @@ function executeViewerCommand(str: string) {
     closeViewerDialog();
   switch (action) {
     case "page":
-      changeCatalogPage(num);
+      changeCatalogPage(number);
       break;
     case "view":
-      switchViewerPage(v);
+      switchViewerPage(value);
       break;
     case "select":
-      selectModel(v);
+      selectModel(value);
       break;
     case "choose":
       openViewerDialog("Choose a model", modelLibrary(), "modelDialog");
@@ -93,7 +96,7 @@ function executeViewerCommand(str: string) {
       showModelExportDialog();
       break;
     case "writeExport":
-      writeExport(v);
+      writeExport(value);
       break;
     case "library":
       chooseViewerSources();
@@ -116,15 +119,15 @@ function executeViewerCommand(str: string) {
       scheduleViewportRender();
       break;
     case "star":
-      toggleFavoriteModel(v);
+      toggleFavoriteModel(value);
       break;
     case "filter":
-      viewerState.filter = v;
+      viewerState.filter = value;
       redrawCatalog();
       break;
     case "banks": {
       const ids = allModelIds(),
-        banks = [...new Set(ids.map((s) => s.slice(0, 2)))].sort();
+        banks = [...new Set(ids.map((id) => id.slice(0, 2)))].sort();
       if (viewerDialog.open) closeViewerDialog();
       openViewerDialog(
         "Filter by bank",
@@ -132,11 +135,12 @@ function executeViewerCommand(str: string) {
           "bank",
           [
             ["all", "All banks", formatNumber(ids.length) + " models"],
-            ...banks.map((k) => [
-              k,
-              "Bank " + k,
-              formatNumber(ids.filter((x) => x.startsWith(k + "-")).length) +
-                " models",
+            ...banks.map((bank) => [
+              bank,
+              "Bank " + bank,
+              formatNumber(
+                ids.filter((id) => id.startsWith(bank + "-")).length,
+              ) + " models",
             ]),
           ],
           viewerState.bank,
@@ -145,7 +149,7 @@ function executeViewerCommand(str: string) {
       break;
     }
     case "bank":
-      viewerState.bank = v;
+      viewerState.bank = value;
       if (
         viewerState.page === "compare" ||
         viewerState.page === "animation" ||
@@ -159,11 +163,11 @@ function executeViewerCommand(str: string) {
       closeViewerDialog();
       reviewState.coverage = "all";
       viewerState.bank = viewerState.filter = "all";
-      viewerState.query = "Texture " + num;
+      viewerState.query = "Texture " + number;
       if (!$("#query")) executeViewerCommand("choose");
       else redrawCatalog();
       $("#query")?.focus();
-      announce(matchingModelIds().length + " models use texture " + num);
+      announce(matchingModelIds().length + " models use texture " + number);
       break;
     case "clearAll":
       reviewState.coverage = "all";
@@ -198,9 +202,9 @@ function executeViewerCommand(str: string) {
       refreshInspector();
       break;
     case "texture":
-      reviewState.layer = v === "original" ? "original" : "hd";
-      viewerState.untextured = v === "untextured";
-      if (!viewerState.untextured) viewerState.hd = v === "hd";
+      reviewState.layer = value === "original" ? "original" : "hd";
+      viewerState.untextured = value === "untextured";
+      if (!viewerState.untextured) viewerState.hd = value === "hd";
       refreshInspector();
       break;
     case "alpha":
@@ -208,15 +212,15 @@ function executeViewerCommand(str: string) {
         showNotice("Select Original or HD to inspect transparency.");
         break;
       }
-      viewerState.alpha = v;
+      viewerState.alpha = value;
       refreshInspector();
       break;
     case "back":
-      viewerState.back = v;
+      viewerState.back = value;
       refreshInspector();
       break;
     case "part":
-      selectModelPart(num);
+      selectModelPart(number);
       break;
     case "parts":
       showSelectionDialog("parts");
@@ -227,20 +231,20 @@ function executeViewerCommand(str: string) {
         "Playback speed",
         menuChoices(
           "speedset",
-          [0.25, 0.5, 1, 1.5, 2].map((x) => [
-            x,
-            x + "×" + (x === 1 ? "  Normal" : ""),
+          [0.25, 0.5, 1, 1.5, 2].map((speed) => [
+            speed,
+            speed + "×" + (speed === 1 ? "  Normal" : ""),
           ]),
           viewerState.speed,
         ),
       );
       break;
     case "speedset":
-      viewerState.speed = num;
+      viewerState.speed = number;
       renderViewerLayout();
       break;
     case "step":
-      stepFrame(num);
+      stepFrame(number);
       break;
     case "play":
       playAnimation();
@@ -257,9 +261,12 @@ function executeViewerCommand(str: string) {
       renderViewerLayout();
       break;
     case "mode":
-      viewerState.tool = v;
-      $$('.dock button[data-do^="mode:"]').forEach((b) =>
-        b.setAttribute("aria-pressed", String(b.dataset.do === "mode:" + v)),
+      viewerState.tool = value;
+      $$('.dock button[data-do^="mode:"]').forEach((element) =>
+        element.setAttribute(
+          "aria-pressed",
+          String(element.dataset.do === "mode:" + value),
+        ),
       );
       scheduleViewportRender();
       break;
@@ -267,7 +274,7 @@ function executeViewerCommand(str: string) {
       setGrid(!viewerState.grid);
       break;
     case "lens":
-      setLens(v === "perspective");
+      setLens(value === "perspective");
       break;
     case "switchLens":
       setLens(!viewerState.perspective);
@@ -281,7 +288,7 @@ function executeViewerCommand(str: string) {
       break;
     case "angle":
     case "move":
-      setCamera(v);
+      setCamera(value);
       break;
     case "in":
     case "out":
@@ -305,33 +312,37 @@ function executeViewerCommand(str: string) {
       );
       break;
     case "bg":
-      viewerState.bg = v;
+      viewerState.bg = value;
       renderViewerLayout();
       break;
     case "style":
       openViewerDialog(
-        num === 0 ? "Left view" : "Right view",
+        number === 0 ? "Left view" : "Right view",
         menuChoices(
           "setside",
           comparisonOptions
             .filter(
-              ([k]) =>
-                k !== "preview" ||
+              ([option]) =>
+                option !== "preview" ||
                 (reviewState.preview &&
                   reviewState.preview.id === viewerState.id &&
                   (viewerState.part < 0 ||
                     reviewState.preview.part === viewerState.part)),
             )
-            .map(([k, t]) => [num + "-" + k, t, optionInfo(k)]),
-          num + "-" + viewerState.sides[num],
+            .map(([option, label]) => [
+              number + "-" + option,
+              label,
+              optionInfo(option),
+            ]),
+          number + "-" + viewerState.sides[number],
         ),
       );
       break;
     case "setside": {
-      let [index, k] = v.split("-");
-      if (viewerState.sides[1 - Number(index)] === k)
+      let [index, option] = value.split("-");
+      if (viewerState.sides[1 - Number(index)] === option)
         viewerState.sides.reverse();
-      else viewerState.sides[+index] = k;
+      else viewerState.sides[+index] = option;
       renderViewerLayout();
       break;
     }
@@ -340,7 +351,7 @@ function executeViewerCommand(str: string) {
       renderViewerLayout();
       break;
     case "layout":
-      viewerState.layout = v;
+      viewerState.layout = value;
       renderViewerLayout();
       break;
   }

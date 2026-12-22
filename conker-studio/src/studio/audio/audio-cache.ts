@@ -42,8 +42,8 @@ function run(lane: Lane, input: AudioJob, read: Read) {
       lane.worker = null;
       reject(error);
     }
-    current.onerror = (e) =>
-      failed(Error(e.message || "Audio worker unavailable"));
+    current.onerror = (event) =>
+      failed(Error(event.message || "Audio worker unavailable"));
     current.onmessageerror = () =>
       failed(Error("Invalid audio worker response"));
     current.onmessage = async ({ data }: MessageEvent<Reply>) => {
@@ -67,12 +67,12 @@ function run(lane: Lane, input: AudioJob, read: Read) {
 // Hold ready Web Audio buffers across selections. Share an in-flight render
 // and serialize misses to bound peak memory during rapid browsing.
 export function sourceAudio(
-  cat: Catalog,
+  catalog: Catalog,
   row: Asset,
   read: Read,
   makeBuffer: (channels: Channels, rate: number) => AudioBuffer,
 ) {
-  const key = cat.source + "/" + row.sample;
+  const key = catalog.source + "/" + row.sample;
   const sequence = row.format === "Sequence",
     lane = sequence ? scores : sounds;
   if (sequence) lane.latest = key;
@@ -93,8 +93,8 @@ export function sourceAudio(
         {
           key,
           row,
-          bank: sequence ? cat.instruments : null,
-          plan: sequence ? musicPlan(cat, row) : null,
+          bank: sequence ? catalog.instruments : null,
+          plan: sequence ? musicPlan(catalog, row) : null,
         },
         read,
       );

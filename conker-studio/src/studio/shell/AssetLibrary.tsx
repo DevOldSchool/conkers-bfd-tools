@@ -7,56 +7,65 @@ import { Icon } from "../../components/Icon/Icon.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 
 export function AssetLibrary() {
-  const c = useStudio(),
-    t = c.tab,
-    texture = c.space === 1;
-  const rows = c.cat
-    .search({ space: c.space, kind: t.kind, query: t.query, limit: 100000 })
+  const studio = useStudio(),
+    tab = studio.tab,
+    texture = studio.space === 1;
+  const rows = studio.catalog
+    .search({
+      space: studio.space,
+      kind: tab.kind,
+      query: tab.query,
+      limit: 100000,
+    })
     .results.filter(
-      (r) =>
+      (row) =>
         !texture ||
-        ((!t.category ||
-          (t.category === "Scenery" ? r.scenery : t.category === r.category)) &&
-          (!t.status ||
-            (t.status === "Project"
-              ? !!c.edited[r.id]
-              : t.status === "HD"
-                ? !!r.hd
-                : t.status === "Unmatched"
-                  ? r.hashes.length && !r.hd
-                  : !r.hashes.length))),
+        ((!tab.category ||
+          (tab.category === "Scenery"
+            ? row.scenery
+            : tab.category === row.category)) &&
+          (!tab.status ||
+            (tab.status === "Project"
+              ? !!studio.edited[row.id]
+              : tab.status === "HD"
+                ? !!row.hd
+                : tab.status === "Unmatched"
+                  ? row.hashes.length && !row.hd
+                  : !row.hashes.length))),
     );
   // Search can open an asset that these filters or the page limit leave out.
-  const selected = c.row,
+  const selected = studio.row,
     isSelectionHidden =
-      selected?.space === c.space &&
-      !rows.slice(0, t.listLimit).some((r) => r.id === selected.id);
-  const assetRow = (r: Asset, isPinned = false) => (
+      selected?.space === studio.space &&
+      !rows.slice(0, tab.listLimit).some((row) => row.id === selected.id);
+  const assetRow = (row: Asset, isPinned = false) => (
     <Button
       className={"asset-row" + (isPinned ? " open-asset" : "")}
-      key={r.id}
-      active={t.id === r.id}
-      onClick={() => c.go(r.id)}
+      key={row.id}
+      active={tab.id === row.id}
+      onClick={() => studio.go(row.id)}
     >
       {texture ? (
-        <AssetThumbnail image={r.image} />
+        <AssetThumbnail image={row.image} />
       ) : (
         <Icon name="AudioLines" />
       )}
       <span>
-        {r.label}
+        {row.label}
         <small>
           {texture
-            ? r.w +
+            ? row.w +
               "×" +
-              r.h +
+              row.h +
               " · " +
-              r.format +
-              (c.edited[r.id] ? " · Project" : r.hd ? " · HD" : "")
-            : r.id +
+              row.format +
+              (studio.edited[row.id] ? " · Project" : row.hd ? " · HD" : "")
+            : row.id +
               " · " +
-              (r.format || "Event") +
-              (r.frames ? " · " + (r.frames / r.rate).toFixed(2) + " s" : "")}
+              (row.format || "Event") +
+              (row.frames
+                ? " · " + (row.frames / row.rate).toFixed(2) + " s"
+                : "")}
         </small>
       </span>
     </Button>
@@ -69,27 +78,33 @@ export function AssetLibrary() {
         placeholder={
           texture ? "ID, size, hash or format" : "Name, bank, ID or format"
         }
-        value={t.query}
-        onChange={(e) => c.set({ query: e.target.value })}
+        value={tab.query}
+        onChange={(event) => studio.set({ query: event.target.value })}
       />
       {texture && (
         <>
           <select
             aria-label="Texture category"
-            value={t.category || ""}
-            onChange={(e) => c.set({ category: e.target.value, scroll: 0 })}
+            value={tab.category || ""}
+            onChange={(event) =>
+              studio.set({ category: event.target.value, scroll: 0 })
+            }
           >
             <option value="">All images</option>
-            {Object.entries(c.cat.categories).map(([k, n]) => (
-              <option value={k} key={k}>
-                {k} · {n.toLocaleString()}
-              </option>
-            ))}
+            {Object.entries(studio.catalog.categories).map(
+              ([category, count]) => (
+                <option value={category} key={category}>
+                  {category} · {count.toLocaleString()}
+                </option>
+              ),
+            )}
           </select>
           <select
             aria-label="Replacement status"
-            value={t.status || ""}
-            onChange={(e) => c.set({ status: e.target.value, scroll: 0 })}
+            value={tab.status || ""}
+            onChange={(event) =>
+              studio.set({ status: event.target.value, scroll: 0 })
+            }
           >
             <option value="">All layers</option>
             <option value="HD">HD matched</option>
@@ -102,18 +117,18 @@ export function AssetLibrary() {
       {!texture && (
         <select
           aria-label="Audio type"
-          value={t.kind || ""}
-          onChange={(e) => c.set({ kind: e.target.value })}
+          value={tab.kind || ""}
+          onChange={(event) => studio.set({ kind: event.target.value })}
         >
           <option value="">All audio</option>
-          {["sound", "bank", "sample", "stream", "sequence"].map((k) => (
-            <option key={k}>{k}</option>
+          {["sound", "bank", "sample", "stream", "sequence"].map((kind) => (
+            <option key={kind}>{kind}</option>
           ))}
         </select>
       )}
       <small>
         {rows.length.toLocaleString()} results ·{" "}
-        {texture ? t.category || "Indexed images" : "US audio"}
+        {texture ? tab.category || "Indexed images" : "US audio"}
       </small>
       {isSelectionHidden && (
         <>
@@ -124,11 +139,11 @@ export function AssetLibrary() {
       )}
       <ExpandableList
         pagination={{
-          limit: c.tab.listLimit,
-          onChange: (listLimit) => c.set({ listLimit }),
+          limit: studio.tab.listLimit,
+          onChange: (listLimit) => studio.set({ listLimit }),
         }}
         rows={rows}
-        render={(r) => assetRow(r)}
+        render={(row) => assetRow(row)}
       />
     </>
   );

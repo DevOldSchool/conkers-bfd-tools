@@ -63,7 +63,7 @@ export interface ViewerModel extends ModelRoutes {
   shared?: { bind: number[][] };
 }
 export interface MeshGroup {
-  p: MeshPart;
+  part: MeshPart;
   points: number[][];
   ghost?: boolean;
 }
@@ -114,7 +114,7 @@ export type CameraProjection = ReturnType<
   typeof import("./rendering/cameraProjection.ts").cameraProjection
 >;
 export interface SkeletonRow {
-  i: number;
+  joint: number;
   depth: number;
   parent: number;
   parts: number[];
@@ -124,8 +124,8 @@ export interface SkeletonRow {
 export type MotionRoute = NonNullable<
   ReturnType<typeof import("./animation/sharedMotionIndex.ts").parseClipSource>
 > & {
-  m: ModelRoutes;
-  n: number;
+  model: ModelRoutes;
+  clipIndex: number;
   key: string;
 };
 export interface MotionCharacter {
@@ -206,8 +206,8 @@ export interface NativeViewer {
   saveExport: (name: string, data: Uint8Array) => Promise<boolean>;
   draw: (
     canvas: HTMLCanvasElement,
-    g: PosedGeometry,
-    opt: RenderOptions & { proj: CameraProjection },
+    pose: PosedGeometry,
+    options: RenderOptions & { proj: CameraProjection },
   ) => ViewerCanvas;
   timerAvailable: () => boolean | undefined;
 }
@@ -231,7 +231,7 @@ export type ProjectedVertex = [
   number[],
 ];
 export interface PanelAxis {
-  el: HTMLElement;
+  element: HTMLElement;
   target: HTMLElement;
   host: HTMLElement;
   axis: string;
@@ -257,7 +257,7 @@ export interface PanelDrag {
 }
 export interface CameraDrag {
   id: number;
-  c: ViewerCanvas;
+  canvas: ViewerCanvas;
   captor: Element;
   axis?: string | null;
   axes?: Element | null;

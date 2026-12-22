@@ -21,12 +21,12 @@ function sharedMotionFiles(
   items: Record<string, Pick<ModelCatalogItem, "clips">>,
 ) {
   const groups = new Map<string, Map<string, number[]>>();
-  for (const [id, rec] of Object.entries(items)) {
-    rec.clips.forEach((file, n) => {
+  for (const [id, item] of Object.entries(items)) {
+    item.clips.forEach((file, clipIndex) => {
       if (!groups.has(file)) groups.set(file, new Map());
       const targets = groups.get(file)!;
       if (!targets.has(id)) targets.set(id, []);
-      targets.get(id)!.push(n);
+      targets.get(id)!.push(clipIndex);
     });
   }
   for (const [file, targets] of groups)
@@ -51,7 +51,7 @@ async function indexSharedMotions<
   files: ReturnType<typeof sharedMotionFiles>,
   load: (
     id: string,
-    rec: T,
+    item: T,
   ) => Promise<Pick<ModelRoutes, "clips">> | Pick<ModelRoutes, "clips">,
 ) {
   const ids = new Set<string>();
@@ -69,21 +69,21 @@ async function indexSharedMotions<
   for (const [file, targets] of files) {
     const group: SharedMotion = { file, characters: [], playable: 0 };
     for (const [id, indexes] of targets) {
-      const m = models.get(id)!;
-      const routes = indexes.map((n) => {
-        const key = m.clips[n],
-          src = parseClipSource(key);
+      const model = models.get(id)!;
+      const routes = indexes.map((clipIndex) => {
+        const key = model.clips[clipIndex],
+          source = parseClipSource(key);
         if (
-          !src ||
+          !source ||
           (group.archive != null &&
-            (src.archive !== group.archive || src.pair !== group.pair))
+            (source.archive !== group.archive || source.pair !== group.pair))
         )
           throw Error("Mismatched shared clip");
-        group.archive = src.archive;
-        group.pair = src.pair;
-        return { m, n, key, ...src };
+        group.archive = source.archive;
+        group.pair = source.pair;
+        return { model, clipIndex, key, ...source };
       });
-      const preview = routes.every((r) => r.preview);
+      const preview = routes.every((route) => route.preview);
       if (!preview) group.playable++;
       const table = preview ? null : (items[id].routeTable ?? null);
       group.characters.push({ id, routes, preview, table });
@@ -103,41 +103,41 @@ const sharedLibraries = new WeakMap<
     pending?: ReturnType<typeof indexSharedMotions> | null;
   }
 >();
-function sharedLibrary(lib: ViewerCatalog) {
-  if (!sharedLibraries.has(lib))
-    sharedLibraries.set(lib, { files: sharedMotionFiles(lib.items) });
-  return sharedLibraries.get(lib)!;
+function sharedLibrary(catalog: ViewerCatalog) {
+  if (!sharedLibraries.has(catalog))
+    sharedLibraries.set(catalog, { files: sharedMotionFiles(catalog.items) });
+  return sharedLibraries.get(catalog)!;
 }
 
-function sharedMotionIndex(lib: ViewerCatalog) {
-  const state = sharedLibrary(lib);
+function sharedMotionIndex(catalog: ViewerCatalog) {
+  const state = sharedLibrary(catalog);
   if (!state.pending) {
     state.pending = indexSharedMotions(
-      lib.items,
+      catalog.items,
       state.files,
-      (_id: string, rec: ModelCatalogItem) =>
-        viewerState.model?.rec === rec
+      (_id: string, item: ModelCatalogItem) =>
+        viewerState.model?.rec === item
           ? viewerState.model
-          : readViewerJson(rec.model),
+          : readViewerJson(item.model),
     )
       .then((groups) => (state.groups = groups))
-      .catch((err) => {
+      .catch((error) => {
         state.pending = null;
-        throw err;
+        throw error;
       });
   }
   return state.pending;
 }
 
-function clipSearchText(m: ModelRoutes, n: number) {
-  const key = m.clips[n];
+function clipSearchText(model: ModelRoutes, clipIndex: number) {
+  const key = model.clips[clipIndex];
   return [
-    defaultClipName(m, n),
+    defaultClipName(model, clipIndex),
     key,
     key.replaceAll("_", " "),
-    motionSearch(m, n),
-    reviewSearchText(clipReviewKey(m, n)),
-    motionHint(m, n),
+    motionSearch(model, clipIndex),
+    reviewSearchText(clipReviewKey(model, clipIndex)),
+    motionHint(model, clipIndex),
   ]
     .join(" ")
     .toLowerCase();
@@ -150,11 +150,11 @@ function sharedSearchRows(groups: Map<string, SharedMotion>) {
     const aliases = [];
     for (const { id, routes, table } of group.characters) {
       const model = modelLabel(id).toLowerCase();
-      for (const r of routes)
+      for (const route of routes)
         aliases.push({
-          route: r,
+          route,
           table,
-          text: model + " " + clipSearchText(r.m, r.n),
+          text: model + " " + clipSearchText(route.model, route.clipIndex),
         });
     }
     return { group, aliases };
@@ -167,18 +167,22 @@ function searchShared(rows: SharedMotionRows, query: string) {
   const match = motionQuery(
     query.replace(
       /\b(archive|table)\s+(\d+)\b/gi,
-      (_: string, field: string, n: number) => {
-        (field.toLowerCase() === "archive" ? archives : tables).push(Number(n));
+      (_: string, field: string, number: number) => {
+        (field.toLowerCase() === "archive" ? archives : tables).push(
+          Number(number),
+        );
         return " ";
       },
     ),
   );
   const hits = [];
   for (const { group, aliases } of rows) {
-    if (!archives.every((n) => n === Number(group.archive))) continue;
+    if (!archives.every((archive) => archive === Number(group.archive)))
+      continue;
     const hit = aliases.find(
       ({ route, text, table }) =>
-        tables.every((n) => n === table) && match(route.key, text),
+        tables.every((candidate) => candidate === table) &&
+        match(route.key, text),
     );
     if (hit) hits.push({ group, route: hit.route });
   }

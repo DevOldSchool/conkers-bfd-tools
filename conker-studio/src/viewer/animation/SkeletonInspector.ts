@@ -27,15 +27,15 @@ import { updateCurvePanel } from "./TransformCurves.ts";
 import { animationInspection, channelNames } from "./animationInspection.ts";
 import { jointMatches, projectRig } from "./skeletonMath.ts";
 
-function jointName(i: number) {
-  return "Joint " + padNumber(i, 3);
+function jointName(joint: number) {
+  return "Joint " + padNumber(joint, 3);
 }
 function skeletonInspector() {
-  const m = viewerModel();
+  const model = viewerModel();
   const visible = animationInspection.overlay && viewerState.part < 0;
-  return `<header><div class="line"><h2>Skeleton <span id="jointCount" class="count">${m.joints.length}</span></h2>
+  return `<header><div class="line"><h2>Skeleton <span id="jointCount" class="count">${model.joints.length}</span></h2>
     ${
-      m.joints.length
+      model.joints.length
         ? viewerButton(
             "rigToggle",
             visible ? "eye" : "eyeOff",
@@ -47,7 +47,7 @@ function skeletonInspector() {
           )
         : ""
     }</div>
-    ${m.joints.length ? animationSearchField("findJoint", animationInspection.jointQuery, "Search joints by ID, part or channel", "Joint, part or channel") : ""}</header>
+    ${model.joints.length ? animationSearchField("findJoint", animationInspection.jointQuery, "Search joints by ID, part or channel", "Joint, part or channel") : ""}</header>
     <div class="jointList" role="group" aria-label="Joint hierarchy"></div><div class="jointInfo"></div>`;
 }
 
@@ -56,21 +56,21 @@ function listJoints(
   previous?: ReturnType<typeof captureAnimationScroll>["clips"],
 ) {
   const root = $(".jointList"),
-    a = animationInspection;
+    inspection = animationInspection;
   if (!root) return;
-  const rows = a.rows.filter((row) =>
-    jointMatches(row, a.jointQuery, viewerModel()),
+  const rows = inspection.rows.filter((row) =>
+    jointMatches(row, inspection.jointQuery, viewerModel()),
   );
   $("#jointCount").textContent = String(rows.length);
   root.innerHTML =
     rows
-      .map(({ i, parent, depth, paths, parts }) => {
-        const desc = [
+      .map(({ joint: i, parent, depth, paths, parts }) => {
+        const description = [
           jointName(i),
           parent < 0 ? "Root" : "Parent " + jointName(parent),
           ...paths,
-          ...parts.map((p) =>
-            modelPartName(viewerModel(), viewerModel().parts[p]),
+          ...parts.map((part) =>
+            modelPartName(viewerModel(), viewerModel().parts[part]),
           ),
         ].join(" · ");
         const channels = Object.entries(channelNames)
@@ -80,31 +80,31 @@ function listJoints(
               : "<span>·</span>",
           )
           .join("");
-        return `<button class="jointRow" data-do="joint:${i}" ${accessibleLabel(desc)} ${pressedAttribute(i === a.joint)}
-      style="--depth:${a.jointQuery ? 0 : Math.min(depth, 7)}">
+        return `<button class="jointRow" data-do="joint:${i}" ${accessibleLabel(description)} ${pressedAttribute(i === inspection.joint)}
+      style="--depth:${inspection.jointQuery ? 0 : Math.min(depth, 7)}">
       ${viewerIcon(parent < 0 ? "target" : "bone", 16)}
       <span>${jointName(i)}</span>
       <span class="trackFlags" aria-hidden="true">${channels}</span>
     </button>`;
       })
       .join("") ||
-    `<div class="animationEmptyState">${a.rows.length ? "No matching joints" + viewerButton("animClear:findJoint", "", "Clear joint search", "link", "", "Clear search") : "This model has no skeleton."}</div>`;
+    `<div class="animationEmptyState">${inspection.rows.length ? "No matching joints" + viewerButton("animClear:findJoint", "", "Clear joint search", "link", "", "Clear search") : "This model has no skeleton."}</div>`;
   const active = $('[aria-pressed="true"]', root);
   for (const button of $$(".jointRow", root))
     button.tabIndex = button === (active || root.firstElementChild) ? 0 : -1;
   restoreRail(
     root,
-    JSON.stringify([viewerState.id, a.jointQuery]),
+    JSON.stringify([viewerState.id, inspection.jointQuery]),
     previous,
     reveal,
   );
-  const row = a.rows.find((r) => r.i === a.joint);
+  const row = inspection.rows.find((row) => row.joint === inspection.joint);
   if (!row) return;
   const partNames = row.parts.map((i) =>
     modelPartName(viewerModel(), viewerModel().parts[i]),
   );
   $(".jointInfo").innerHTML =
-    `<div class="line"><strong>${jointName(row.i)}</strong>${
+    `<div class="line"><strong>${jointName(row.joint)}</strong>${
       row.parent < 0
         ? "Root"
         : viewerButton(
@@ -122,23 +122,33 @@ function listJoints(
 
 // The graph shares the scrubber's horizontal scale and inclusive frame numbers.
 
-function drawRig(c: ViewerCanvas, g: PosedGeometry, proj: CameraProjection) {
-  const overlay = $(".rigOverlay", c.parentElement!);
+function drawRig(
+  canvas: ViewerCanvas,
+  pose: PosedGeometry,
+  projection: CameraProjection,
+) {
+  const overlay = $(".rigOverlay", canvas.parentElement!);
   if (!overlay) return;
-  const a = animationInspection;
-  const points = (a.projected = projectRig(viewerModel(), g.skel, proj));
-  const line = (i: number) => {
-    const parent = viewerModel().joints[i][0];
-    return points[i] && points[parent]
-      ? "M" + points[parent] + "L" + points[i]
+  const inspection = animationInspection;
+  const points = (inspection.projected = projectRig(
+    viewerModel(),
+    pose.skinMatrices,
+    projection,
+  ));
+  const line = (index: number) => {
+    const parent = viewerModel().joints[index][0];
+    return points[index] && points[parent]
+      ? "M" + points[parent] + "L" + points[index]
       : "";
   };
-  const joint = points[a.joint];
+  const joint = points[inspection.joint];
   const links = points.map((_, i) => line(i)).join("");
-  const dots = points.map((p) => (p ? "M" + p + "h0.01" : "")).join("");
+  const dots = points
+    .map((point) => (point ? "M" + point + "h0.01" : ""))
+    .join("");
   overlay.innerHTML = `<path d="${links}" stroke="#17202b" stroke-width="3.5"/>
     <path d="${links}" stroke="#ecf5fe" stroke-width="1.35"/>
-    <path d="${line(a.joint)}" stroke="#ffa057" stroke-width="3"/>
+    <path d="${line(inspection.joint)}" stroke="#ffa057" stroke-width="3"/>
     <path d="${dots}" stroke="#182432" stroke-width="7"/>
     <path d="${dots}" stroke="#ecf5fe" stroke-width="4"/>
     ${
@@ -154,15 +164,15 @@ function pickJoint(canvas: ViewerCanvas, event: MouseEvent) {
   const rect = canvas.getBoundingClientRect();
   let nearest = -1,
     distance = 11;
-  animationInspection.projected.forEach((p, i) => {
-    if (!p) return;
-    const d = Math.hypot(
-      event.clientX - rect.left - p[0],
-      event.clientY - rect.top - p[1],
+  animationInspection.projected.forEach((point, joint) => {
+    if (!point) return;
+    const pointerDistance = Math.hypot(
+      event.clientX - rect.left - point[0],
+      event.clientY - rect.top - point[1],
     );
-    if (d < distance) {
-      nearest = i;
-      distance = d;
+    if (pointerDistance < distance) {
+      nearest = joint;
+      distance = pointerDistance;
     }
   });
   if (nearest < 0) return false;
@@ -170,18 +180,18 @@ function pickJoint(canvas: ViewerCanvas, event: MouseEvent) {
   return true;
 }
 
-function selectJoint(i: number) {
-  const a = animationInspection,
-    row = a.rows.find((row) => row.i === i);
+function selectJoint(joint: number) {
+  const inspection = animationInspection,
+    row = inspection.rows.find((row) => row.joint === joint);
   if (!row) return;
   const focus = !!document.activeElement?.closest(".animationSkeleton");
-  a.joint = i;
-  if (!row.paths.has(a.path) && row.paths.size) {
-    a.path = row.paths.values().next().value!;
-    a.hidden.clear();
+  inspection.joint = joint;
+  if (!row.paths.has(inspection.path) && row.paths.size) {
+    inspection.path = row.paths.values().next().value!;
+    inspection.hidden.clear();
   }
-  if (!jointMatches(row, a.jointQuery, viewerModel())) {
-    a.jointQuery = "";
+  if (!jointMatches(row, inspection.jointQuery, viewerModel())) {
+    inspection.jointQuery = "";
     if ($("#findJoint")) $("#findJoint").value = "";
     if ($('[data-do="animClear:findJoint"]'))
       $('[data-do="animClear:findJoint"]').hidden = true;
@@ -190,7 +200,7 @@ function selectJoint(i: number) {
   updateCurvePanel();
   if (focus)
     $('.jointRow[aria-pressed="true"]')?.focus({ preventScroll: true });
-  announce(jointName(i) + " selected");
+  announce(jointName(joint) + " selected");
   scheduleViewportRender();
 }
 

@@ -3,9 +3,9 @@ import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 
 export function ProjectReviews() {
-  const c = useStudio();
-  if (!c.session) return null;
-  const { saved, current } = c.session;
+  const studio = useStudio();
+  if (!studio.session) return null;
+  const { saved, current } = studio.session;
   const ids = [
     ...new Set([
       ...Object.keys(current.reviews || {}),
@@ -37,9 +37,11 @@ export function ProjectReviews() {
             )}
             {dirty && (
               <Button
-                disabled={c.panel || c.busy || c.readOnly}
+                disabled={studio.panel || studio.busy || studio.readOnly}
                 onClick={() =>
-                  c.edit("Revert review", [{ target, value: before || null }])
+                  studio.edit("Revert review", [
+                    { target, value: before || null },
+                  ])
                 }
               >
                 Revert review
@@ -47,9 +49,9 @@ export function ProjectReviews() {
             )}
             {now && (
               <Button
-                disabled={c.panel || c.busy || c.readOnly}
+                disabled={studio.panel || studio.busy || studio.readOnly}
                 onClick={() =>
-                  c.edit("Remove review", [{ target, value: null }])
+                  studio.edit("Remove review", [{ target, value: null }])
                 }
               >
                 Remove project review

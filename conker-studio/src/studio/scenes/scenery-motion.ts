@@ -51,20 +51,22 @@ export function scrollTile(
   const uv = geometry.attributes.uv,
     base = uv.array.slice();
   return (tick: number) => {
-    let u, v;
+    let offsetU, offsetV;
     if (orbit) {
       // 1511D7BC adds offsets directly to signed 10.5 vertex UVs.
       const phase =
         ((Math.floor((tick * orbit.rate) / 8) & 255) * Math.PI) / 128;
-      u = Math.trunc(orbit.s * Math.sin(phase)) / (32 * width);
-      v = -Math.trunc(orbit.t * Math.cos(phase)) / (32 * height);
+      offsetU = Math.trunc(orbit.s * Math.sin(phase)) / (32 * width);
+      offsetV = -Math.trunc(orbit.t * Math.cos(phase)) / (32 * height);
     } else {
-      u = -(Math.floor((tick * speed!.s!) / 4) % (8 * width)) / (4 * width);
-      v = (Math.floor((tick * speed!.t!) / 4) % (8 * height)) / (4 * height);
+      offsetU =
+        -(Math.floor((tick * speed!.s!) / 4) % (8 * width)) / (4 * width);
+      offsetV =
+        (Math.floor((tick * speed!.t!) / 4) % (8 * height)) / (4 * height);
     }
     for (let i = 0; i < base.length; i += 2) {
-      uv.array[i] = base[i] + u;
-      uv.array[i + 1] = base[i + 1] + v;
+      uv.array[i] = base[i] + offsetU;
+      uv.array[i + 1] = base[i + 1] + offsetV;
     }
     uv.needsUpdate = true;
   };
@@ -74,15 +76,15 @@ export async function loadSequences<P, T>(
   rows: Asset[],
   templates: Map<string, import("three").Object3D>,
   texture: (id: string) => Promise<P>,
-  textureMap: (o: { wrap: number[] }, pic: P) => T,
+  textureMap: (part: { wrap: number[] }, picture: P) => T,
   maps: Map<string, T[]>,
   closed: () => boolean,
 ) {
   const sources = new Map<string, (P | null)[]>();
   for (const row of rows) {
-    const seq = row.textureSequence;
-    if (!seq) continue;
-    const first = String(seq.frames[0]).padStart(4, "0");
+    const sequence = row.textureSequence;
+    if (!sequence) continue;
+    const first = String(sequence.frames[0]).padStart(4, "0");
     for (const mesh of templates.get(row.model)?.children || []) {
       const { image, wrap } = mesh.userData;
       if (!image?.startsWith("us-rom-object-animation-" + first + "-"))
@@ -90,7 +92,7 @@ export async function loadSequences<P, T>(
       const key = first + ":" + wrap.join();
       if (!sources.has(first)) {
         const pictures = await Promise.all(
-          seq.frames.map((id) =>
+          sequence.frames.map((id) =>
             texture("flat-" + id + "-0.png").catch(() => null),
           ),
         );
@@ -102,7 +104,7 @@ export async function loadSequences<P, T>(
       if (!maps.has(key))
         maps.set(
           key,
-          pictures.map((pic) => textureMap({ wrap }, pic!)),
+          pictures.map((picture) => textureMap({ wrap }, picture!)),
         );
       mesh.userData.sequenceKey = key;
     }

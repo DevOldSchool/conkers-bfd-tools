@@ -49,13 +49,13 @@ export async function atomic(
   signal: AbortSignal,
 ) {
   const temp = path.join(path.dirname(file), "." + randomUUID() + ".tmp");
-  const fd = await fs.open(temp, "wx", 0o600);
+  const handle = await fs.open(temp, "wx", 0o600);
   try {
     try {
-      await fd.writeFile(data);
-      await fd.sync();
+      await handle.writeFile(data);
+      await handle.sync();
     } finally {
-      await fd.close();
+      await handle.close();
     }
     requireThat(
       hash(await fs.readFile(temp)) === hash(data),
@@ -123,9 +123,9 @@ export async function output(
   signal: AbortSignal,
 ) {
   const file = await scoped(options.output, name, ext);
-  const target = await fs.lstat(file).catch((e) => {
-    if (e.code === "ENOENT") return null;
-    throw e;
+  const target = await fs.lstat(file).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
   });
   if (target) requireThat(target.isFile() && overwrite, nameTaken, "EXISTS");
   await protectSources(options, file, options.project);
@@ -139,23 +139,23 @@ async function protectSources(
   file: string,
   project?: string,
 ) {
-  const dest = path.join(
+  const destination = path.join(
     await fs.realpath(path.dirname(file)),
     path.basename(file),
   );
   // The same file can have several names: another letter case on a
   // case-insensitive disk, or a hard link.
-  const target = await statOrNull(dest);
-  const canonical = target ? await fs.realpath(dest) : dest;
+  const target = await statOrNull(destination);
+  const canonical = target ? await fs.realpath(destination) : destination;
   for (const input of [
     options.rom,
     options.pack,
     ...(options.layer || []),
     project,
   ].filter((path) => path !== undefined)) {
-    const source = await fs.realpath(input).catch((e) => {
-      if (e.code === "ENOENT") return null;
-      throw e;
+    const source = await fs.realpath(input).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
     });
     if (!source) continue;
     const { dev, ino } = await fs.stat(source, { bigint: true });
@@ -208,7 +208,7 @@ export async function save(
       { stdio: ["pipe", "ignore", "pipe"], windowsHide: true },
     );
     let code = "";
-    child.stderr.on("data", (b) => (code += b));
+    child.stderr.on("data", (chunk) => (code += chunk));
     child.once("error", reject);
     child.stdin.on("error", () => {});
     child.once("close", (status) => {

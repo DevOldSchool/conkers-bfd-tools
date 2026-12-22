@@ -43,7 +43,7 @@ type Message =
 type Envelope = { from: string; message: Message };
 import { modelViewer } from "./desktopViewer.ts";
 
-export async function connectViews(c: StudioController) {
+export async function connectViews(studio: StudioController) {
   if (
     !(
       window as Window & {
@@ -81,134 +81,152 @@ export async function connectViews(c: StudioController) {
   let sequence = 0,
     latest = 0;
   function state() {
-    const s = c.session;
+    const session = studio.session;
     return {
       type: "state" as const,
       sequence: ++sequence,
-      packs: [...c.cat.layers.local.values()].filter(
-        (x) => x.id !== c.cat.pack,
+      packs: [...studio.catalog.layers.local.values()].filter(
+        (layer) => layer.id !== studio.catalog.pack,
       ),
-      project: s?.current,
-      saved: s?.saved,
-      readOnly: !!c.readOnly,
-      undo: s?.undo.at(-1)?.label,
-      redo: s?.redo.at(-1)?.label,
+      project: session?.current,
+      saved: session?.saved,
+      readOnly: !!studio.readOnly,
+      undo: session?.undo.at(-1)?.label,
+      redo: session?.redo.at(-1)?.label,
     };
   }
-  async function receive({ from, message: m }: Envelope) {
-    if (m.type === "stop") {
-      c.stopAudio?.();
+  async function receive({ from, message }: Envelope) {
+    if (message.type === "stop") {
+      studio.stopAudio?.();
       modelViewer().stop();
       return;
     }
-    if (c.secondary) {
-      if (m.type === "remote") {
+    if (studio.secondary) {
+      if (message.type === "remote") {
         try {
           await post("main", {
             type: "result",
-            token: m.token,
-            value: await viewAction(c, m.query),
+            token: message.token,
+            value: await viewAction(studio, message.query),
           });
-        } catch (e) {
+        } catch (error) {
           await post("main", {
             type: "result",
-            token: m.token,
-            error: String(e),
+            token: message.token,
+            error: String(error),
           });
         }
         return;
       }
-      if (m.type === "reply") {
-        pending.get(m.token)?.(m);
+      if (message.type === "reply") {
+        pending.get(message.token)?.(message);
         return;
       }
-      if (m.type === "selection") {
-        c.pin = m.id;
-        c.update();
+      if (message.type === "selection") {
+        studio.pin = message.id;
+        studio.update();
         return;
       }
-      if (m.type !== "state" || m.sequence < latest) return;
-      latest = m.sequence;
-      const changed = c.project?.id !== m.project?.id;
-      if (m.packs) {
-        const stack = c.cat.layers;
+      if (message.type !== "state" || message.sequence < latest) return;
+      latest = message.sequence;
+      const changed = studio.project?.id !== message.project?.id;
+      if (message.packs) {
+        const stack = studio.catalog.layers;
         for (const id of stack.local.keys())
-          if (id !== c.cat.pack) stack.local.delete(id);
-        m.packs.forEach((layer) => stack.add(layer));
-        c.layerStamp = null;
+          if (id !== studio.catalog.pack) stack.local.delete(id);
+        message.packs.forEach((layer) => stack.add(layer));
+        studio.layerStamp = null;
       }
-      c.readOnly = m.readOnly;
-      c.session = m.project ? new Session(c.cat, m.project, m.saved) : null;
-      if (m.undo) c.session!.undo.push({ label: m.undo });
-      if (m.redo) c.session!.redo.push({ label: m.redo });
-      if (changed) c.tabs[3].forEach((t) => (t.edit = false));
-      c.refreshProjectViews();
-      c.projectLayer =
-        !!c.pictures.size ||
-        Object.values(c.edited).some((v) => v.kind === "mesh");
-      if (m.view) {
-        c.panel = !!m.panel;
-        c.pin = c.panel ? (m.pin ?? null) : null;
-        if (!c.panel)
-          await c.navigate({
-            space: m.view.space,
-            restore: m.view,
+      studio.readOnly = message.readOnly;
+      studio.session = message.project
+        ? new Session(studio.catalog, message.project, message.saved)
+        : null;
+      if (message.undo) studio.session!.undo.push({ label: message.undo });
+      if (message.redo) studio.session!.redo.push({ label: message.redo });
+      if (changed) studio.tabs[3].forEach((tab) => (tab.edit = false));
+      studio.refreshProjectViews();
+      studio.projectLayer =
+        !!studio.pictures.size ||
+        Object.values(studio.edited).some((edit) => edit.kind === "mesh");
+      if (message.view) {
+        studio.panel = !!message.panel;
+        studio.pin = studio.panel ? (message.pin ?? null) : null;
+        if (!studio.panel)
+          await studio.navigate({
+            space: message.view.space,
+            restore: message.view,
             history: false,
           });
         else document.body.classList.add("inspector-window");
       }
-      c.update();
+      studio.update();
       return;
     }
-    if (m.type === "closed") {
+    if (message.type === "closed") {
       views.delete(from);
-      c.update();
+      studio.update();
       return;
     }
-    if (m.type === "join") {
-      const desc = views.get(from);
-      if (!desc) return;
-      desc.ready = true;
-      await post(from, { ...state(), ...desc });
-      c.update();
+    if (message.type === "join") {
+      const description = views.get(from);
+      if (!description) return;
+      description.ready = true;
+      await post(from, { ...state(), ...description });
+      studio.update();
       return;
     }
     if (!views.has(from)) return;
-    if (m.type === "result") {
-      pending.get(m.token)?.(m);
+    if (message.type === "result") {
+      pending.get(message.token)?.(message);
       return;
     }
-    if (m.type === "navigate") {
-      await c.navigate({ id: m.id, time: m.time, part: m.part });
+    if (message.type === "navigate") {
+      await studio.navigate({
+        id: message.id,
+        time: message.time,
+        part: message.part,
+      });
       return;
     }
-    if (m.type === "play") {
-      c.stopAudio?.();
+    if (message.type === "play") {
+      studio.stopAudio?.();
       modelViewer().stop();
-      c.broadcastStop(from);
+      studio.broadcastStop(from);
       return;
     }
-    if (m.type === "edit" || m.type === "save") {
+    if (message.type === "edit" || message.type === "save") {
       try {
-        c.session?.assert(m.id!, m.revision!);
-        if (!c.session || c.busy || c.prompt || c.closing || c.readOnly)
+        studio.session?.assert(message.id!, message.revision!);
+        if (
+          !studio.session ||
+          studio.busy ||
+          studio.prompt ||
+          studio.closing ||
+          studio.readOnly
+        )
           throw Error("Main project unavailable or busy");
-        if (m.type === "save") await c.save();
-        else if (!(await c.edit(m.label!, m.changes, c.project)))
+        if (message.type === "save") await studio.save();
+        else if (
+          !(await studio.edit(message.label!, message.changes, studio.project))
+        )
           throw Error("The main window did not apply the change. Try again.");
-        await post(from, { type: "reply", token: m.token });
-      } catch (e) {
+        await post(from, { type: "reply", token: message.token });
+      } catch (error) {
         await post(from, { ...state() });
-        await post(from, { type: "reply", token: m.token, error: String(e) });
+        await post(from, {
+          type: "reply",
+          token: message.token,
+          error: String(error),
+        });
       }
     }
   }
-  channel.onmessage = (event) => c.run(() => receive(event));
-  c.windowLabel = await invoke("join_views", { channel });
-  c.secondary = c.windowLabel !== "main";
-  c.views = views;
-  if (c.secondary) {
-    c.relay = (type, label, changes) =>
+  channel.onmessage = (event) => studio.run(() => receive(event));
+  studio.windowLabel = await invoke("join_views", { channel });
+  studio.secondary = studio.windowLabel !== "main";
+  studio.views = views;
+  if (studio.secondary) {
+    studio.relay = (type, label, changes) =>
       request(
         "main",
         (token) => ({
@@ -216,19 +234,19 @@ export async function connectViews(c: StudioController) {
           label,
           changes,
           token,
-          id: c.project?.id,
-          revision: c.revision,
+          id: studio.project?.id,
+          revision: studio.revision,
         }),
         30000,
         "No reply. Check the main window before retrying.",
       ).then(() => true);
-    c.mainNavigate = ({ id, time, part }) =>
+    studio.mainNavigate = ({ id, time, part }) =>
       post("main", { type: "navigate", id, time, part });
-    c.claimAudio = () => post("main", { type: "play" }).catch(c.fail);
+    studio.claimAudio = () => post("main", { type: "play" }).catch(studio.fail);
     await post("main", { type: "join" });
   } else {
-    setupAgents(c);
-    c.remoteView = async (query) => {
+    setupAgents(studio);
+    studio.remoteView = async (query) => {
       const reply = await request(
         query.window,
         (token) => ({ type: "remote", token, query }),
@@ -237,8 +255,8 @@ export async function connectViews(c: StudioController) {
       );
       return reply.value!;
     };
-    c.newWindow = async (panel = false) => {
-      const view = c.navigation.captureTab();
+    studio.newWindow = async (panel = false) => {
+      const view = studio.navigation.captureTab();
       delete view.temp;
       delete view.audioTemp;
       delete view.meshTemp;
@@ -247,31 +265,31 @@ export async function connectViews(c: StudioController) {
         view.audioLayer = null;
         view.range = null;
       }
-      const desc = {
+      const description = {
         view: {
           ...view,
           edit: false,
           layer: view.layer === "Temporary" ? "Compare" : view.layer,
         },
         panel,
-        pin: c.pin || c.selected?.id,
+        pin: studio.pin || studio.selected?.id,
       };
       const label = await invoke<string>("open_view", { panel });
-      views.set(label, desc);
-      c.open(null);
+      views.set(label, description);
+      studio.open(null);
     };
-    c.recoverViews = () => invoke("recover_views");
-    c.publish = () => {
+    studio.recoverViews = () => invoke("recover_views");
+    studio.publish = () => {
       if (!views.size) return;
       const message = state();
-      for (const [target, v] of views)
-        if (v.ready) post(target, message).catch(c.fail);
+      for (const [target, view] of views)
+        if (view.ready) post(target, message).catch(studio.fail);
     };
-    c.broadcastStop = (except) => {
-      for (const [target, v] of views)
-        if (v.ready && target !== except)
-          post(target, { type: "stop" }).catch(c.fail);
+    studio.broadcastStop = (except) => {
+      for (const [target, view] of views)
+        if (view.ready && target !== except)
+          post(target, { type: "stop" }).catch(studio.fail);
     };
-    c.claimAudio = () => c.broadcastStop();
+    studio.claimAudio = () => studio.broadcastStop();
   }
 }

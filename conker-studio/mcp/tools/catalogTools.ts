@@ -21,7 +21,7 @@ export function registerCatalogTools({
       () => ({
         workspaces: spaces,
         configured: !!options.rom,
-        permissions: permissions.filter((k) => options[k]),
+        permissions: permissions.filter((permission) => options[permission]),
         project: projects.describeProject(),
         attached: !!options.connect,
         unsupported: [

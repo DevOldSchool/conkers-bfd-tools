@@ -33,16 +33,16 @@ export function WorkspaceTabs() {
               index,
             );
           }}
-          onKeyDown={(e) => {
+          onKeyDown={(event) => {
             if (
-              e.altKey &&
-              e.shiftKey &&
-              ["ArrowLeft", "ArrowRight"].includes(e.key)
+              event.altKey &&
+              event.shiftKey &&
+              ["ArrowLeft", "ArrowRight"].includes(event.key)
             ) {
-              e.preventDefault();
+              event.preventDefault();
               studio.navigation.moveTab(
                 view.uid,
-                index + (e.key === "ArrowLeft" ? -1 : 1),
+                index + (event.key === "ArrowLeft" ? -1 : 1),
               );
             }
           }}

@@ -40,29 +40,31 @@ const reverseView: Record<string, string> = {
   rear: "front",
 };
 function activeAxis() {
-  const a = cameraView(viewerCamera()),
-    axis = [a[8], a[9], a[10]].findIndex((n) => Math.abs(n) > 0.999999);
+  const view = cameraView(viewerCamera()),
+    axis = [view[8], view[9], view[10]].findIndex(
+      (component) => Math.abs(component) > 0.999999,
+    );
   return axis >= 0
     ? [
         ["left", "right"],
         ["below", "above"],
         ["rear", "front"],
-      ][axis][+(a[8 + axis] > 0)]
+      ][axis][+(view[8 + axis] > 0)]
     : null;
 }
 function viewerOrientation() {
   return `<button class="orientation" type="button" aria-label="Camera axes. Drag to orbit or activate for view options." title="Drag to orbit · Click an axis to align the camera">${compass()}</button>`;
 }
 function compass() {
-  const a = cameraView(viewerCamera()),
+  const view = cameraView(viewerCamera()),
     list = [];
   for (const [i, suffix] of ["X", "Y", "Z"].entries()) {
     for (const sign of [-1, 1]) {
       const letter = sign > 0 ? suffix : "−" + suffix;
-      const depth = sign * a[8 + i];
+      const depth = sign * view[8 + i];
       if (depth < -0.963) continue;
-      const x = 50 + sign * a[i] * 36,
-        y = 50 - sign * a[4 + i] * 36;
+      const x = 50 + sign * view[i] * 36,
+        y = 50 - sign * view[4 + i] * 36;
       const direction = [
         ["left", "right"],
         ["below", "above"],
@@ -74,46 +76,53 @@ function compass() {
   }
   // At diagonal views projected +/- axes can coincide. Spread those targets
   // along the tangent instead of covering a selectable axis with another.
-  for (let k = 0; k < 7; k++) {
+  for (let pass = 0; pass < 7; pass++) {
     for (let i = 0; i < list.length; i++)
       for (let j = i + 1; j < list.length; j++) {
-        const a = list[i],
-          b = list[j],
-          dx = b.x - a.x,
-          dy = b.y - a.y,
-          d = Math.hypot(dx, dy);
+        const first = list[i],
+          second = list[j],
+          deltaX = second.x - first.x,
+          deltaY = second.y - first.y,
+          separation = Math.hypot(deltaX, deltaY);
         const min =
-          (a.sign > 0 || a.depth > 0.86 ? 13 : 9) +
-          (b.sign > 0 || b.depth > 0.86 ? 13 : 9);
-        if (d >= min) continue;
-        const ax = (a.x + b.x) * 0.5 - 50,
-          ay = (a.y + b.y) * 0.5 - 50,
-          r = Math.hypot(ax, ay);
-        let ux = dx / (d || 1),
-          uy = dy / (d || 1);
-        if ((r > 7 && Math.abs(ux * ax + uy * ay) > r * 0.48) || d < 0.001) {
-          ux = r ? -ay / r : 1;
-          uy = r ? ax / r : 0;
-          if (ux * dx + uy * dy < 0) {
-            ux = -ux;
-            uy = -uy;
+          (first.sign > 0 || first.depth > 0.86 ? 13 : 9) +
+          (second.sign > 0 || second.depth > 0.86 ? 13 : 9);
+        if (separation >= min) continue;
+        const middleX = (first.x + second.x) * 0.5 - 50,
+          middleY = (first.y + second.y) * 0.5 - 50,
+          radius = Math.hypot(middleX, middleY);
+        let directionX = deltaX / (separation || 1),
+          directionY = deltaY / (separation || 1);
+        if (
+          (radius > 7 &&
+            Math.abs(directionX * middleX + directionY * middleY) >
+              radius * 0.48) ||
+          separation < 0.001
+        ) {
+          directionX = radius ? -middleY / radius : 1;
+          directionY = radius ? middleX / radius : 0;
+          if (directionX * deltaX + directionY * deltaY < 0) {
+            directionX = -directionX;
+            directionY = -directionY;
           }
         }
-        const along = dx * ux + dy * uy,
+        const along = deltaX * directionX + deltaY * directionY,
           push =
-            (Math.sqrt(Math.max(0, min * min - d * d + along * along)) -
+            (Math.sqrt(
+              Math.max(0, min * min - separation * separation + along * along),
+            ) -
               along) /
             2;
-        a.x -= ux * push;
-        a.y -= uy * push;
-        b.x += ux * push;
-        b.y += uy * push;
+        first.x -= directionX * push;
+        first.y -= directionY * push;
+        second.x += directionX * push;
+        second.y += directionY * push;
       }
-    for (const v of list) {
-      const d = Math.hypot(v.x - 50, v.y - 50);
-      if (d > 37) {
-        v.x = 50 + ((v.x - 50) * 37) / d;
-        v.y = 50 + ((v.y - 50) * 37) / d;
+    for (const node of list) {
+      const radius = Math.hypot(node.x - 50, node.y - 50);
+      if (radius > 37) {
+        node.x = 50 + ((node.x - 50) * 37) / radius;
+        node.y = 50 + ((node.y - 50) * 37) / radius;
       }
     }
   }
@@ -148,21 +157,21 @@ function viewButton() {
   return `<button class="projectionButton glass" data-do="switchLens" title="Switch projection (5)"><span>${lensText()}</span>${viewerIcon("swap", 16)}</button>`;
 }
 function updateAxes() {
-  const k = [
+  const key = [
     viewerCamera().yaw,
     viewerCamera().pitch,
     viewerState.perspective,
   ].join("|");
-  $$(".orientation").forEach((el) => {
-    if (el._key !== k) {
-      el._key = k;
-      el.innerHTML = compass();
+  $$(".orientation").forEach((element) => {
+    if (element._key !== key) {
+      element._key = key;
+      element.innerHTML = compass();
     }
   });
-  const el = $(".projectionButton");
-  if (el) {
+  const orientation = $(".projectionButton");
+  if (orientation) {
     $(".projectionButton span").textContent = lensText();
-    el.setAttribute(
+    orientation.setAttribute(
       "aria-label",
       lensText() +
         ". Switch to " +
@@ -170,35 +179,40 @@ function updateAxes() {
         " (5)",
     );
   }
-  $$('[data-do^="lens:"]').forEach((b) =>
-    b.setAttribute(
+  $$('[data-do^="lens:"]').forEach((element) =>
+    element.setAttribute(
       "aria-pressed",
       String(
-        b.dataset.do ===
+        element.dataset.do ===
           "lens:" + (viewerState.perspective ? "perspective" : "ortho"),
       ),
     ),
   );
 }
-function setLens(on: boolean) {
-  viewerState.perspective = on;
-  if (!on) endLook();
+function setLens(isPerspective: boolean) {
+  viewerState.perspective = isPerspective;
+  if (!isPerspective) endLook();
   updateAxes();
   scheduleViewportRender();
   announce(lensText() + " view");
 }
-function setGrid(on: boolean, value = 0) {
+function setGrid(isVisible: boolean, value = 0) {
   if (value > 0) viewerState.gridAlpha = clamp(Math.round(value), 1, 100);
-  viewerState.grid = !!on;
-  $$(".scene").forEach((e) => e.classList.toggle("withGrid", viewerState.grid));
-  $$('[data-do="grid"]').forEach((b) =>
-    b.setAttribute("aria-pressed", String(viewerState.grid)),
+  viewerState.grid = !!isVisible;
+  $$(".scene").forEach((scene) =>
+    scene.classList.toggle("withGrid", viewerState.grid),
   );
-  const n = viewerState.grid ? viewerState.gridAlpha : 0;
+  $$('[data-do="grid"]').forEach((element) =>
+    element.setAttribute("aria-pressed", String(viewerState.grid)),
+  );
+  const opacity = viewerState.grid ? viewerState.gridAlpha : 0;
   if ($("#gridAlpha")) {
-    $("#gridAlpha").value = String(n);
-    $("#gridAlpha").setAttribute("aria-valuetext", n ? n + "%" : "Off");
-    $("#gridValue").textContent = n ? n + "%" : "Off";
+    $("#gridAlpha").value = String(opacity);
+    $("#gridAlpha").setAttribute(
+      "aria-valuetext",
+      opacity ? opacity + "%" : "Off",
+    );
+    $("#gridValue").textContent = opacity ? opacity + "%" : "Off";
   }
   scheduleViewportRender();
 }
@@ -214,7 +228,7 @@ function cameraControls() {
   )}</div>
  <div class="opacityField"><div class="line"><label for="gridAlpha">Grid opacity</label><output id="gridValue" for="gridAlpha">${viewerState.grid ? viewerState.gridAlpha + "%" : "Off"}</output></div>
  <input type="range" id="gridAlpha" min="0" max="100" step="1" value="${viewerState.grid ? viewerState.gridAlpha : 0}" aria-valuetext="${viewerState.grid ? viewerState.gridAlpha + "%" : "Off"}"></div>
- <h3>View angle</h3><div class="cameraChoices">${["front", "rear", "right", "left", "above", "below", "under", "default"].map((k) => `<button type="button" data-do="angle:${k}" class="soft">${viewNames[k]}${viewKeys[k] ? `<kbd>${viewKeys[k]}</kbd>` : ""}</button>`).join("")}</div>`;
+ <h3>View angle</h3><div class="cameraChoices">${["front", "rear", "right", "left", "above", "below", "under", "default"].map((name) => `<button type="button" data-do="angle:${name}" class="soft">${viewNames[name]}${viewKeys[name] ? `<kbd>${viewKeys[name]}</kbd>` : ""}</button>`).join("")}</div>`;
 }
 
 // Keep the cursor over the same surface point on zoom. All offsets are in
@@ -222,8 +236,8 @@ function cameraControls() {
 
 function setCamera(action: string) {
   if (!viewerState.model) return;
-  const cam = viewerCamera();
-  if (/^turn/.test(action)) orbitPivot($(".scene canvas"), cam);
+  const camera = viewerCamera();
+  if (/^turn/.test(action)) orbitPivot($(".scene canvas"), camera);
   const angles: Record<string, number[]> = {
     front: [0, 0],
     right: [-90, 0],
@@ -242,43 +256,43 @@ function setCamera(action: string) {
       );
       break;
     case "fit":
-      fitCamera(currentGeometry(), cam);
+      fitCamera(currentGeometry(), camera);
       break;
     case "in":
-      cam.zoom = clamp(cam.zoom * 1.2, 0.12, 24);
+      camera.zoom = clamp(camera.zoom * 1.2, 0.12, 24);
       break;
     case "out":
-      cam.zoom = clamp(cam.zoom / 1.2, 0.12, 24);
+      camera.zoom = clamp(camera.zoom / 1.2, 0.12, 24);
       break;
     case "turnL":
-      cam.yaw -= 15;
+      camera.yaw -= 15;
       break;
     case "turnR":
-      cam.yaw += 15;
+      camera.yaw += 15;
       break;
     case "turnU":
-      cam.pitch += 15;
+      camera.pitch += 15;
       break;
     case "turnD":
-      cam.pitch -= 15;
+      camera.pitch -= 15;
       break;
     case "panL":
-      cam.x -= 0.05;
+      camera.x -= 0.05;
       break;
     case "panR":
-      cam.x += 0.05;
+      camera.x += 0.05;
       break;
     case "panU":
-      cam.y -= 0.05;
+      camera.y -= 0.05;
       break;
     case "panD":
-      cam.y += 0.05;
+      camera.y += 0.05;
       break;
     default:
       if (Object.hasOwn(angles, action)) {
         if (action !== "under") viewerState.perspective = false;
-        [cam.yaw, cam.pitch] = angles[action];
-        fitCamera(currentGeometry(), cam);
+        [camera.yaw, camera.pitch] = angles[action];
+        fitCamera(currentGeometry(), camera);
         announce(viewNames[action] + " view");
       }
   }
@@ -308,16 +322,17 @@ const angles: Record<string, number[]> = {
 function preset(id: string) {
   return angles[id] || [14, 6, 0, 6];
 }
-function makeCamera(m: ViewerModel, g: PosedGeometry, part = -1) {
-  let [yaw, pitch] = preset(m.id);
-  if (part >= 0 && isBlade(m.id, m.parts[part])) [yaw, pitch] = [0, -138];
+function makeCamera(model: ViewerModel, pose: PosedGeometry, part = -1) {
+  let [yaw, pitch] = preset(model.id);
+  if (part >= 0 && isBlade(model.id, model.parts[part]))
+    [yaw, pitch] = [0, -138];
   else if (
     part >= 0 &&
-    (m.id === scytheCharacterId || m.id === scythePropId) &&
-    [1701, 1483].includes(m.parts[part].texture)
+    (model.id === scytheCharacterId || model.id === scythePropId) &&
+    [1701, 1483].includes(model.parts[part].texture)
   )
     [yaw, pitch] = [4, -90];
-  return fitCamera(g, { yaw, pitch });
+  return fitCamera(pose, { yaw, pitch });
 }
 
 export {

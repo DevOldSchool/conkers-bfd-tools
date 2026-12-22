@@ -19,27 +19,33 @@ export async function mount(data: import("./types.ts").Data) {
   }
 }
 async function startStudio(data: import("./types.ts").Data, root: Root) {
-  const c = new StudioController();
+  const studio = new StudioController();
   const ready = document.body.dataset.ready
     ? Promise.resolve()
-    : new Promise((r) =>
-        window.addEventListener("viewer-ready", r, { once: true }),
+    : new Promise((resolve) =>
+        window.addEventListener("viewer-ready", resolve, { once: true }),
       );
-  await c.reindex(data, ready);
-  window.studio = c;
-  await connectViews(c).catch(c.fail);
-  document.body.dataset.space = String(c.space);
+  await studio.reindex(data, ready);
+  window.studio = studio;
+  await connectViews(studio).catch(studio.fail);
+  document.body.dataset.space = String(studio.space);
   document.body.classList.add("studio-active");
-  window.addEventListener("keydown", (e) => handleStudioKey(c, e), true);
+  window.addEventListener(
+    "keydown",
+    (event) => handleStudioKey(studio, event),
+    true,
+  );
   window.addEventListener("studio-menu", (event) => {
     if (event instanceof CustomEvent && typeof event.detail === "string")
-      c.run(() => handleStudioMenu(c, event.detail));
+      studio.run(() => handleStudioMenu(studio, event.detail));
   });
   window.addEventListener("studio-close", () =>
-    c.run(() => c.projects.requestClose()),
+    studio.run(() => studio.projects.requestClose()),
   );
-  const dest = Number(new URLSearchParams(location.search).get("workspace"));
-  if (dest > 0 && dest < 5) c.navigate({ space: dest });
+  const workspace = Number(
+    new URLSearchParams(location.search).get("workspace"),
+  );
+  if (workspace > 0 && workspace < 5) studio.navigate({ space: workspace });
   await new Promise<void>((ready) =>
     root.render(
       <StudioErrorBoundary
@@ -48,7 +54,7 @@ async function startStudio(data: import("./types.ts").Data, root: Root) {
           ready();
         }}
       >
-        <StudioShell c={c} ready={ready} />
+        <StudioShell studio={studio} ready={ready} />
       </StudioErrorBoundary>,
     ),
   );

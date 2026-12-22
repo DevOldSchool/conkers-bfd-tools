@@ -22,24 +22,26 @@ const layerLabels = {
   draft: "Project drafts",
 };
 export function SceneObjectTree() {
-  const c = useStudio(),
-    t = c.tab,
-    r = c.cat.get(c.tab.id);
-  const all = sceneRecords(c, r.scene).filter((v) =>
-    v.search.includes(t.query.toLowerCase()),
+  const studio = useStudio(),
+    tab = studio.tab,
+    selected = studio.catalog.get(studio.tab.id);
+  const all = sceneRecords(studio, selected.scene).filter((row) =>
+    row.search.includes(tab.query.toLowerCase()),
   );
-  const rows = all.filter((r) => !r.file),
-    programs = all.filter((r) => r.file),
-    layersShown = Object.keys(layerLabels).filter((k) => t.layers[k]).length;
+  const rows = all.filter((row) => !row.file),
+    programs = all.filter((row) => row.file),
+    layersShown = Object.keys(layerLabels).filter(
+      (layer) => tab.layers[layer],
+    ).length;
   return (
     <>
       <h4>Scene library</h4>
       <select
         aria-label="Scene"
-        value={r.scene}
-        onChange={(e) => {
-          c.set({ center: null, query: "", bookmark: null });
-          c.go("scene:" + e.target.value);
+        value={selected.scene}
+        onChange={(event) => {
+          studio.set({ center: null, query: "", bookmark: null });
+          studio.go("scene:" + event.target.value);
         }}
       >
         {Array.from({ length: 69 }, (_, i) => (
@@ -51,30 +53,32 @@ export function SceneObjectTree() {
       <SearchInput
         aria-label="Find scene or placement"
         placeholder="Filter this scene"
-        value={t.query}
-        onChange={(e) => c.set({ query: e.target.value })}
+        value={tab.query}
+        onChange={(event) => studio.set({ query: event.target.value })}
       />
       <details>
         <summary>Viewport layers · {layersShown} shown</summary>
-        {Object.entries(layerLabels).map(([k, v]) => (
+        {Object.entries(layerLabels).map(([layer, label]) => (
           <Checkbox
             className="scene-layer-toggle"
-            key={k}
-            checked={!!t.layers[k]}
+            key={layer}
+            checked={!!tab.layers[layer]}
             onChange={() =>
-              c.set({ layers: { ...t.layers, [k]: !t.layers[k] } })
+              studio.set({
+                layers: { ...tab.layers, [layer]: !tab.layers[layer] },
+              })
             }
           >
-            {v}
+            {label}
           </Checkbox>
         ))}
-        {t.layers.collision && (
+        {tab.layers.collision && (
           <small>
             Green cylinders show pickup checks at placed positions with default
             player scale.
           </small>
         )}
-        {t.layers.surfaces && (
+        {tab.layers.surfaces && (
           <small>
             Gold wireframes show collision input before runtime filtering and
             motion.
@@ -84,32 +88,36 @@ export function SceneObjectTree() {
       </details>
       <details>
         <summary>Scripts & events · {programs.length}</summary>
-        {programs.map((x) => (
-          <AssetLink key={x.id} id={x.id} />
+        {programs.map((row) => (
+          <AssetLink key={row.id} id={row.id} />
         ))}
       </details>
       <h4>Records · {rows.length}</h4>
       <ExpandableList
         pagination={{
-          limit: c.tab.listLimit,
-          onChange: (listLimit) => c.set({ listLimit }),
+          limit: studio.tab.listLimit,
+          onChange: (listLimit) => studio.set({ listLimit }),
         }}
         rows={rows}
-        render={(x) => (
+        render={(row) => (
           <Button
             className="asset-row"
-            key={x.id}
+            key={row.id}
             icon={
-              x.model ? "Box" : x.kind === "trigger" ? "Workflow" : "CircleDot"
+              row.model
+                ? "Box"
+                : row.kind === "trigger"
+                  ? "Workflow"
+                  : "CircleDot"
             }
-            active={selection(t).includes(x.id)}
-            onClick={(e) => toggleSelection(c, x.id, e.shiftKey)}
+            active={selection(tab).includes(row.id)}
+            onClick={(event) => toggleSelection(studio, row.id, event.shiftKey)}
           >
             <span>
-              {x.label}
+              {row.label}
               <small>
-                {x.id}
-                {x.drawEnabled === false ? " · Hidden" : ""}
+                {row.id}
+                {row.drawEnabled === false ? " · Hidden" : ""}
               </small>
             </span>
           </Button>

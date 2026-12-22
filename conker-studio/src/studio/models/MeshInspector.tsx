@@ -21,7 +21,9 @@ function Rig({ mesh }: { mesh: Mesh }) {
   const bone = mesh.joints[joint];
   if (!bone) return <p>Static geometry. This model has no joint hierarchy.</p>;
   const related = mesh.parts
-    .map((p, i) => (p.vertices.some((v) => v[8] === joint) ? i : null))
+    .map((part, i) =>
+      part.vertices.some((vertex) => vertex[8] === joint) ? i : null,
+    )
     .filter((i) => i !== null);
   return (
     <>
@@ -30,7 +32,7 @@ function Rig({ mesh }: { mesh: Mesh }) {
         <select
           aria-label="Joint"
           value={joint}
-          onChange={(e) => select(+e.target.value)}
+          onChange={(event) => select(+event.target.value)}
         >
           {mesh.joints.map(([parent], i) => (
             <option value={i} key={i}>
@@ -40,10 +42,10 @@ function Rig({ mesh }: { mesh: Mesh }) {
         </select>
       </label>
       <PropertyRow label="Local translation">
-        {bone[1].map((n) => n.toFixed(3)).join(", ")}
+        {bone[1].map((value) => value.toFixed(3)).join(", ")}
       </PropertyRow>
       <PropertyRow label="Bind position">
-        {bone[2].map((n) => n.toFixed(3)).join(", ")}
+        {bone[2].map((value) => value.toFixed(3)).join(", ")}
       </PropertyRow>
       <div className="control-row">
         {bone[0] >= 0 && (
@@ -72,29 +74,29 @@ function Rig({ mesh }: { mesh: Mesh }) {
 }
 
 export function MeshInspector() {
-  const c = useStudio(),
-    r = c.cat.get(c.tab.id);
-  const [mode, set] = useState(c.tab.meshTemp ? "GLB" : "Parts"),
-    [part, choose] = useState(Math.max(0, c.tab.part || 0));
+  const studio = useStudio(),
+    asset = studio.catalog.get(studio.tab.id);
+  const [mode, set] = useState(studio.tab.meshTemp ? "GLB" : "Parts"),
+    [part, choose] = useState(Math.max(0, studio.tab.part || 0));
   const { value: mesh, error } = useResource(
-    () => modelViewer().mesh(r.key),
-    [r.key],
+    () => modelViewer().mesh(asset.key),
+    [asset.key],
   );
   if (!mesh) return <p>{error || "Opening mesh…"}</p>;
-  const p = mesh.parts[part];
-  const routes = c.cat
-    .refs(r.id)
-    .outgoing.filter((e) => e.role === "Animation")
-    .map((e) => c.cat.get(e.to));
+  const meshPart = mesh.parts[part];
+  const routes = studio.catalog
+    .refs(asset.id)
+    .outgoing.filter((edge) => edge.role === "Animation")
+    .map((edge) => studio.catalog.get(edge.to));
   const attached = routes.flatMap((row) =>
-    row.events.flatMap((e) =>
-      (e.attachments || []).map((item) => ({ row, e, item })),
+    row.events.flatMap((event) =>
+      (event.attachments || []).map((item) => ({ row, event, item })),
     ),
   );
   return (
     <>
       <h3>
-        {r.label} · {r.key}
+        {asset.label} · {asset.key}
       </h3>
       <SegmentedControl
         values={["Parts", "Rig", "Attachments", "GLB"]}
@@ -106,38 +108,41 @@ export function MeshInspector() {
           <select
             aria-label="Mesh part"
             value={part}
-            onChange={(e) => choose(+e.target.value)}
+            onChange={(event) => choose(+event.target.value)}
           >
-            {mesh.parts.map((x, i) => (
+            {mesh.parts.map((part, i) => (
               <option key={i} value={i}>
-                {partLabel(x, i)}
+                {partLabel(part, i)}
               </option>
             ))}
           </select>
           <PropertyRow label="Geometry">
-            {p.vertices.length} vertices · {p.indices.length / 3} triangles
+            {meshPart.vertices.length} vertices · {meshPart.indices.length / 3}{" "}
+            triangles
           </PropertyRow>
-          <MeshUvMap part={p} />
+          <MeshUvMap part={meshPart} />
           <small>
             UV coordinates · outlined unit tile on the original texture.
             Outlying UVs use material wrapping.
           </small>
           <PropertyRow label="Bound joints">
             {mesh.joints.length
-              ? [...new Set(p.vertices.map((v) => v[8]))].join(", ")
+              ? [...new Set(meshPart.vertices.map((vertex) => vertex[8]))].join(
+                  ", ",
+                )
               : "Static"}
           </PropertyRow>
-          <Button onClick={() => c.navigate({ id: r.id, part })}>
+          <Button onClick={() => studio.navigate({ id: asset.id, part })}>
             Isolate part
           </Button>
-          {p.image && (
+          {meshPart.image && (
             <Button
               onClick={async () => {
-                await c.navigate({ id: r.id, part, history: false });
-                await c.go(textureId(p.image));
+                await studio.navigate({ id: asset.id, part, history: false });
+                await studio.go(textureId(meshPart.image));
               }}
             >
-              Open texture {p.texture}
+              Open texture {meshPart.texture}
             </Button>
           )}
         </>
@@ -152,12 +157,12 @@ export function MeshInspector() {
           <ExpandableList
             rows={attached}
             empty="No timed attachments indexed."
-            render={({ row, e, item }, i) => (
+            render={({ row, event, item }, i) => (
               <div key={i} className="record-card">
-                <AssetLink id={row.id} time={e.time}>
-                  Logical {row.logical} · {e.meaning} at {e.time}
+                <AssetLink id={row.id} time={event.time}>
+                  Logical {row.logical} · {event.meaning} at {event.time}
                 </AssetLink>
-                <PropertyRow label={"Action " + e.arg}>
+                <PropertyRow label={"Action " + event.arg}>
                   Kind {item.kind} · Updater {item.updater}
                 </PropertyRow>
                 {item.prop && <AssetLink id={item.prop} />}

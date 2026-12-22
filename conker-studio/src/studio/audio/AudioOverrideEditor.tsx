@@ -7,14 +7,20 @@ import { useState, useRef, useEffect } from "react";
 import { audioEdit, cueOffsets } from "./audio-edits.ts";
 import { resolveAudioLayer } from "./resolveAudioLayer.ts";
 
-export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
-  const c = useStudio(),
-    t = c.tab,
+export function AudioOverrideEditor({
+  row,
+  audio,
+}: {
+  row: Asset;
+  audio: Asset;
+}) {
+  const studio = useStudio(),
+    tab = studio.tab,
     input = useRef<HTMLInputElement>(null),
     track = useRef<HTMLInputElement>(null),
-    { project, edit, layer, timing } = resolveAudioLayer(c, row);
-  const range = t.range || edit?.trim || [0, a.frames];
-  const cues = cueOffsets(a, range);
+    { project, edit, layer, timing } = resolveAudioLayer(studio, row);
+  const range = tab.range || edit?.trim || [0, audio.frames];
+  const cues = cueOffsets(audio, range);
   const [first, setIn] = useState(""),
     [last, setOut] = useState(""),
     [clearLoop, setClear] = useState(false);
@@ -25,7 +31,9 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
   }, [edit, row]);
   const loop = first === "" && last === "" && !clearLoop ? edit?.loop : null;
   const offsets = captionOffsets(timing, range);
-  const outside = timing?.some((l) => l.end > (edit?.frames ?? a.frames));
+  const outside = timing?.some(
+    (line) => line.end > (edit?.frames ?? audio.frames),
+  );
   async function importTiming(file: File) {
     if (!file) return;
     if (file.size > maxCaptionBytes)
@@ -34,9 +42,9 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
       new TextDecoder("utf-8", { fatal: true }).decode(
         await file.arrayBuffer(),
       ),
-      edit || a,
+      edit || audio,
     );
-    if (c.row === row && t === c.tab) c.set({ timing: lines });
+    if (studio.row === row && tab === studio.tab) studio.set({ timing: lines });
   }
   const valid =
     (first === "" &&
@@ -52,38 +60,41 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
   async function load(file: File) {
     if (!file) return;
     if (file.size > 24 * 1024 * 1024) throw Error("Choose a WAV up to 24 MiB");
-    const temp = await audioEdit(a, new Uint8Array(await file.arrayBuffer()));
-    if (c.row === row && t === c.tab) {
-      c.stopAudio?.();
-      c.set({ audioLayer: "Temporary", audioTemp: temp, range: null });
+    const temp = await audioEdit(
+      audio,
+      new Uint8Array(await file.arrayBuffer()),
+    );
+    if (studio.row === row && tab === studio.tab) {
+      studio.stopAudio?.();
+      studio.set({ audioLayer: "Temporary", audioTemp: temp, range: null });
     }
   }
-  const target = c.edited[row.id] ? row.id : a.id;
+  const target = studio.edited[row.id] ? row.id : audio.id;
   // Staging the original layer would replace the project's WAV with trim only.
   const wouldDropWav = layer === "Original" && !!project?.wav;
   async function stage() {
-    const source = edit || (await audioEdit(a, null));
+    const source = edit || (await audioEdit(audio, null));
     const value = {
       ...source,
       trim: range,
       loop:
         first === ""
-          ? (loop ?? (t.loop && !clearLoop ? range : null))
+          ? (loop ?? (tab.loop && !clearLoop ? range : null))
           : [+first, +last],
     };
     if (timing) value.subtitles = timing;
     else delete value.subtitles;
-    if (await c.edit("Audio · " + row.label, [{ target, value }])) {
+    if (await studio.edit("Audio · " + row.label, [{ target, value }])) {
       // Another sound may be open by now. Its unsaved settings are not ours.
-      if (t.id === row.id)
-        c.set(
+      if (tab.id === row.id)
+        studio.set(
           {
             audioLayer: "Project",
             audioTemp: null,
             range: null,
             timing: undefined,
           },
-          t,
+          tab,
         );
       setIn("");
       setOut("");
@@ -93,26 +104,28 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
     <>
       <h4>Trim & replacement</h4>
       <small>
-        Matching 16-bit PCM WAV · {a.rate} Hz · {a.channels || 1} ch. The
-        complete waveform stays intact. Scene and RT64 builds exclude audio.
+        Matching 16-bit PCM WAV · {audio.rate} Hz · {audio.channels || 1} ch.
+        The complete waveform stays intact. Scene and RT64 builds exclude audio.
       </small>
       <input
         type="file"
         accept="audio/wav,.wav"
         ref={input}
         hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) c.run(() => c.attempt("import", () => load(file)));
-          e.target.value = "";
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file)
+            studio.run(() => studio.attempt("import", () => load(file)));
+          event.target.value = "";
         }}
       />
       <div className="control-row">
         <Button onClick={() => input.current?.click()}>Import WAV…</Button>
         <Button
-          disabled={c.readOnly}
+          disabled={studio.readOnly}
           onClick={async () => {
-            if (await c.projects.ensureWritableProject()) c.open("audioBatch");
+            if (await studio.projects.ensureWritableProject())
+              studio.open("audioBatch");
           }}
         >
           Batch…
@@ -139,7 +152,7 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
           type="number"
           value={first}
           placeholder="Off"
-          onChange={(e) => setIn(e.target.value)}
+          onChange={(event) => setIn(event.target.value)}
         />
       </label>
       <label>
@@ -148,7 +161,7 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
           type="number"
           value={last}
           placeholder="Exclusive"
-          onChange={(e) => setOut(e.target.value)}
+          onChange={(event) => setOut(event.target.value)}
         />
       </label>
       {!valid && (
@@ -158,8 +171,8 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
       )}
       {cues.length > 0 && (
         <p>
-          {cues.filter((c) => c.trimmed == null).length} of {cues.length} source
-          callbacks outside trim. Independent of speech timing.
+          {cues.filter((cue) => cue.trimmed == null).length} of {cues.length}{" "}
+          source callbacks outside trim. Independent of speech timing.
         </p>
       )}
       <input
@@ -167,39 +180,44 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
         type="file"
         accept=".vtt,.srt"
         hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) c.run(() => c.attempt("import", () => importTiming(file)));
-          e.target.value = "";
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file)
+            studio.run(() =>
+              studio.attempt("import", () => importTiming(file)),
+            );
+          event.target.value = "";
         }}
       />
       <div className="control-row">
         <Button onClick={() => track.current?.click()}>Load subtitles…</Button>
         {timing && (
-          <Button onClick={() => c.set({ timing: null })}>Remove track</Button>
+          <Button onClick={() => studio.set({ timing: null })}>
+            Remove track
+          </Button>
         )}
       </div>
       {timing ? (
         <details>
           <summary>
             External timing · {offsets.length} cues ·{" "}
-            {offsets.filter((l) => l.clipped).length} clipped ·{" "}
-            {offsets.filter((l) => !l.trimmed).length} excluded
+            {offsets.filter((line) => line.clipped).length} clipped ·{" "}
+            {offsets.filter((line) => !line.trimmed).length} excluded
           </summary>
-          {offsets.map((l, i) => (
+          {offsets.map((line, i) => (
             <div key={i}>
               <Button
                 onClick={() => {
-                  c.stopAudio?.();
-                  c.seekAudio?.(l.start);
+                  studio.stopAudio?.();
+                  studio.seekAudio?.(line.start);
                 }}
               >
-                {(l.start / a.rate).toFixed(3)} s
+                {(line.start / audio.rate).toFixed(3)} s
               </Button>{" "}
-              {l.text}
+              {line.text}
               <p>
-                {l.trimmed
-                  ? "Trimmed samples " + l.trimmed.join(" – ")
+                {line.trimmed
+                  ? "Trimmed samples " + line.trimmed.join(" – ")
                   : "Outside trim"}
               </p>
             </div>
@@ -221,19 +239,19 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
         disabled={
           !valid ||
           outside ||
-          c.readOnly ||
-          c.busy ||
+          studio.readOnly ||
+          studio.busy ||
           wouldDropWav ||
-          (layer === "Original" && !!t.audioTemp)
+          (layer === "Original" && !!tab.audioTemp)
         }
         onClick={stage}
       >
         Stage audio preview
       </Button>
-      {t.audioTemp && (
+      {tab.audioTemp && (
         <Button
           onClick={() =>
-            c.set({ audioTemp: null, audioLayer: null, range: null })
+            studio.set({ audioTemp: null, audioLayer: null, range: null })
           }
         >
           Discard WAV
@@ -242,7 +260,7 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
       {project && (
         <Button
           onClick={() =>
-            c.edit("Remove audio override", [{ target, value: null }])
+            studio.edit("Remove audio override", [{ target, value: null }])
           }
         >
           Remove audio override

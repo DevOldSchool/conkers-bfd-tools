@@ -1,6 +1,6 @@
 export function clock(seconds: number) {
-  const n = Math.floor(seconds);
-  return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  const total = Math.floor(seconds);
+  return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
 }
 export function reading(message: string, elapsed: number) {
   const [units, scale, label] = message.split("|");

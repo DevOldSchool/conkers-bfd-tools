@@ -32,16 +32,16 @@ import { sharedLibrary } from "./sharedMotionIndex.ts";
 import { rigRows } from "./skeletonMath.ts";
 
 function animationWorkspace() {
-  const a = animationInspection,
-    m = viewerModel();
-  if (a.model !== m) resetInspection();
-  a.projected = [];
-  a.rows = rigRows(m, viewerState.clip);
+  const inspection = animationInspection,
+    model = viewerModel();
+  if (inspection.model !== model) resetInspection();
+  inspection.projected = [];
+  inspection.rows = rigRows(model, viewerState.clip);
   if (viewerState.focus) return modelStage();
   const tabs = segmentedOptions(
     "Animation panels",
     "animSide",
-    a.side,
+    inspection.side,
     [
       ["local", "Clips", "film"],
       ["skeleton", "Skeleton", "rig"],
@@ -60,24 +60,24 @@ function mountAnimation(previous?: ReturnType<typeof captureAnimationScroll>) {
   mountClips(previous?.clips);
 }
 
-function handleAnimationAction(action: string, v: string, n: number) {
-  const a = animationInspection;
+function handleAnimationAction(action: string, value: string, number: number) {
+  const inspection = animationInspection;
   switch (action) {
     case "joint":
-      selectJoint(n);
+      selectJoint(number);
       break;
     case "rigToggle":
       if (viewerState.part >= 0) {
-        a.overlay = true;
+        inspection.overlay = true;
         selectModelPart(-1);
       } else {
-        a.overlay = !a.overlay;
+        inspection.overlay = !inspection.overlay;
         renderViewerLayout();
       }
       break;
     case "curveAxis":
-      if (a.hidden.has(n)) a.hidden.delete(n);
-      else a.hidden.add(n);
+      if (inspection.hidden.has(number)) inspection.hidden.delete(number);
+      else inspection.hidden.add(number);
       updateCurvePanel();
       break;
     case "curvePlot":
@@ -88,17 +88,17 @@ function handleAnimationAction(action: string, v: string, n: number) {
       markLoopBoundary(action === "loopIn");
       break;
     case "animSide":
-      a.side = v;
+      inspection.side = value;
       renderViewerLayout();
       break;
     case "clipScope":
-      a.scope = v;
-      a.offset = 0;
+      inspection.scope = value;
+      inspection.offset = 0;
       renderViewerLayout();
       $("#findMotion")?.focus();
       break;
     case "animClear": {
-      const input = $("#" + v) as HTMLInputElement;
+      const input = $("#" + value) as HTMLInputElement;
       input.value = "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.focus();
@@ -108,12 +108,12 @@ function handleAnimationAction(action: string, v: string, n: number) {
       mountClips();
       break;
     case "motionPage":
-      a.offset += n * pageSize;
+      inspection.offset += number * pageSize;
       listMotions();
       $(".animationResult")?.focus();
       break;
     case "sharedMotion": {
-      const hit = a.hits[n];
+      const hit = inspection.hits[number];
       if (hit?.group) showCharacters(hit.group, hit.route);
       break;
     }
@@ -125,7 +125,7 @@ function handleAnimationAction(action: string, v: string, n: number) {
       break;
     }
     case "route":
-      openRoute(v);
+      openRoute(value);
       break;
     default:
       return false;
@@ -133,22 +133,22 @@ function handleAnimationAction(action: string, v: string, n: number) {
   return true;
 }
 
-function handleAnimationKey(e: KeyboardEvent) {
+function handleAnimationKey(event: KeyboardEvent) {
   if (
     viewerState.page !== "animation" ||
     viewerDialog.open ||
-    e.metaKey ||
-    e.ctrlKey ||
-    e.altKey ||
-    e.isComposing
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.isComposing
   )
     return false;
-  const key = e.key.toLowerCase(),
-    target = e.target as HTMLInputElement;
+  const key = event.key.toLowerCase(),
+    target = event.target as HTMLInputElement;
   if (target.matches(".curvePlot")) {
-    if (key === " " && !e.shiftKey) {
-      e.preventDefault();
-      if (!e.repeat) playAnimation();
+    if (key === " " && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) playAnimation();
       return true;
     }
     const to = {
@@ -160,7 +160,7 @@ function handleAnimationKey(e: KeyboardEvent) {
       arrowup: viewerState.frame + 1,
     };
     if (Object.hasOwn(to, key)) {
-      e.preventDefault();
+      event.preventDefault();
       seekFrame(to[key as keyof typeof to]);
       return true;
     }
@@ -170,7 +170,7 @@ function handleAnimationKey(e: KeyboardEvent) {
     !target.matches("input,select,textarea") &&
     ["[", "]", ",", "."].includes(key)
   ) {
-    e.preventDefault();
+    event.preventDefault();
     if (key === "[" || key === "]") markLoopBoundary(key === "[");
     else stepFrame(key === "," ? -1 : 1);
     return true;
@@ -181,12 +181,12 @@ function handleAnimationKey(e: KeyboardEvent) {
     const buttons = $$(joint ? ".jointRow" : ".animationResult");
     const input = $(joint ? "#findJoint" : "#findMotion");
     if (key === "escape" && input.value) {
-      e.preventDefault();
+      event.preventDefault();
       executeViewerCommand("animClear:" + input.id);
       return true;
     }
     if (search && key === "enter") {
-      e.preventDefault();
+      event.preventDefault();
       buttons[0]?.click();
       return true;
     }
@@ -195,7 +195,7 @@ function handleAnimationKey(e: KeyboardEvent) {
       key === "arrowdown" ||
       (!search && ["home", "end"].includes(key))
     ) {
-      e.preventDefault();
+      event.preventDefault();
       const i = buttons.indexOf(target);
       const next =
         key === "home"
@@ -217,13 +217,13 @@ function handleAnimationKey(e: KeyboardEvent) {
 function bindAnimationEvents() {
   document.addEventListener("input", (event) => {
     const target = event.target as HTMLInputElement;
-    const a = animationInspection;
+    const inspection = animationInspection;
     if (target.id === "findMotion") {
-      a.queries[a.scope] = target.value;
-      a.offset = 0;
+      inspection.queries[inspection.scope] = target.value;
+      inspection.offset = 0;
       listMotions();
     } else if (target.id === "findJoint") {
-      a.jointQuery = target.value;
+      inspection.jointQuery = target.value;
       listJoints();
     } else return;
     $("button", target.parentElement!).hidden = !target.value;
@@ -235,17 +235,20 @@ function bindAnimationEvents() {
     animationInspection.hidden.clear();
     updateCurvePanel();
   });
-  function seek(e: PointerEvent) {
-    const plot = (e.target as HTMLElement).closest<HTMLElement>(".curvePlot");
-    if (!plot || !viewerState.clip || !e.isPrimary) return;
-    if (e.type === "pointerdown") {
-      if (e.button !== 0) return;
-      plot.setPointerCapture(e.pointerId);
+  function seek(event: PointerEvent) {
+    const plot = (event.target as HTMLElement).closest<HTMLElement>(
+      ".curvePlot",
+    );
+    if (!plot || !viewerState.clip || !event.isPrimary) return;
+    if (event.type === "pointerdown") {
+      if (event.button !== 0) return;
+      plot.setPointerCapture(event.pointerId);
       plot.focus({ preventScroll: true });
-    } else if (!plot.hasPointerCapture(e.pointerId)) return;
+    } else if (!plot.hasPointerCapture(event.pointerId)) return;
     const rect = plot.getBoundingClientRect();
     seekFrame(
-      ((e.clientX - rect.left) * (viewerState.clip.frames - 1)) / rect.width,
+      ((event.clientX - rect.left) * (viewerState.clip.frames - 1)) /
+        rect.width,
     );
   }
   document.addEventListener("pointerdown", seek);

@@ -12,11 +12,12 @@ function makeBuffer(channels: (Int16Array | Float32Array)[], rate: number) {
     channels[0].length,
     rate,
   );
-  channels.forEach((pcm, i) => {
+  channels.forEach((pcm, channel) => {
     if (pcm instanceof Int16Array) {
-      const data = buffer.getChannelData(i);
-      for (let j = 0; j < pcm.length; j++) data[j] = pcm[j] / 32768;
-    } else buffer.getChannelData(i).set(pcm);
+      const data = buffer.getChannelData(channel);
+      for (let sample = 0; sample < pcm.length; sample++)
+        data[sample] = pcm[sample] / 32768;
+    } else buffer.getChannelData(channel).set(pcm);
   });
   return buffer;
 }
@@ -28,7 +29,7 @@ export type LoadedAudio = Rendered<{ buffer: AudioBuffer }> & {
 export async function loadAudioBuffer(
   row: Asset | undefined,
   edit: AudioEdit | null | undefined,
-  cat: Catalog,
+  catalog: Catalog,
 ): Promise<LoadedAudio> {
   if (!row || row.bytes === 0)
     throw Error(
@@ -38,6 +39,6 @@ export async function loadAudioBuffer(
     const channels = await audioData(row, edit, readViewerBytes);
     return { channels, buffer: makeBuffer(channels, row.rate) };
   }
-  const result = await sourceAudio(cat, row, readViewerBytes, makeBuffer);
+  const result = await sourceAudio(catalog, row, readViewerBytes, makeBuffer);
   return { ...result, buffer: result.tracks?.Original?.buffer };
 }

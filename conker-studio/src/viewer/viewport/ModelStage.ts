@@ -52,36 +52,39 @@ function viewportMarkup(i = 0, comparison = false) {
 }
 function currentTitle() {
   const id = viewerState.id,
-    m = viewerModel(),
+    model = viewerModel(),
     sub = modelVariant(id),
-    on = viewerState.stars.has(id);
-  return `<div class="modelTitle"><div><h1 title="${escapeHtml(modelTooltip(id))}">${escapeHtml(modelTitle(id))}</h1>${viewerButton("star:" + id, "star", on ? "Unstar this model" : "Star this model", "star", pressedAttribute(on)) + viewerButton("details:model", "pen", "Edit model details", "editName")}</div>
- <div class="meta">${sub && !sub.startsWith("segment ") ? "<span>" + escapeHtml(sub[0].toUpperCase() + sub.slice(1)) + "</span>" : ""}${modelIdCaption(id)}<span>${formatNumber(m.tris)} tris</span></div></div>`;
+    isStarred = viewerState.stars.has(id);
+  return `<div class="modelTitle"><div><h1 title="${escapeHtml(modelTooltip(id))}">${escapeHtml(modelTitle(id))}</h1>${viewerButton("star:" + id, "star", isStarred ? "Unstar this model" : "Star this model", "star", pressedAttribute(isStarred)) + viewerButton("details:model", "pen", "Edit model details", "editName")}</div>
+ <div class="meta">${sub && !sub.startsWith("segment ") ? "<span>" + escapeHtml(sub[0].toUpperCase() + sub.slice(1)) + "</span>" : ""}${modelIdCaption(id)}<span>${formatNumber(model.tris)} tris</span></div></div>`;
 }
 function partBadge() {
   if (viewerState.part < 0) return visibilityBadge();
-  const p = viewerModel().parts[viewerState.part],
-    n =
-      p.texture < 0
+  const part = viewerModel().parts[viewerState.part],
+    count =
+      part.texture < 0
         ? 0
         : allModelIds().filter((id) =>
-            modelCatalog.items[id].tex?.includes(p.texture),
+            modelCatalog.items[id].tex?.includes(part.texture),
           ).length;
   const uses =
-    n > 1 &&
+    count > 1 &&
     (reviewState.tab !== "texture" ||
       compactLayout.matches ||
       viewerState.focus)
       ? viewerButton(
-          "uses:" + p.texture,
+          "uses:" + part.texture,
           "search",
-          "Find all " + formatNumber(n) + " models using texture " + p.texture,
+          "Find all " +
+            formatNumber(count) +
+            " models using texture " +
+            part.texture,
           "glass usage",
           "",
-          "Used by " + formatNumber(n) + " models",
+          "Used by " + formatNumber(count) + " models",
         )
       : "";
-  return `<button class="partBadge" data-do="part:-1" aria-label="Show whole model" title="Return to the whole model">${viewerIcon("parts", 16)}${escapeHtml(partName())}<span>${partMeta(p)}</span>${viewerIcon("close", 15)}</button>${uses}`;
+  return `<button class="partBadge" data-do="part:-1" aria-label="Show whole model" title="Return to the whole model">${viewerIcon("parts", 16)}${escapeHtml(partName())}<span>${partMeta(part)}</span>${viewerIcon("close", 15)}</button>${uses}`;
 }
 function modelStage() {
   return `<section class="stage" aria-label="3D inspector">

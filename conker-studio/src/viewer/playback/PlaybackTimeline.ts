@@ -13,13 +13,13 @@ import { isFilmstripOpen } from "./MotionFilmstrip.ts";
 import { loopRangeIndicator } from "./PlaybackLoopDialog.ts";
 import { displayMotion } from "./motionSearch.ts";
 
-function timelineTicks(count: number, w = 480) {
-  const slots = clamp(Math.floor(w / 42), 2, 14);
+function timelineTicks(count: number, width = 480) {
+  const slots = clamp(Math.floor(width / 42), 2, 14);
   const step =
     [
       1, 2, 5, 10, 15, 20, 25, 30, 50, 75, 100, 150, 200, 250, 500, 1000, 2000,
       5000,
-    ].find((n) => count / n <= slots) || Math.ceil(count / slots);
+    ].find((interval) => count / interval <= slots) || Math.ceil(count / slots);
   const labels = [1];
   for (let tick = step; tick < count; tick += step)
     if (tick - 1 > step * 0.55 && count - tick >= step * 0.7) labels.push(tick);
@@ -32,16 +32,16 @@ function timelineTicks(count: number, w = 480) {
     .join("");
 }
 function playbackTimeline() {
-  const m = viewerModel(),
+  const model = viewerModel(),
     clip = viewerState.clip,
     i = clip?.n ?? -1;
-  if (!m.rec.clips.length)
+  if (!model.rec.clips.length)
     return `<footer class="still">${viewerIcon("cube")} <strong>Static model</strong><span>No animation clips</span></footer>`;
   const count = clip?.frames ?? 1;
   const ticks = timelineTicks(count);
   return `<footer class="timeline" aria-label="Animation">
  <div class="transport">
- <div class="clipTools"><button class="clip" data-do="clips" aria-expanded="${!!isFilmstripOpen()}" title="Browse ${m.rec.clips.length} animations" aria-label="Browse animations, ${escapeHtml(displayMotion(m, i))}">${viewerIcon("film", 17)}<span>${escapeHtml(displayMotion(m, i))}</span>${viewerIcon(isFilmstripOpen() ? "up" : "down", 15)}</button>
+ <div class="clipTools"><button class="clip" data-do="clips" aria-expanded="${!!isFilmstripOpen()}" title="Browse ${model.rec.clips.length} animations" aria-label="Browse animations, ${escapeHtml(displayMotion(model, i))}">${viewerIcon("film", 17)}<span>${escapeHtml(displayMotion(model, i))}</span>${viewerIcon(isFilmstripOpen() ? "up" : "down", 15)}</button>
  ${clip ? viewerButton("details:clip", "pen", "Edit animation details", "editClip") : ""}</div>
  <div class="playback">
  ${viewerButton("step:-1", "prev", "Previous frame") + viewerButton("play", viewerState.playing ? "pause" : "play", viewerState.playing ? "Pause" : "Play", "play") + viewerButton("step:1", "next", "Next frame")}
@@ -62,24 +62,28 @@ function playbackTimeline() {
 }
 
 function updateRuler() {
-  const r = $(".ticks");
-  if (viewerState.clip && r)
-    r.innerHTML = timelineTicks(viewerState.clip.frames, r.clientWidth);
+  const element = $(".ticks");
+  if (viewerState.clip && element)
+    element.innerHTML = timelineTicks(
+      viewerState.clip.frames,
+      element.clientWidth,
+    );
 }
 
 function updatePlaybackTime() {
   if (!viewerState.clip || !$("#scrub")) return;
-  const val = viewerState.frame + 1;
-  $("#scrub").value = String(val);
+  const displayFrame = viewerState.frame + 1;
+  $("#scrub").value = String(displayFrame);
   $("#scrub").style.setProperty(
     "--percent",
     (viewerState.frame / Math.max(1, viewerState.clip.frames - 1)) * 100 + "%",
   );
   $("#scrub").setAttribute(
     "aria-valuetext",
-    "Frame " + val + " of " + viewerState.clip.frames,
+    "Frame " + displayFrame + " of " + viewerState.clip.frames,
   );
-  if (document.activeElement !== $("#frame")) $("#frame").value = String(val);
+  if (document.activeElement !== $("#frame"))
+    $("#frame").value = String(displayFrame);
   if (viewerState.page === "animation") updateCurves();
 }
 

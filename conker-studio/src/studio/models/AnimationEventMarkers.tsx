@@ -3,14 +3,14 @@ import { createPortal } from "react-dom";
 import { modelViewer } from "../desktopViewer.ts";
 
 export function AnimationEventMarkers() {
-  const c = useStudio(),
-    r = c.selected,
+  const studio = useStudio(),
+    row = studio.selected,
     ruler = document.querySelector("#desk .ruler"),
     count = Number(ruler?.querySelector("input")?.max);
-  if (!ruler || !r?.events || !count) return null;
+  if (!ruler || !row?.events || !count) return null;
   // Events often share a frame. One marker each would cover the timeline.
-  const eventsByTime = new Map<number, typeof r.events>();
-  for (const event of r.events) {
+  const eventsByTime = new Map<number, typeof row.events>();
+  for (const event of row.events) {
     const events = eventsByTime.get(event.time) ?? [];
     eventsByTime.set(event.time, [...events, event]);
   }
@@ -22,7 +22,7 @@ export function AnimationEventMarkers() {
           "Time " +
           time +
           " · " +
-          events.map((e) => e.meaning + " " + e.arg).join(", ");
+          events.map((event) => event.meaning + " " + event.arg).join(", ");
         return (
           <button
             type="button"
@@ -34,7 +34,7 @@ export function AnimationEventMarkers() {
             title={title}
             onClick={() => {
               modelViewer().seek(time);
-              c.open("events");
+              studio.open("events");
             }}
           >
             ◆

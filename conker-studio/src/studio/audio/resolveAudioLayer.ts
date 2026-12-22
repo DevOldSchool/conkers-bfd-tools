@@ -5,7 +5,7 @@ export function resolveAudioLayer(studio: StudioController, asset: Asset) {
   const tab = studio.tab,
     candidate =
       studio.edited[asset.id] ||
-      studio.edited[studio.cat.audioSource(asset.id)?.id ?? asset.id],
+      studio.edited[studio.catalog.audioSource(asset.id)?.id ?? asset.id],
     project = candidate?.trim ? candidate : undefined;
   const layer =
     tab.audioLayer === "Original"

@@ -41,8 +41,8 @@ function modelNameSource(id: string) {
         formattedModelId(source);
 }
 
-function modelPartName(m: ViewerModel, p: MeshPart) {
-  if (m.id === scytheCharacterId || m.id === scythePropId) {
+function modelPartName(model: ViewerModel, part: MeshPart) {
+  if (model.id === scytheCharacterId || model.id === scythePropId) {
     const hint: Record<number, string> = {
       1693: "Scythe blade",
       1701: "Scythe handle",
@@ -54,21 +54,21 @@ function modelPartName(m: ViewerModel, p: MeshPart) {
       1697: "Fingers",
       1698: "Hand",
     };
-    if (hint[p.texture]) return hint[p.texture];
+    if (hint[part.texture]) return hint[part.texture];
   }
-  return "Part " + padNumber(p.index + 1);
+  return "Part " + padNumber(part.index + 1);
 }
 
-function defaultClipName(m: ModelRoutes, i: number) {
-  if (i === -1) return "Bind pose";
-  const key = m.clips[i] || "";
+function defaultClipName(model: ModelRoutes, clipIndex: number) {
+  if (clipIndex === -1) return "Bind pose";
+  const key = model.clips[clipIndex] || "";
   if (key.endsWith("_preview"))
     return "Archive preview " + key.match(/pair_(\d+)/)![1];
   return (
     "Clip " +
     (key.match(/anim_(\d+)/)?.[1] ??
       key.match(/pair_(\d+)/)?.[1] ??
-      padNumber(i, 4))
+      padNumber(clipIndex, 4))
   );
 }
 

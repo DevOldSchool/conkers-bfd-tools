@@ -41,16 +41,16 @@ export function AssetThumbnail({
       }
 
       // A missing preview should leave the asset selectable.
-      let src: string | null = null;
+      let imageUrl: string | null = null;
       try {
         const texture = await modelViewer().texture(image);
-        src = texture?.src || null;
+        imageUrl = texture?.src || null;
       } catch {
         // Fall through to the same placeholder as a missing texture.
       }
 
       if (active) {
-        setPreview({ image, src });
+        setPreview({ image, src: imageUrl });
       }
     });
     observer.observe(element);

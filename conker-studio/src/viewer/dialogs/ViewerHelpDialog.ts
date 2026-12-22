@@ -77,7 +77,7 @@ function showViewerHelp() {
   ];
   openViewerDialog(
     "Controls and shortcuts",
-    `<p>Drag the axis gizmo to orbit. Click an axis to align the camera. The camera button also has directional controls and a grid opacity slider.</p>${groups.map(([title, rows]) => `<h3>${title}</h3>${rows.map(([k, v]) => `<div class="helpRow"><span>${k}</span><kbd>${v}</kbd></div>`).join("")}`).join("")}<div class="actions">${viewerButton("resetPanels", "reset", "Reset panel sizes", "soft", "", "Reset panel sizes")}</div><p>Focus the viewport for surface and animation shortcuts. In Animation, select a joint on the model or in the skeleton. Drag across its local curve to inspect a frame. Choose Shared to find the characters and clip IDs for a motion.</p>`,
+    `<p>Drag the axis gizmo to orbit. Click an axis to align the camera. The camera button also has directional controls and a grid opacity slider.</p>${groups.map(([title, rows]) => `<h3>${title}</h3>${rows.map(([keys, description]) => `<div class="helpRow"><span>${keys}</span><kbd>${description}</kbd></div>`).join("")}`).join("")}<div class="actions">${viewerButton("resetPanels", "reset", "Reset panel sizes", "soft", "", "Reset panel sizes")}</div><p>Focus the viewport for surface and animation shortcuts. In Animation, select a joint on the model or in the skeleton. Drag across its local curve to inspect a frame. Choose Shared to find the characters and clip IDs for a motion.</p>`,
   );
 }
 

@@ -5,12 +5,12 @@ import type { StudioController } from "./StudioController.ts";
 export function createTexturePacks(studio: StudioController) {
   async function relinkTexturePacks(project: Project) {
     for (const id of project.packs) {
-      if (id === studio.cat.pack) continue;
+      if (id === studio.catalog.pack) continue;
       try {
         const layer = await invoke<Layer>("attach_pack", { id });
-        studio.cat.layers.add(layer);
+        studio.catalog.layers.add(layer);
       } catch {
-        studio.cat.layers.local.delete(id);
+        studio.catalog.layers.local.delete(id);
         studio.issues.unshift(
           "Missing or changed pack " +
             id.slice(0, 12) +
@@ -32,7 +32,7 @@ export function createTexturePacks(studio: StudioController) {
       studio.update();
     }
     if (!pack) return false;
-    studio.cat.layers.add(pack);
+    studio.catalog.layers.add(pack);
     studio.layerStamp = null;
     if (studio.project?.packs.includes(pack.id)) {
       studio.refreshProjectViews();
@@ -41,8 +41,8 @@ export function createTexturePacks(studio: StudioController) {
       return true;
     }
     return setPackOrder(
-      [pack.id, ...studio.cat.layers.order.filter((id) => id !== pack.id)],
-      studio.cat.layers.disabled,
+      [pack.id, ...studio.catalog.layers.order.filter((id) => id !== pack.id)],
+      studio.catalog.layers.disabled,
     );
   }
   async function setPackOrder(order: string[], disabled: string[]) {

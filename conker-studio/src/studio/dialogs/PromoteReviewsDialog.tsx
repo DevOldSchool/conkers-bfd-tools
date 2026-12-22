@@ -9,7 +9,7 @@ import { routeId } from "../catalog.ts";
 // The desktop reads the existing viewer's personal review store only when
 // this dialog opens. The server never reads local viewer preferences.
 export function PromoteReviewsDialog() {
-  const c = useStudio(),
+  const studio = useStudio(),
     [selected, choose] = useState<string[]>([]),
     [query, filter] = useState("");
   const list = modelViewer()
@@ -17,7 +17,7 @@ export function PromoteReviewsDialog() {
     .flatMap(([key, value]) => {
       const [model, clip] = key.split("/");
       const id = clip ? routeId(model, clip) : "model:" + model;
-      if (!c.cat.records.has(id)) return [];
+      if (!studio.catalog.records.has(id)) return [];
       return [{ id, value }];
     });
   const visible = list.filter(({ id, value }) =>
@@ -27,7 +27,7 @@ export function PromoteReviewsDialog() {
       .includes(query.toLowerCase()),
   );
   const pending = list.filter(({ id }) => selected.includes(id));
-  const changed = pending.filter(({ id }) => c.project?.reviews?.[id]);
+  const changed = pending.filter(({ id }) => studio.project?.reviews?.[id]);
   return (
     <>
       <p>
@@ -46,7 +46,7 @@ export function PromoteReviewsDialog() {
             placeholder="Filter names, tags or IDs"
             aria-label="Filter personal details"
             value={query}
-            onChange={(e) => filter(e.target.value)}
+            onChange={(event) => filter(event.target.value)}
           />
           <div className="review-selection-list">
             {visible.map(({ id, value }) => (
@@ -59,7 +59,7 @@ export function PromoteReviewsDialog() {
                   choose(
                     checked
                       ? [...selected, id]
-                      : selected.filter((k) => k !== id),
+                      : selected.filter((selectedId) => selectedId !== id),
                   )
                 }
               >
@@ -80,10 +80,10 @@ export function PromoteReviewsDialog() {
           )}
           <Button
             primary
-            disabled={c.busy || c.readOnly || !pending.length}
+            disabled={studio.busy || studio.readOnly || !pending.length}
             onClick={async () => {
               if (
-                await c.edit(
+                await studio.edit(
                   "Promote personal details",
                   pending.map(({ id, value }) => ({
                     target: "review:" + id,
@@ -91,7 +91,7 @@ export function PromoteReviewsDialog() {
                   })),
                 )
               )
-                c.open("changes");
+                studio.open("changes");
             }}
           >
             Copy to project · {pending.length}

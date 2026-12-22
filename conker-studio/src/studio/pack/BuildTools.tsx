@@ -36,31 +36,31 @@ function InstallSteps() {
 }
 
 export function BuildTools() {
-  const c = useStudio(),
-    p = c.project,
-    preview = p && plan(c.cat, p, c.tab.config),
+  const studio = useStudio(),
+    project = studio.project,
+    preview = project && plan(studio.catalog, project, studio.tab.config),
     errors = preview?.errors || ["Create or open a project"],
-    isBuilt = c.packages.buildHistory.some(
-      (x) =>
-        x.project === p?.id &&
-        x.configuration === c.tab.config &&
-        x.revision === p.revision,
+    isBuilt = studio.packages.buildHistory.some(
+      (entry) =>
+        entry.project === project?.id &&
+        entry.configuration === studio.tab.config &&
+        entry.revision === project.revision,
     );
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <h4>Preflight</h4>
       <h2>{errors.length ? "Build blocked" : "Ready to build"}</h2>
-      {errors.map((x, i) => (
+      {errors.map((message, i) => (
         <p key={i} className="warning-message">
-          {x}
+          {message}
         </p>
       ))}
       {preview && !errors.length && (
         <>
           <PropertyRow label="Images">{preview.files.length}</PropertyRow>
           <PropertyRow label="Output">
-            {packageName(p, c.tab.config)}
+            {packageName(project, studio.tab.config)}
           </PropertyRow>
           <p>Inputs validated · No target conflicts</p>
         </>
@@ -68,8 +68,8 @@ export function BuildTools() {
       <Button
         primary
         icon="Package"
-        disabled={!!errors.length || !!c.job || c.busy}
-        onClick={() => c.packages.buildPackage()}
+        disabled={!!errors.length || !!studio.job || studio.busy}
+        onClick={() => studio.packages.buildPackage()}
       >
         Build package…
       </Button>
@@ -80,27 +80,27 @@ export function BuildTools() {
         ref={input}
         hidden
         accept=".rtz"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
+        onChange={(event) => {
+          const file = event.target.files?.[0];
           if (!file) return;
-          e.target.value = "";
-          c.run(() => c.packages.verifyPackage(file));
+          event.target.value = "";
+          studio.run(() => studio.packages.verifyPackage(file));
         }}
       />
       <Button
-        disabled={!!errors.length || !!c.job || c.busy}
+        disabled={!!errors.length || !!studio.job || studio.busy}
         onClick={() => input.current?.click()}
       >
         Verify existing package…
       </Button>
-      {!c.secondary && (
-        <Button onClick={() => c.open("runtime")}>Recomp playtest…</Button>
+      {!studio.secondary && (
+        <Button onClick={() => studio.open("runtime")}>Recomp playtest…</Button>
       )}
-      {c.job && (
+      {studio.job && (
         <>
-          <p>{c.job.label}</p>
-          {c.job.controller && (
-            <Button onClick={() => c.job?.controller?.abort()}>
+          <p>{studio.job.label}</p>
+          {studio.job.controller && (
+            <Button onClick={() => studio.job?.controller?.abort()}>
               Cancel build
             </Button>
           )}

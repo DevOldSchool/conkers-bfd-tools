@@ -20,39 +20,40 @@ function pausePlayback() {
   window.studio?.stopCues?.();
   viewerState.playing = false;
   viewerRequests.playback++;
-  const b = $(".play");
-  if (b) {
-    b.innerHTML = viewerIcon("play");
-    b.setAttribute("aria-label", "Play");
-    b.title = "Play";
+  const element = $(".play");
+  if (element) {
+    element.innerHTML = viewerIcon("play");
+    element.setAttribute("aria-label", "Play");
+    element.title = "Play";
   }
   scheduleViewportRender();
 }
 
-async function selectAnimationClip(i: number) {
-  const m = viewerModel(),
+async function selectAnimationClip(clipIndex: number) {
+  const model = viewerModel(),
     token = ++viewerRequests.clip;
   pausePlayback();
   const fromCanvas = document.activeElement?.matches("canvas");
   try {
-    const c = await loadAnimationClip(m, i);
-    if (token !== viewerRequests.clip || m !== viewerState.model) return false;
+    const clip = await loadAnimationClip(model, clipIndex);
+    if (token !== viewerRequests.clip || model !== viewerState.model)
+      return false;
     const sameMotion =
       viewerState.page === "animation" &&
-      c &&
+      clip &&
       viewerState.clip &&
-      m.rec.clips[i] === m.rec.clips[viewerState.clip.n];
-    viewerState.clip = c;
+      model.rec.clips[clipIndex] === model.rec.clips[viewerState.clip.n];
+    viewerState.clip = clip;
     if (!sameMotion) {
       viewerState.frame = 0;
       reviewState.loop = null;
     }
     if (viewerState.page !== "animation")
-      viewerState.cam = makeCamera(m, currentGeometry(), viewerState.part);
+      viewerState.cam = makeCamera(model, currentGeometry(), viewerState.part);
     viewerState.wholeCam = null;
     renderViewerLayout();
     if (fromCanvas) $("canvas")?.focus({ preventScroll: true });
-    announce(clipName(m, i) + " selected");
+    announce(clipName(model, clipIndex) + " selected");
     return true;
   } catch {
     showNotice("This clip could not be read. Try another clip.");
@@ -81,36 +82,37 @@ async function playAnimation() {
     viewerState.frame,
     viewerState.speed,
   );
-  const b = $(".play");
-  if (b) {
-    b.innerHTML = viewerIcon("pause");
-    b.setAttribute("aria-label", "Pause");
-    b.title = "Pause";
+  const element = $(".play");
+  if (element) {
+    element.innerHTML = viewerIcon("pause");
+    element.setAttribute("aria-label", "Pause");
+    element.title = "Pause";
   }
   const token = ++viewerRequests.playback;
-  let t = performance.now(),
-    acc = 0;
+  let previous = performance.now(),
+    pendingFrames = 0;
   const advance = (now: number) => {
     if (!viewerState.playing || viewerRequests.playback !== token) return;
-    acc += Math.min(180, now - t) * 0.03 * viewerState.speed;
-    t = now;
-    const n = Math.floor(acc);
-    acc -= n;
-    if (n > 0) {
+    pendingFrames += Math.min(180, now - previous) * 0.03 * viewerState.speed;
+    previous = now;
+    const steps = Math.floor(pendingFrames);
+    pendingFrames -= steps;
+    if (steps > 0) {
       const from = viewerState.frame;
-      viewerState.frame += n;
-      const [a, b] = loopBounds();
-      if (viewerState.frame > b) {
+      viewerState.frame += steps;
+      const [start, end] = loopBounds();
+      if (viewerState.frame > end) {
         if (viewerState.loop)
-          viewerState.frame = a + ((viewerState.frame - a) % (b - a + 1));
+          viewerState.frame =
+            start + ((viewerState.frame - start) % (end - start + 1));
         else {
-          viewerState.frame = b;
+          viewerState.frame = end;
           pausePlayback();
         }
       }
       if (viewerState.playing)
         window.studio?.advanceCues?.(
-          viewerState.frame < from ? a : from + 0.00001,
+          viewerState.frame < from ? start : from + 0.00001,
           viewerState.frame,
           viewerState.speed,
         );

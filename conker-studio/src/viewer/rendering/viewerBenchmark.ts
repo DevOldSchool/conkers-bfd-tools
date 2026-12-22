@@ -18,20 +18,20 @@ import type { ViewerCatalog } from "../viewerTypes.ts";
 import { scheduleViewportRender } from "./renderViewport.ts";
 
 let samples: number[][] | null = null;
-function showLoadTime(lib: ViewerCatalog) {
-  if (!lib.fresh || !viewerState.model) return;
+function showLoadTime(catalog: ViewerCatalog) {
+  if (!catalog.fresh || !viewerState.model) return;
   requestAnimationFrame(() =>
     requestAnimationFrame(async () => {
-      const duration = (performance.now() - (lib.started || 0)) / 1000;
+      const duration = (performance.now() - (catalog.started || 0)) / 1000;
       // Automatic imports begin before WebView creation. Use the native
       // startup clock for those, and the button timestamp for manual loads.
       const elapsed = await window.nativeViewer.report({
         fresh: true,
         models: allModelIds().length,
         first: viewerState.id,
-        source: lib.source,
+        source: catalog.source,
       });
-      const seconds = lib.started ? duration : elapsed;
+      const seconds = catalog.started ? duration : elapsed;
       showNotice(
         "Fresh load · " +
           formatNumber(allModelIds().length) +
@@ -46,9 +46,12 @@ function showLoadTime(lib: ViewerCatalog) {
 async function benchmarkViewer() {
   const next = () => new Promise(requestAnimationFrame),
     report = window.nativeViewer.report;
-  const stats = (a: number[]) => {
-    a.sort((a, b) => a - b);
-    return [a[Math.floor(a.length / 2)], a[Math.ceil(a.length * 0.95) - 1]];
+  const stats = (samples: number[]) => {
+    samples.sort((a, b) => a - b);
+    return [
+      samples[Math.floor(samples.length / 2)],
+      samples[Math.ceil(samples.length * 0.95) - 1],
+    ];
   };
   await next();
   await report({
@@ -71,13 +74,13 @@ async function benchmarkViewer() {
       previous = viewerState.frame,
       change = last;
     for (let i = 0; i < 224; i++) {
-      const t = await next();
-      intervals.push(t - last);
-      last = t;
+      const timestamp = await next();
+      intervals.push(timestamp - last);
+      last = timestamp;
       if (previous !== viewerState.frame) {
-        changes.push(t - change);
+        changes.push(timestamp - change);
         previous = viewerState.frame;
-        change = t;
+        change = timestamp;
       }
     }
     const timings = samples;
@@ -88,19 +91,22 @@ async function benchmarkViewer() {
         viewerState.page !== page ||
         playing !== viewerRequests.playback ||
         !viewerState.playing,
-      buffers: $$(".scene canvas").map((c) => [c.width, c.height]),
+      buffers: $$(".scene canvas").map((canvas) => [
+        canvas.width,
+        canvas.height,
+      ]),
       interval: stats(intervals),
-      over25: intervals.filter((t) => t > 25).length,
+      over25: intervals.filter((interval) => interval > 25).length,
       changes: changes.length,
       clipInterval: stats(changes.slice(1)),
-      pose: stats(timings.map((a) => a[0])),
-      submit: stats(timings.map((a) => a[1])),
+      pose: stats(timings.map((timing) => timing[0])),
+      submit: stats(timings.map((timing) => timing[1])),
     });
     pausePlayback();
     seekFrame(8);
     await next();
   }
-  await new Promise((r) => setTimeout(r, 3000));
+  await new Promise((resolve) => setTimeout(resolve, 3000));
   switchViewerPage("studio");
   for (const id of [
     "01-0059-00",
@@ -113,7 +119,7 @@ async function benchmarkViewer() {
     await selectModel(id);
     await next();
     await next();
-    const blade = viewerModel().parts.find((p) => isBlade(id, p));
+    const blade = viewerModel().parts.find((part) => isBlade(id, part));
     await report({
       id: viewerState.id,
       switchMs: performance.now() - begin,
@@ -129,11 +135,11 @@ async function benchmarkViewer() {
     });
     if (id === scytheCharacterId && blade) {
       selectModelPart(blade.index);
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       viewerState.alpha = "mask";
       viewerState.wire = true;
       scheduleViewportRender();
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       viewerState.alpha = "cutout";
       viewerState.wire = false;
     }

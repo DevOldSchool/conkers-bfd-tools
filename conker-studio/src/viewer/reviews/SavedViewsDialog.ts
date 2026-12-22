@@ -55,7 +55,7 @@ function viewSnapshot(name: string): SavedViewerView {
     id,
     part,
     page,
-    cam,
+    cam: camera,
     frame,
     clip,
     grid,
@@ -84,7 +84,7 @@ function viewSnapshot(name: string): SavedViewerView {
     radius,
     distance,
     perspectiveExtent,
-  } = cam!;
+  } = camera!;
   return {
     name,
     id,
@@ -130,59 +130,69 @@ function viewSnapshot(name: string): SavedViewerView {
     channel: reviewState.channel,
   };
 }
-function isValidSavedView(v: SavedViewerView) {
-  const seq = (a: unknown, n: number) =>
-    Array.isArray(a) && a.length === n && a.every(Number.isFinite);
-  const c = v?.cam;
+function isValidSavedView(view: SavedViewerView) {
+  const isNumberList = (value: unknown, length: number) =>
+    Array.isArray(value) &&
+    value.length === length &&
+    value.every(Number.isFinite);
+  const camera = view?.cam;
   return !!(
-    isId(v?.id) &&
-    clean(v.name, 80) &&
-    c &&
-    seq(c.center, 3) &&
-    seq(c.extent, 2) &&
-    seq(c.perspectiveExtent, 2) &&
+    isId(view?.id) &&
+    clean(view.name, 80) &&
+    camera &&
+    isNumberList(camera.center, 3) &&
+    isNumberList(camera.extent, 2) &&
+    isNumberList(camera.perspectiveExtent, 2) &&
     [
-      c.zoom,
-      c.radius,
-      c.distance,
-      c.yaw,
-      c.pitch,
-      c.x,
-      c.y,
-      v.gridAlpha,
-      v.wipe,
-      v.speed,
+      camera.zoom,
+      camera.radius,
+      camera.distance,
+      camera.yaw,
+      camera.pitch,
+      camera.x,
+      camera.y,
+      view.gridAlpha,
+      view.wipe,
+      view.speed,
     ].every(Number.isFinite) &&
-    c.zoom > 0 &&
-    c.radius > 0 &&
-    c.distance > 0 &&
-    [v.part, v.frame, v.tex].every(Number.isInteger) &&
-    (v.clip === null || typeof v.clip === "string") &&
-    views.some(([key]) => key === v.page) &&
-    ["studio", "checker", "dark", "light"].includes(v.bg) &&
-    ["auto", "show", "hide", "tint"].includes(v.back) &&
-    ["cutout", "opaque", "mask"].includes(v.alpha) &&
-    ["side", "wipe"].includes(v.layout) &&
-    ["display", "parts", "texture"].includes(v.tab) &&
-    ["original", "hd"].includes(v.layer) &&
-    ["alpha", "color"].includes(v.channel) &&
-    [v.uv, v.loop, v.hd, v.grid, v.perspective, v.wire, v.untextured].every(
-      (x) => typeof x === "boolean",
+    camera.zoom > 0 &&
+    camera.radius > 0 &&
+    camera.distance > 0 &&
+    [view.part, view.frame, view.tex].every(Number.isInteger) &&
+    (view.clip === null || typeof view.clip === "string") &&
+    views.some(([key]) => key === view.page) &&
+    ["studio", "checker", "dark", "light"].includes(view.bg) &&
+    ["auto", "show", "hide", "tint"].includes(view.back) &&
+    ["cutout", "opaque", "mask"].includes(view.alpha) &&
+    ["side", "wipe"].includes(view.layout) &&
+    ["display", "parts", "texture"].includes(view.tab) &&
+    ["original", "hd"].includes(view.layer) &&
+    ["alpha", "color"].includes(view.channel) &&
+    [
+      view.uv,
+      view.loop,
+      view.hd,
+      view.grid,
+      view.perspective,
+      view.wire,
+      view.untextured,
+    ].every((flag) => typeof flag === "boolean") &&
+    Array.isArray(view.sides) &&
+    view.sides.length === 2 &&
+    view.sides.every((side) =>
+      comparisonOptions.some(
+        (option) => option[0] === side && side !== "preview",
+      ),
     ) &&
-    Array.isArray(v.sides) &&
-    v.sides.length === 2 &&
-    v.sides.every((k) =>
-      comparisonOptions.some((a) => a[0] === k && k !== "preview"),
+    [view.hidden, view.marked].every(
+      (indices) => Array.isArray(indices) && indices.every(Number.isInteger),
     ) &&
-    [v.hidden, v.marked].every(
-      (a) => Array.isArray(a) && a.every(Number.isInteger),
-    ) &&
-    ["all", "isolate", "ghost"].includes(v.vis) &&
-    (v.range === null ||
-      (seq(v.range, 2) &&
-        v.range.every(Number.isInteger) &&
-        v.range[0] >= 0 &&
-        v.range[0] <= v.range[1]))
+    ["all", "isolate", "ghost"].includes(view.vis) &&
+    (view.range === null ||
+      (isNumberList(view.range, 2) &&
+        view.range.every(Number.isInteger) &&
+        view.range[0] >= 0 &&
+        view.range[0] <= view.range[1]))
   );
 }
 function showSavedViewsDialog() {
@@ -212,23 +222,23 @@ function showSavedViewsDialog() {
  <div class="savedList">${
    reviewState.saved.length
      ? reviewState.saved
-         .map((v, i) => {
-           const exists = Object.hasOwn(modelCatalog.items, v.id);
+         .map((view, i) => {
+           const exists = Object.hasOwn(modelCatalog.items, view.id);
            return savedRow(
-             v.id,
+             view.id,
              "restoreView:" + i,
-             clean(v.name, 80),
+             clean(view.name, 80),
              exists
-               ? modelTitle(v.id) +
+               ? modelTitle(view.id) +
                    " · " +
-                   (v.perspective ? "Perspective" : "Orthographic") +
-                   (v.clip ? " · Frame " + (v.frame + 1) : "")
-               : "Open the library for " + formattedModelId(v.id),
+                   (view.perspective ? "Perspective" : "Orthographic") +
+                   (view.clip ? " · Frame " + (view.frame + 1) : "")
+               : "Open the library for " + formattedModelId(view.id),
              exists,
              viewerButton(
                "deleteView:" + i,
                "trash",
-               "Remove " + clean(v.name, 80),
+               "Remove " + clean(view.name, 80),
              ),
            );
          })
@@ -251,13 +261,13 @@ function showSavedViewsDialog() {
 }
 function savedRow(
   id: string,
-  cmd: string,
+  command: string,
   name: string,
   meta: string,
   available = true,
   extra = "",
 ) {
-  return `<div class="savedRow"><button class="restoreView" data-do="${cmd}" ${available ? "" : "disabled"}><span class="thumb" ${available ? 'data-thumb="' + id + '"' : ""}>${!available ? viewerIcon("folder") : ""}</span><span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span>${extra ? "" : viewerIcon("right", 15)}</button>${extra}</div>`;
+  return `<div class="savedRow"><button class="restoreView" data-do="${command}" ${available ? "" : "disabled"}><span class="thumb" ${available ? 'data-thumb="' + id + '"' : ""}>${!available ? viewerIcon("folder") : ""}</span><span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span>${extra ? "" : viewerIcon("right", 15)}</button>${extra}</div>`;
 }
 function saveCurrentView() {
   refreshLocalReviews();
@@ -278,25 +288,29 @@ function saveCurrentView() {
       : "Saved view for this session.",
   );
 }
-async function recallView(v: SavedViewerView, quiet = false) {
-  if (!isValidSavedView(v) || !Object.hasOwn(modelCatalog.items, v.id)) return;
+async function recallView(view: SavedViewerView, quiet = false) {
+  if (!isValidSavedView(view) || !Object.hasOwn(modelCatalog.items, view.id))
+    return;
   const req = ++viewerRequests.model;
   viewerRequests.clip++;
   pausePlayback();
   try {
-    const m = await loadViewerModel(v.id),
-      index = v.clip === null ? -1 : m.clips.indexOf(v.clip);
+    const model = await loadViewerModel(view.id),
+      index = view.clip === null ? -1 : model.clips.indexOf(view.clip);
     if (req !== viewerRequests.model) return;
-    if ((v.clip !== null && index < 0) || (v.part !== -1 && !m.parts[v.part]))
+    if (
+      (view.clip !== null && index < 0) ||
+      (view.part !== -1 && !model.parts[view.part])
+    )
       throw Error("Selection unavailable");
     const [clip] = await Promise.all([
-      loadAnimationClip(m, index),
-      loadHighResolutionTextures(m),
+      loadAnimationClip(model, index),
+      loadHighResolutionTextures(model),
     ]);
     if (req !== viewerRequests.model) return;
     closeViewerDialog();
     galleryReturn.selection = null;
-    resetInspectorTools(m);
+    resetInspectorTools(model);
     for (const key of [
       "id",
       "part",
@@ -315,33 +329,40 @@ async function recallView(v: SavedViewerView, quiet = false) {
       "loop",
       "speed",
     ] as const)
-      Object.assign(viewerState, { [key]: v[key] });
+      Object.assign(viewerState, { [key]: view[key] });
     Object.assign(viewerState, {
-      cam: JSON.parse(JSON.stringify(v.cam)),
-      sides: v.sides.slice(),
+      cam: JSON.parse(JSON.stringify(view.cam)),
+      sides: view.sides.slice(),
       focus: false,
       hover: -1,
       wholeCam: null,
       clip,
-      model: m,
-      frame: clamp(v.frame, 0, clip ? clip.frames - 1 : 0),
+      model,
+      frame: clamp(view.frame, 0, clip ? clip.frames - 1 : 0),
       query: "",
       bank: "all",
       filter: "all",
     });
     for (const key of ["vis", "tab", "tex", "layer", "uv", "channel"] as const)
-      Object.assign(reviewState, { [key]: v[key] });
-    reviewState.marked = new Set(v.marked.filter((n) => m.parts[n]));
-    reviewState.hidden = new Set(v.hidden.filter((n) => m.parts[n]));
-    if (reviewState.hidden.size >= m.parts.length) reviewState.hidden.clear();
+      Object.assign(reviewState, { [key]: view[key] });
+    reviewState.marked = new Set(
+      view.marked.filter((index) => model.parts[index]),
+    );
+    reviewState.hidden = new Set(
+      view.hidden.filter((index) => model.parts[index]),
+    );
+    if (reviewState.hidden.size >= model.parts.length)
+      reviewState.hidden.clear();
     reviewState.loop =
-      clip && v.range && v.range[1] < clip.frames ? v.range.slice() : null;
+      clip && view.range && view.range[1] < clip.frames
+        ? view.range.slice()
+        : null;
     reviewState.coverage = "all";
     reviewState.drawer = false;
-    if (v.page === "animation") resetInspection(v.inspection);
+    if (view.page === "animation") resetInspection(view.inspection);
     renderViewerLayout();
     revealChosen();
-    if (!quiet) showNotice("Opened “" + clean(v.name, 80) + "”");
+    if (!quiet) showNotice("Opened “" + clean(view.name, 80) + "”");
   } catch {
     if (req === viewerRequests.model) {
       closeViewerDialog();
@@ -373,8 +394,8 @@ async function exampleView(which: string) {
   await selectModel(id);
   if (viewerState.id !== id) return;
   if (blade) {
-    const p = viewerModel().parts.find((p) => isBlade(id, p));
-    if (p) selectModelPart(p.index);
+    const bladePart = viewerModel().parts.find((part) => isBlade(id, part));
+    if (bladePart) selectModelPart(bladePart.index);
   } else setCamera("under");
 }
 
@@ -383,50 +404,50 @@ function watchViews() {
   bookmarkObserver?.disconnect();
   bookmarkObserver = new IntersectionObserver(
     (entries) => {
-      for (const e of entries)
-        if (e.isIntersecting) {
-          bookmarkObserver.unobserve(e.target);
-          paintView(e.target as HTMLElement);
+      for (const entry of entries)
+        if (entry.isIntersecting) {
+          bookmarkObserver.unobserve(entry.target);
+          paintView(entry.target as HTMLElement);
         }
     },
     { root: $(".dialogBody", viewerDialog), rootMargin: "40px" },
   );
-  for (const el of $$(".thumb[data-thumb]", viewerDialog))
-    bookmarkObserver.observe(el);
+  for (const element of $$(".thumb[data-thumb]", viewerDialog))
+    bookmarkObserver.observe(element);
 }
-async function paintView(el: HTMLElement) {
-  const lib = modelCatalog,
-    id = el.dataset.thumb,
-    [action, arg] = el.closest("button")!.dataset.do!.split(":");
+async function paintView(element: HTMLElement) {
+  const catalog = modelCatalog,
+    id = element.dataset.thumb,
+    [action, arg] = element.closest("button")!.dataset.do!.split(":");
   const snapshot = action === "restoreView" ? reviewState.saved[+arg] : null;
   try {
-    const m = await loadViewerModel(id!);
-    if (!el.isConnected || lib !== modelCatalog) return;
-    const [, , k = 0, f = 6] = preset(id!);
+    const model = await loadViewerModel(id!);
+    if (!element.isConnected || catalog !== modelCatalog) return;
+    const [, , clipIndex = 0, frame = 6] = preset(id!);
     const i = snapshot
       ? snapshot.clip == null
         ? -1
-        : m.clips.indexOf(snapshot.clip)
-      : m.rec.clips.length
-        ? k
+        : model.clips.indexOf(snapshot.clip)
+      : model.rec.clips.length
+        ? clipIndex
         : -1;
     if (i < 0 && snapshot?.clip != null) throw Error("Clip unavailable");
     const [clip] = await Promise.all([
-      loadAnimationClip(m, i),
-      loadHighResolutionTextures(m),
+      loadAnimationClip(model, i),
+      loadHighResolutionTextures(model),
     ]);
-    if (!el.isConnected || lib !== modelCatalog) return;
+    if (!element.isConnected || catalog !== modelCatalog) return;
     const blade = arg === "blade",
       part =
         snapshot?.part ??
-        (blade ? m.parts.find((x) => isBlade(id!, x))?.index : -1);
+        (blade ? model.parts.find((part) => isBlade(id!, part))?.index : -1);
     const page = snapshot?.page || "studio";
-    if (part == null || (part !== -1 && !m.parts[part]))
+    if (part == null || (part !== -1 && !model.parts[part]))
       throw Error("Part unavailable");
-    const g = geometryOf(
-      m,
+    const pose = geometryOf(
+      model,
       clip,
-      clip ? clamp(snapshot?.frame ?? f, 0, clip.frames - 1) : 0,
+      clip ? clamp(snapshot?.frame ?? frame, 0, clip.frames - 1) : 0,
       part,
       {
         marked: new Set(snapshot?.marked),
@@ -435,9 +456,11 @@ async function paintView(el: HTMLElement) {
       },
       page,
     );
-    const cam =
+    const camera =
       snapshot?.cam ||
-      (blade ? makeCamera(m, g, part) : fitCamera(g, { yaw: 0, pitch: -48 }));
+      (blade
+        ? makeCamera(model, pose, part)
+        : fitCamera(pose, { yaw: 0, pitch: -48 }));
     const style: RenderOptions = snapshot || {
       hd: true,
       wire: blade,
@@ -456,7 +479,7 @@ async function paintView(el: HTMLElement) {
       const pane = document.createElement("canvas");
       pane.width = canvas.width / modes.length;
       pane.height = canvas.height;
-      drawSoftwareMesh(pane, g, cam, {
+      drawSoftwareMesh(pane, pose, camera, {
         hd: mode.hd,
         wire: mode.wire,
         untextured: mode.untextured,
@@ -468,9 +491,9 @@ async function paintView(el: HTMLElement) {
       ctx.drawImage(pane, index * pane.width, 0);
     }
     canvas.setAttribute("aria-hidden", "true");
-    el.replaceChildren(canvas);
+    element.replaceChildren(canvas);
   } catch {
-    if (el.isConnected) el.innerHTML = viewerIcon("cube", 18);
+    if (element.isConnected) element.innerHTML = viewerIcon("cube", 18);
   }
 }
 

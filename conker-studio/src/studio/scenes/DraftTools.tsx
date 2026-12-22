@@ -7,17 +7,17 @@ import type { Asset } from "../types.ts";
 import { transformProblem } from "../project.ts";
 
 export function DraftTools({ row, enabled }: { row: Asset; enabled: boolean }) {
-  const c = useStudio();
+  const studio = useStudio();
   function editMember(
     index: number,
     key: "position" | "rotation" | "scale",
     axis: number,
-    n: number,
+    value: number,
   ) {
-    const draft = structuredClone(c.edited[row.id]);
+    const draft = structuredClone(studio.edited[row.id]);
     if (!draft.members) throw Error("Missing draft members");
-    draft.members[index][key][axis] = n;
-    return c.edit("Change member " + (index + 1) + " " + key, [
+    draft.members[index][key][axis] = value;
+    return studio.edit("Change member " + (index + 1) + " " + key, [
       { target: row.id, value: draft },
     ]);
   }
@@ -28,29 +28,31 @@ export function DraftTools({ row, enabled }: { row: Asset; enabled: boolean }) {
         Preview only. Parent transforms use world space. Member transforms use
         local space.
       </p>
-      {row.members.map((m, i) => (
-        <details key={m.id}>
+      {row.members.map((member, i) => (
+        <details key={member.id}>
           <summary>
-            Member {i + 1} · {m.model}
+            Member {i + 1} · {member.model}
           </summary>
-          <small>{m.id}</small>
-          <AssetLink id={"model:" + m.model} />
+          <small>{member.id}</small>
+          <AssetLink id={"model:" + member.model} />
           {(["position", "rotation", "scale"] as const).map((key) => (
             <div key={key}>
               <PropertyRow label={"World " + key}>
                 {row.world[i][key].join(", ")}
               </PropertyRow>
-              {m[key].map((n, j) => (
-                <label key={j}>
-                  Local {key} {"XYZ"[j]}
+              {member[key].map((current, axis) => (
+                <label key={axis}>
+                  Local {key} {"XYZ"[axis]}
                   <NumberField
-                    label={`Local ${key} ${"XYZ"[j]}`}
+                    label={`Local ${key} ${"XYZ"[axis]}`}
                     disabled={!enabled}
                     step={key === "scale" ? 0.1 : 1}
-                    value={n}
+                    value={current}
                     problem={(value) => transformProblem(key, value)}
                     onCommit={(value) =>
-                      value === n ? undefined : editMember(i, key, j, value)
+                      value === current
+                        ? undefined
+                        : editMember(i, key, axis, value)
                     }
                   />
                 </label>
@@ -62,7 +64,7 @@ export function DraftTools({ row, enabled }: { row: Asset; enabled: boolean }) {
       {enabled && (
         <Button
           onClick={() =>
-            c.edit("Remove draft", [{ target: row.id, value: null }])
+            studio.edit("Remove draft", [{ target: row.id, value: null }])
           }
         >
           Remove draft

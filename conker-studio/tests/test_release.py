@@ -66,8 +66,8 @@ class ReleaseTest(unittest.TestCase):
         archive_source(self.studio, "0.1.0", decoder=fixture_decoder)
         with tarfile.open(next((self.studio / "packages").glob("*.tar.gz"))) as archive:
             names = archive.getnames()
-            self.assertTrue(any(n.endswith("/Cargo.toml") for n in names))
-            self.assertFalse(any(n.endswith("/scratch.txt") for n in names))
+            self.assertTrue(any(name.endswith("/Cargo.toml") for name in names))
+            self.assertFalse(any(name.endswith("/scratch.txt") for name in names))
             self.assertIn("Conker-Studio-0.1.0/mpg123-source/Makefile", names)
             self.assertIn("Conker-Studio-0.1.0/SECURITY.md", names)
             self.assertIn("Conker-Studio-0.1.0/.github/scripts/check_tree.py", names)

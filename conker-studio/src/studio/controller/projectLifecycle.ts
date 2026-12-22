@@ -92,7 +92,10 @@ export function createProjectLifecycle(studio: StudioController) {
   async function readProjectRevisions(
     selected: OpenedProjectFile,
   ): Promise<ProjectRevisions | null> {
-    const saved = await validateProject(studio.cat, JSON.parse(selected.data));
+    const saved = await validateProject(
+      studio.catalog,
+      JSON.parse(selected.data),
+    );
     if (!selected.snapshot) {
       return { saved, current: saved, hasUnusedRecovery: false };
     }
@@ -100,8 +103,8 @@ export function createProjectLifecycle(studio: StudioController) {
     let snapshot: Project;
     try {
       snapshot = await readRecovery(selected, saved);
-    } catch (e) {
-      const problem = e instanceof Error ? e : Error(String(e));
+    } catch (error) {
+      const problem = error instanceof Error ? error : Error(String(error));
       return { saved, current: saved, hasUnusedRecovery: true, problem };
     }
 
@@ -124,7 +127,7 @@ export function createProjectLifecycle(studio: StudioController) {
       "Recovery refers to a different saved file. Opening saved version.",
     );
     const snapshot = await validateProject(
-      studio.cat,
+      studio.catalog,
       recovery.project || recovery,
     );
     requireThat(
@@ -146,13 +149,13 @@ export function createProjectLifecycle(studio: StudioController) {
         hasUnusedRecovery ? "activateSaved" : "activate",
         disk,
       );
-    } catch (e) {
+    } catch (error) {
       // The previous project stays open, so its edits need a snapshot again.
       if (isDiscarding) {
         await persistProject("snapshot").catch(studio.fail);
       }
 
-      throw e;
+      throw error;
     }
   }
   function reportUnusedRecovery(kept?: string | null, problem?: Error) {
@@ -207,7 +210,7 @@ export function createProjectLifecycle(studio: StudioController) {
     if (action === "create") {
       const name = await studio.ask("name");
       if (typeof name !== "string" || !name) return false;
-      project = createProject(studio.cat, name);
+      project = createProject(studio.catalog, name);
     } else if (action === "copy") project = copyProject(studio.project!);
     studio.busy = true;
     studio.update();
@@ -240,7 +243,7 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.path = selected.path;
       const current = readOnly ? saved : revisions.current;
       await studio.texturePacks.relinkTexturePacks(current);
-      studio.session = new Session(studio.cat, current, saved);
+      studio.session = new Session(studio.catalog, current, saved);
       studio.affected = [];
       studio.tabs[3].forEach((tab) => (tab.edit = false));
       studio.tabs[4].forEach((tab) => (tab.config = "Release"));
@@ -248,7 +251,7 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.refreshProjectViews();
       studio.projectLayer =
         studio.pictures.size > 0 ||
-        Object.values(studio.edited).some((v) => v.kind === "mesh");
+        Object.values(studio.edited).some((edit) => edit.kind === "mesh");
       if (current !== saved && !readOnly) await persistProject("snapshot");
       studio.publish?.();
       if (readOnly)
@@ -256,7 +259,7 @@ export function createProjectLifecycle(studio: StudioController) {
           "Read only • " +
             (readOnlyReason ?? "Another editor owns this project"),
         );
-      if (studio.cat.layers.missing.length)
+      if (studio.catalog.layers.missing.length)
         studio.note(
           "Project pack unavailable • Preview uses the next available layer",
         );
@@ -291,10 +294,10 @@ export function createProjectLifecycle(studio: StudioController) {
     studio.busy = true;
     studio.update();
     try {
-      await persistProject("save").catch((e: unknown) => {
-        const reason = e instanceof Error ? e.message : String(e);
+      await persistProject("save").catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
         throw Error(`“${studio.project!.name}” wasn’t saved. ${reason}`, {
-          cause: e,
+          cause: error,
         });
       });
       studio.publish?.();
@@ -337,7 +340,7 @@ export function createProjectLifecycle(studio: StudioController) {
       // Do not expose a revision to other windows or agents until its recovery
       // snapshot is durable. A failed write leaves selection and history intact.
       const nextSession = new Session(
-        studio.cat,
+        studio.catalog,
         studio.project!,
         studio.session!.saved,
       );
@@ -370,7 +373,7 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.refreshProjectViews();
       if (
         studio.pictures.size ||
-        Object.values(studio.edited).some((v) => v.kind === "mesh")
+        Object.values(studio.edited).some((edit) => edit.kind === "mesh")
       )
         studio.projectLayer = true;
       studio.publish?.();

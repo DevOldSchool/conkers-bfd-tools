@@ -65,7 +65,7 @@ function Credits({ close }: { close: () => void }) {
               ref={field}
               value={source}
               readOnly
-              onFocus={(e) => e.target.select()}
+              onFocus={(event) => event.target.select()}
             />
             <button onClick={copySource}>Copy link</button>
           </div>

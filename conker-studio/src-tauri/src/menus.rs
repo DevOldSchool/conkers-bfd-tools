@@ -135,7 +135,10 @@ pub fn dispatch(app: &AppHandle, event: MenuEvent) {
         return;
     };
     let windows = app.webview_windows();
-    let Some(view) = windows.values().find(|w| w.is_focused().unwrap_or(false)) else {
+    let Some(view) = windows
+        .values()
+        .find(|window| window.is_focused().unwrap_or(false))
+    else {
         return;
     };
     if action == "close" {

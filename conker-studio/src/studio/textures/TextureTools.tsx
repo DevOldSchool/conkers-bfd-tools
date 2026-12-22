@@ -12,53 +12,53 @@ import { readViewerBytes } from "../desktopViewer.ts";
 import { layer } from "./textureLayer.ts";
 
 export function TextureTools() {
-  const c = useStudio(),
-    r = c.cat.get(c.tab.id),
-    t = c.tab,
+  const studio = useStudio(),
+    row = studio.catalog.get(studio.tab.id),
+    tab = studio.tab,
     upload = useRef<HTMLInputElement>(null),
     importTools = useRef<HTMLDivElement>(null);
   const [orientation, setOrientation] = useState("preview"),
-    [hash, setHash] = useState(r.hd || r.hashes[0]),
+    [hash, setHash] = useState(row.hd || row.hashes[0]),
     [out, setOut] = useState("Original"),
     [pack, setPack] = useState(false);
-  const edges = c.cat.refs(r.id),
-    consumers = edges.incoming.filter((e) => e.part != null),
-    override = c.edited[r.id];
+  const edges = studio.catalog.refs(row.id),
+    consumers = edges.incoming.filter((edge) => edge.part != null),
+    override = studio.edited[row.id];
   const original = useResource(
-    async () => pixels(await readViewerBytes(r.image)).alpha,
-    [r],
+    async () => pixels(await readViewerBytes(row.image)).alpha,
+    [row],
   );
   const layers = [
     "Original",
-    ...(r.hd ? ["HD"] : []),
-    ...(c.project && r.hashes.length ? ["Project"] : []),
+    ...(row.hd ? ["HD"] : []),
+    ...(studio.project && row.hashes.length ? ["Project"] : []),
   ];
   async function importFile(file: File) {
     if (!file) return;
     if (file.size > 24 * 1024 * 1024) throw Error("Choose a PNG up to 24 MiB");
     const temp = await replacement(
-      r,
+      row,
       new Uint8Array(await file.arrayBuffer()),
       orientation,
       hash,
     );
-    if (c.tab === t && r === c.row)
-      c.set({
+    if (studio.tab === tab && row === studio.row)
+      studio.set({
         temp,
         layer: "Compare",
         compare: [override ? "Project" : "Original", "Temporary"],
       });
   }
   async function stage() {
-    const temp = t.temp;
+    const temp = tab.temp;
     if (
       temp &&
-      (await c.edit("Textures · " + r.label, [
-        { target: r.id, value: temp },
+      (await studio.edit("Textures · " + row.label, [
+        { target: row.id, value: temp },
       ])) &&
-      t.temp === temp
+      tab.temp === temp
     ) {
-      c.set({ temp: null, layer: "Project", compare: null }, t);
+      studio.set({ temp: null, layer: "Project", compare: null }, tab);
       focusImport();
     }
   }
@@ -74,12 +74,12 @@ export function TextureTools() {
   }
   function chooseKey(next: string) {
     setHash(next);
-    if (t.temp) c.set({ temp: { ...t.temp, hash: next } });
+    if (tab.temp) studio.set({ temp: { ...tab.temp, hash: next } });
   }
   async function save() {
-    const { source, data } = await layer(c, r, out);
+    const { source, data } = await layer(studio, row, out);
     await window.nativeViewer.saveExport(
-      (r.hashes.length ? "texture-" + r.native : r.image.slice(0, -4)) +
+      (row.hashes.length ? "texture-" + row.native : row.image.slice(0, -4)) +
         "-" +
         out +
         (source !== out ? "-from-" + source : "") +
@@ -91,35 +91,38 @@ export function TextureTools() {
   }
   return (
     <>
-      <h4>{r.category}</h4>
-      <h2>{r.label}</h2>
+      <h4>{row.category}</h4>
+      <h2>{row.label}</h2>
       <PropertyRow label="Format">
-        {r.format} · {r.w} × {r.h}
+        {row.format} · {row.w} × {row.h}
       </PropertyRow>
-      {r.hashes.length > 0 ? (
+      {row.hashes.length > 0 ? (
         <>
           <PropertyRow label="HD pack">
-            {r.hd ? "Matched" : "Original fallback"}
+            {row.hd ? "Matched" : "Original fallback"}
           </PropertyRow>
-          {c.cat.layers.missing.length > 0 && (
+          {studio.catalog.layers.missing.length > 0 && (
             <p className="warning-message">
               Missing pack · showing available fallback
             </p>
           )}
-          {r.candidates?.map((p, i) => (
-            <PropertyRow label={i ? "Shadowed" : "Winner"} key={p.id}>
-              {p.name} · {p.hash}
+          {row.candidates?.map((pack, i) => (
+            <PropertyRow label={i ? "Shadowed" : "Winner"} key={pack.id}>
+              {pack.name} · {pack.hash}
             </PropertyRow>
           ))}
           <label>
             RT64 v5 key
-            <select value={hash} onChange={(e) => chooseKey(e.target.value)}>
-              {r.hashes.map((h) => (
-                <option key={h}>{h}</option>
+            <select
+              value={hash}
+              onChange={(event) => chooseKey(event.target.value)}
+            >
+              {row.hashes.map((hash) => (
+                <option key={hash}>{hash}</option>
               ))}
             </select>
           </label>
-          {r.hashes.length > 1 && (
+          {row.hashes.length > 1 && (
             <p>
               Multiple verified keys. Select the intended replacement target.
             </p>
@@ -127,17 +130,17 @@ export function TextureTools() {
         </>
       ) : (
         <>
-          <PropertyRow label="Family">{r.family}</PropertyRow>
+          <PropertyRow label="Family">{row.family}</PropertyRow>
           <PropertyRow label="Storage">
-            {r.bottom ? "Bottom left" : "Top left"}
+            {row.bottom ? "Bottom left" : "Top left"}
           </PropertyRow>
           <p>
             Source preview only. This plane has no verified RT64 replacement
             key.{" "}
-            {r.family === "font" &&
+            {row.family === "font" &&
               "The source glyph has no verified link to a pack texture or atlas region."}
           </p>
-          {r.frames && (
+          {row.frames && (
             <p>
               The frame order is stored. Playback speed is illustrative. Listing
               a sprite does not establish its use in a draw.
@@ -145,7 +148,7 @@ export function TextureTools() {
           )}
         </>
       )}
-      {r.hashes.length > 0 && (
+      {row.hashes.length > 0 && (
         <>
           <h4>Replacement</h4>
           <PropertyRow label="Override">
@@ -154,7 +157,7 @@ export function TextureTools() {
                 " × " +
                 override.height +
                 " · " +
-                (c.session?.saved.edits[r.id]?.sha256 === override.sha256
+                (studio.session?.saved.edits[row.id]?.sha256 === override.sha256
                   ? "Saved"
                   : "Pending")
               : "No override"}
@@ -163,7 +166,7 @@ export function TextureTools() {
             PNG input
             <select
               value={orientation}
-              onChange={(e) => setOrientation(e.target.value)}
+              onChange={(event) => setOrientation(event.target.value)}
             >
               <option value="preview">Preview · upright</option>
               <option value="pack">RT64 pack · flip vertically</option>
@@ -174,16 +177,18 @@ export function TextureTools() {
             hidden
             accept="image/png"
             ref={upload}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
+            onChange={(event) => {
+              const file = event.target.files?.[0];
               if (file)
-                c.run(() => c.attempt("import", () => importFile(file)));
-              e.target.value = "";
+                studio.run(() =>
+                  studio.attempt("import", () => importFile(file)),
+                );
+              event.target.value = "";
             }}
           />
           <div className="control-row" ref={importTools}>
             <Button
-              primary={!t.temp}
+              primary={!tab.temp}
               icon="FileImage"
               disabled={!hash}
               onClick={() => upload.current?.click()}
@@ -191,33 +196,38 @@ export function TextureTools() {
               Import PNG…
             </Button>
             <Button
-              disabled={c.readOnly || c.busy}
+              disabled={studio.readOnly || studio.busy}
               onClick={async () => {
-                if (await c.projects.ensureWritableProject()) c.open("batch");
+                if (await studio.projects.ensureWritableProject())
+                  studio.open("batch");
               }}
             >
               Batch import…
             </Button>
           </div>
           {!hash && <p>No verified RT64 hash</p>}
-          {t.temp && (
+          {tab.temp && (
             <>
               <PropertyRow label="Temporary">
-                {t.temp.width} × {t.temp.height} · {t.temp.hash}
+                {tab.temp.width} × {tab.temp.height} · {tab.temp.hash}
               </PropertyRow>
               {original.value !== undefined &&
-                original.value !== t.temp.alpha && (
+                original.value !== tab.temp.alpha && (
                   <p className="warning-message">
-                    Transparency changes · {t.temp.alpha ? "adds" : "removes"}{" "}
+                    Transparency changes · {tab.temp.alpha ? "adds" : "removes"}{" "}
                     alpha
                   </p>
                 )}
-              <Button primary disabled={c.busy || c.readOnly} onClick={stage}>
+              <Button
+                primary
+                disabled={studio.busy || studio.readOnly}
+                onClick={stage}
+              >
                 Stage preview
               </Button>
               <Button
                 onClick={() => {
-                  c.set({ temp: null, layer: "Compare", compare: null });
+                  studio.set({ temp: null, layer: "Compare", compare: null });
                   focusImport();
                 }}
               >
@@ -228,8 +238,8 @@ export function TextureTools() {
           {override && (
             <Button
               onClick={() =>
-                c.edit("Textures · Remove " + r.native, [
-                  { target: r.id, value: null },
+                studio.edit("Textures · Remove " + row.native, [
+                  { target: row.id, value: null },
                 ])
               }
             >
@@ -246,10 +256,10 @@ export function TextureTools() {
         <select
           aria-label="Export layer"
           value={out}
-          onChange={(e) => setOut(e.target.value)}
+          onChange={(event) => setOut(event.target.value)}
         >
-          {layers.map((k) => (
-            <option key={k}>{k}</option>
+          {layers.map((layer) => (
+            <option key={layer}>{layer}</option>
           ))}
         </select>
         <Checkbox checked={pack} onChange={setPack}>
@@ -263,38 +273,38 @@ export function TextureTools() {
       {edges.outgoing.length > 0 && (
         <>
           <h4>Linked images</h4>
-          {edges.outgoing.map((e) => (
-            <AssetLink key={e.to} id={e.to} />
+          {edges.outgoing.map((edge) => (
+            <AssetLink key={edge.to} id={edge.to} />
           ))}
         </>
       )}
-      {r.hashes.length > 0 && (
+      {row.hashes.length > 0 && (
         <>
           <h4>Known consumers · {consumers.length}</h4>
           <ExpandableList
             rows={consumers}
             empty="No model material indexed. Coverage is partial."
             render={(edge) => {
-              const instances = c.cat
+              const instances = studio.catalog
                 .refs(edge.from)
                 .incoming.filter(
-                  (e) =>
-                    c.cat.records.get(e.from)?.space === 3 &&
-                    c.cat.records.get(e.from)?.position,
+                  (edge) =>
+                    studio.catalog.records.get(edge.from)?.space === 3 &&
+                    studio.catalog.records.get(edge.from)?.position,
                 );
               return (
                 <div key={edge.from + edge.part}>
                   <AssetLink id={edge.from} part={edge.part}>
-                    {c.cat.get(edge.from).label} · {edge.role}
+                    {studio.catalog.get(edge.from).label} · {edge.role}
                   </AssetLink>
                   {instances.length ? (
                     <details>
                       <summary>{instances.length} placements</summary>
                       <ExpandableList
                         rows={instances}
-                        render={(e, i) => (
-                          <AssetLink key={i} id={e.from}>
-                            {e.from}
+                        render={(edge, i) => (
+                          <AssetLink key={i} id={edge.from}>
+                            {edge.from}
                           </AssetLink>
                         )}
                       />
@@ -303,7 +313,9 @@ export function TextureTools() {
                     <Button
                       icon="Map"
                       onClick={() =>
-                        c.navigation.previewModel(c.cat.get(edge.from).key)
+                        studio.navigation.previewModel(
+                          studio.catalog.get(edge.from).key,
+                        )
                       }
                     >
                       Preview in Scenes

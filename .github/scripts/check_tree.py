@@ -36,8 +36,8 @@ def private_patterns():
     path = os.environ.get("CONKER_PRIVATE_PATTERNS")
     if not path:
         return []
-    with open(path, "rb") as f:
-        return [re.compile(line.strip(), re.IGNORECASE) for line in f if line.strip()]
+    with open(path, "rb") as file:
+        return [re.compile(line.strip(), re.IGNORECASE) for line in file if line.strip()]
 
 
 def text_problems(data, patterns):
@@ -71,8 +71,8 @@ def check_files(patterns):
             problems.append(f"{path}: ROM-like file extension")
         if size > MAX_BYTES:
             problems.append(f"{path}: {size} bytes, over the {MAX_BYTES} byte limit")
-        with open(path, "rb") as f:
-            data = f.read()
+        with open(path, "rb") as file:
+            data = file.read()
         if data[:4] in ROM_MAGICS:
             problems.append(f"{path}: starts with an N64 ROM header")
         if b"\0" in data[:8192]:  # binary: only the ROM checks apply

@@ -18,19 +18,19 @@ def convert(path, target):
     blob = path.with_suffix(".bin").read_bytes()
 
     def read(index):
-        a = gltf["accessors"][index]
-        view = gltf["bufferViews"][a["bufferView"]]
-        offset = view.get("byteOffset", 0) + a.get("byteOffset", 0)
-        count = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[a["type"]]
-        code = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[a["componentType"]]
+        accessor = gltf["accessors"][index]
+        view = gltf["bufferViews"][accessor["bufferView"]]
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        count = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[accessor["type"]]
+        code = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[accessor["componentType"]]
         item = struct.Struct(f"<{count}{code}")
         stride = view.get("byteStride", item.size)
-        return [item.unpack_from(blob, offset + i * stride) for i in range(a["count"])]
+        return [item.unpack_from(blob, offset + i * stride) for i in range(accessor["count"])]
 
     parts = []
-    for p in gltf["meshes"][0]["primitives"]:
-        attr = p["attributes"]
-        mat = gltf["materials"][p["material"]]
+    for primitive in gltf["meshes"][0]["primitives"]:
+        attr = primitive["attributes"]
+        mat = gltf["materials"][primitive["material"]]
         image = mat["pbrMetallicRoughness"].get("baseColorTexture")
         name, wrap = "", [33071, 33071]
         if image:
@@ -54,8 +54,8 @@ def convert(path, target):
         # rigid skinning with the matrix index in the first joint slot.
         joints = [0] * len(positions)
         if "JOINTS_0" in attr:
-            assert all(w[0] == 1 for w in read(attr["WEIGHTS_0"]))
-            joints = [j[0] for j in read(attr["JOINTS_0"])]
+            assert all(weights[0] == 1 for weights in read(attr["WEIGHTS_0"]))
+            joints = [slots[0] for slots in read(attr["JOINTS_0"])]
         verts = [
             pos + tex + color[:3] + (joint,)
             for pos, tex, color, joint in zip(
@@ -66,7 +66,7 @@ def convert(path, target):
         parts.append(
             dict(
                 vertices=verts,
-                indices=[i for i, in read(p["indices"])],
+                indices=[index for index, in read(primitive["indices"])],
                 image=name,
                 wrap=wrap,
                 texture=int(match[1]) if match else -1,
@@ -86,7 +86,7 @@ def convert(path, target):
             [
                 info["parentMatrixIndex"],
                 node["translation"],
-                [-x for x in matrix[12:15]],
+                [-value for value in matrix[12:15]],
             ]
         )
     clips = []
@@ -100,7 +100,7 @@ def convert(path, target):
                 [
                     node["node"],
                     node["path"],
-                    [v for v, in read(sampler["input"])],
+                    [time for time, in read(sampler["input"])],
                     read(sampler["output"]),
                 ]
             )

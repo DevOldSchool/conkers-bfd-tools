@@ -39,7 +39,7 @@ export function createToolRegistry(
     );
   }
   const notifications = updates(server, options, () => ({
-    source: library.cat?.source,
+    source: library.catalog?.source,
     project: projects.describeProject(),
   }));
   function registerTool<
@@ -53,7 +53,7 @@ export function createToolRegistry(
     scope: Permission | "read",
     handler: (
       args: z.output<z.ZodObject<S>>,
-      cat: Catalog,
+      catalog: Catalog,
       signal: AbortSignal,
       progress: Progress,
     ) => R,
@@ -122,7 +122,7 @@ export function createToolRegistry(
             });
           const catalog =
             name === "studio_status"
-              ? library.cat
+              ? library.catalog
               : await library.open(signal, progress);
           if (input.source)
             requireThat(
@@ -151,7 +151,7 @@ export function createToolRegistry(
             ],
           };
         } catch (cause) {
-          const e = (
+          const failure = (
             cause instanceof Error ? cause : Error(String(cause))
           ) as Error & {
             code?: string;
@@ -160,14 +160,16 @@ export function createToolRegistry(
             path?: string;
           };
           const error = {
-            currentRevision: e.revision,
-            code: signal.aborted ? "CANCELLED" : e.code || "INVALID_INPUT",
-            field: e.field || input.id || input.file || null,
+            currentRevision: failure.revision,
+            code: signal.aborted
+              ? "CANCELLED"
+              : failure.code || "INVALID_INPUT",
+            field: failure.field || input.id || input.file || null,
             message: signal.aborted
               ? "Cancelled before publication"
-              : e.path
+              : failure.path
                 ? "Check the configured file and permissions"
-                : e.message,
+                : failure.message,
             project: projects.describeProject(),
           };
           return {

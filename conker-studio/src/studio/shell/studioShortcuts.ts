@@ -1,93 +1,116 @@
 import { sceneAction } from "../scenes/sceneEdit.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 
-export function handleStudioMenu(c: StudioController, action: string) {
+export function handleStudioMenu(studio: StudioController, action: string) {
   if (
-    c.modal ||
-    c.prompt ||
+    studio.modal ||
+    studio.prompt ||
     document.querySelector("#dialog[open],.sourceShade")
   )
     return;
   if (/^workspace-[1-5]$/.test(action))
-    return c.navigate({ space: Number(action.at(-1)) - 1 });
+    return studio.navigate({ space: Number(action.at(-1)) - 1 });
   switch (action) {
     case "undo":
     case "redo":
-      if (c.session && !c.readOnly) {
-        return c.edit(action);
+      if (studio.session && !studio.readOnly) {
+        return studio.edit(action);
       }
 
       return;
     case "settings":
-      return c.open("layout");
+      return studio.open("layout");
     case "new":
-      return c.switchProject("create");
+      return studio.switchProject("create");
     case "open":
-      return c.switchProject("open");
+      return studio.switchProject("open");
     case "recent":
-      return c.projects.showRecentProjects();
+      return studio.projects.showRecentProjects();
     case "save":
-      return c.save();
+      return studio.save();
     case "save-as":
-      return c.project ? c.switchProject("copy") : c.save();
+      return studio.project ? studio.switchProject("copy") : studio.save();
     case "commands":
     case "issues":
     case "assets":
-      return c.open(action);
+      return studio.open(action);
   }
 }
-export function handleStudioKey(c: StudioController, e: KeyboardEvent) {
+export function handleStudioKey(
+  studio: StudioController,
+  event: KeyboardEvent,
+) {
   if (
-    c.modal ||
-    c.prompt ||
+    studio.modal ||
+    studio.prompt ||
     document.querySelector("#dialog[open],.sourceShade") ||
-    (e.target instanceof Element &&
-      e.target.closest("input,textarea,select,[contenteditable=true]"))
+    (event.target instanceof Element &&
+      event.target.closest("input,textarea,select,[contenteditable=true]"))
   )
     return;
-  const k = e.key.toLowerCase(),
-    cmd = e.metaKey || e.ctrlKey;
+  const key = event.key.toLowerCase(),
+    hasCommandKey = event.metaKey || event.ctrlKey;
   let action;
-  if (e.altKey && !e.shiftKey && (k === "arrowleft" || k === "arrowright"))
-    action = () =>
-      c.navigation.navigateHistory(k === "arrowleft" ? "back" : "forward");
   if (
-    !cmd &&
-    !e.altKey &&
-    c.space === 3 &&
-    c.tab.edit &&
-    k === (localStorage.getItem("studio-place") || "p")
+    event.altKey &&
+    !event.shiftKey &&
+    (key === "arrowleft" || key === "arrowright")
   )
-    action = () => sceneAction(c, "place");
-  if (cmd) {
-    if (k === ",") action = () => handleStudioMenu(c, "settings");
-    if (k === "n" && !e.shiftKey) action = () => handleStudioMenu(c, "new");
-    if (/^[1-5]$/.test(k)) action = () => c.navigate({ space: Number(k) - 1 });
-    if (k === "k") action = () => c.open("assets");
-    if (k === "o") action = () => c.switchProject("open");
-    if (k === "s")
+    action = () =>
+      studio.navigation.navigateHistory(
+        key === "arrowleft" ? "back" : "forward",
+      );
+  if (
+    !hasCommandKey &&
+    !event.altKey &&
+    studio.space === 3 &&
+    studio.tab.edit &&
+    key === (localStorage.getItem("studio-place") || "p")
+  )
+    action = () => sceneAction(studio, "place");
+  if (hasCommandKey) {
+    if (key === ",") action = () => handleStudioMenu(studio, "settings");
+    if (key === "n" && !event.shiftKey)
+      action = () => handleStudioMenu(studio, "new");
+    if (/^[1-5]$/.test(key))
+      action = () => studio.navigate({ space: Number(key) - 1 });
+    if (key === "k") action = () => studio.open("assets");
+    if (key === "o") action = () => studio.switchProject("open");
+    if (key === "s")
       action = () =>
-        e.shiftKey && c.project ? c.switchProject("copy") : c.save();
-    if (k === "z" && c.session && !c.readOnly)
-      action = () => c.edit(e.shiftKey ? "redo" : "undo");
+        event.shiftKey && studio.project
+          ? studio.switchProject("copy")
+          : studio.save();
+    if (key === "z" && studio.session && !studio.readOnly)
+      action = () => studio.edit(event.shiftKey ? "redo" : "undo");
     if (
-      c.space === 3 &&
-      c.tab.edit &&
-      ["c", "v", "d"].includes(k) &&
-      !e.shiftKey
+      studio.space === 3 &&
+      studio.tab.edit &&
+      ["c", "v", "d"].includes(key) &&
+      !event.shiftKey
     )
       action = () =>
-        sceneAction(c, k === "c" ? "copy" : k === "v" ? "paste" : "duplicate");
-    if (e.shiftKey && k === (localStorage.getItem("studio-command") || "p"))
-      action = () => c.open("commands");
-    if (e.shiftKey && k === "t" && c.navigation.history.closed.length)
+        sceneAction(
+          studio,
+          key === "c" ? "copy" : key === "v" ? "paste" : "duplicate",
+        );
+    if (
+      event.shiftKey &&
+      key === (localStorage.getItem("studio-command") || "p")
+    )
+      action = () => studio.open("commands");
+    if (
+      event.shiftKey &&
+      key === "t" &&
+      studio.navigation.history.closed.length
+    )
       action = () => {
-        return c.navigation.reopenClosedTab();
+        return studio.navigation.reopenClosedTab();
       };
   }
   if (action) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    c.run(action);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    studio.run(action);
   }
 }

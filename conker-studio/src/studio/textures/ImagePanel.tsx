@@ -9,18 +9,18 @@ export function ImagePanel({
   onPixel,
 }: {
   name: string;
-  onPixel: (s: string) => void;
+  onPixel: (text: string) => void;
 }) {
-  const c = useStudio(),
-    r = c.cat.get(c.tab.id),
-    t = c.tab,
+  const studio = useStudio(),
+    row = studio.catalog.get(studio.tab.id),
+    tab = studio.tab,
     canvas = useRef<HTMLCanvasElement>(null),
     panel = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState([1, 1]);
   const { value, error } = useResource(async () => {
-    const { source, data } = await layer(c, r, name);
+    const { source, data } = await layer(studio, row, name);
     return { source, ...pixels(data) };
-  }, [r, name, c.edited[r.id], t.temp, r.winner]);
+  }, [row, name, studio.edited[row.id], tab.temp, row.winner]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setBounds([entry.contentRect.width, entry.contentRect.height]),
@@ -28,19 +28,19 @@ export function ImagePanel({
     if (panel.current) observer.observe(panel.current);
     return () => observer.disconnect();
   }, []);
-  const grid = t.tiles ? 3 : 1;
+  const grid = tab.tiles ? 3 : 1;
   const scale =
-    t.zoom * Math.min((bounds[0] - 24) / r.w, (bounds[1] - 44) / r.h);
-  const w = Math.max(1, Math.round(r.w * scale)),
-    h = Math.max(1, Math.round(r.h * scale));
+    tab.zoom * Math.min((bounds[0] - 24) / row.w, (bounds[1] - 44) / row.h);
+  const displayWidth = Math.max(1, Math.round(row.w * scale)),
+    displayHeight = Math.max(1, Math.round(row.h * scale));
   useEffect(() => {
     if (!value) return;
     const { width, height, data } = value,
       view = new Uint8ClampedArray(data);
     for (let i = 0; i < view.length; i += 4) {
-      if (t.channel === "Alpha")
+      if (tab.channel === "Alpha")
         view[i] = view[i + 1] = view[i + 2] = view[i + 3];
-      if (t.channel !== "RGBA") view[i + 3] = 255;
+      if (tab.channel !== "RGBA") view[i + 3] = 255;
     }
     const tile = document.createElement("canvas");
     tile.width = width;
@@ -48,39 +48,41 @@ export function ImagePanel({
     tile
       .getContext("2d")!
       .putImageData(new ImageData(view, width, height), 0, 0);
-    const dest = canvas.current!,
-      context = dest.getContext("2d")!;
+    const surface = canvas.current!,
+      context = surface.getContext("2d")!;
     // Avoid a ninefold memory spike for large replacement images.
     const limit = Math.min(grid, 4096 / Math.max(width, height));
-    dest.width = Math.max(1, Math.floor((width * limit) / grid)) * grid;
-    dest.height = Math.max(1, Math.floor((height * limit) / grid)) * grid;
+    surface.width = Math.max(1, Math.floor((width * limit) / grid)) * grid;
+    surface.height = Math.max(1, Math.floor((height * limit) / grid)) * grid;
     context.imageSmoothingEnabled = false;
     for (let i = 0; i < grid; i++)
       for (let j = 0; j < grid; j++) {
         context.drawImage(
           tile,
-          (i * dest.width) / grid,
-          (j * dest.height) / grid,
-          dest.width / grid,
-          dest.height / grid,
+          (i * surface.width) / grid,
+          (j * surface.height) / grid,
+          surface.width / grid,
+          surface.height / grid,
         );
       }
-  }, [value, t.channel, grid]);
+  }, [value, tab.channel, grid]);
   useEffect(() => {
-    const p = panel.current;
-    if (!p) return;
-    p.scrollLeft = (p.scrollWidth - p.clientWidth) / 2;
-    p.scrollTop = (p.scrollHeight - p.clientHeight) / 2;
-  }, [r, w, h, value]);
-  function inspect(e: React.MouseEvent<HTMLCanvasElement>) {
+    const element = panel.current;
+    if (!element) return;
+    element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
+    element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
+  }, [row, displayWidth, displayHeight, value]);
+  function inspect(event: React.MouseEvent<HTMLCanvasElement>) {
     if (!value) return;
-    const b = e.currentTarget.getBoundingClientRect(),
+    const bounds = event.currentTarget.getBoundingClientRect(),
       x =
-        Math.floor(((e.clientX - b.left) / b.width) * grid * value.width) %
-        value.width,
+        Math.floor(
+          ((event.clientX - bounds.left) / bounds.width) * grid * value.width,
+        ) % value.width,
       y =
-        Math.floor(((e.clientY - b.top) / b.height) * grid * value.height) %
-        value.height;
+        Math.floor(
+          ((event.clientY - bounds.top) / bounds.height) * grid * value.height,
+        ) % value.height;
     if (x >= 0 && y >= 0) {
       const i = (x + y * value.width) * 4;
       onPixel(
@@ -94,16 +96,16 @@ export function ImagePanel({
       );
     }
   }
-  function sync(e: React.UIEvent<HTMLDivElement>) {
-    const p = e.currentTarget;
-    const panels = p.parentElement?.parentElement;
+  function sync(event: React.UIEvent<HTMLDivElement>) {
+    const viewport = event.currentTarget;
+    const panels = viewport.parentElement?.parentElement;
     if (!panels) return;
     for (const other of panels.querySelectorAll(".texture-scroll-area")) {
-      if (other === p) continue;
-      if (Math.abs(p.scrollTop - other.scrollTop) > 1)
-        other.scrollTop = p.scrollTop;
-      if (Math.abs(p.scrollLeft - other.scrollLeft) > 1)
-        other.scrollLeft = p.scrollLeft;
+      if (other === viewport) continue;
+      if (Math.abs(viewport.scrollTop - other.scrollTop) > 1)
+        other.scrollTop = viewport.scrollTop;
+      if (Math.abs(viewport.scrollLeft - other.scrollLeft) > 1)
+        other.scrollLeft = viewport.scrollLeft;
     }
   }
   return (
@@ -117,7 +119,7 @@ export function ImagePanel({
       )}
       <div className="texture-scroll-area" ref={panel} onScroll={sync}>
         {value ? (
-          <div style={{ width: w, height: h }}>
+          <div style={{ width: displayWidth, height: displayHeight }}>
             <canvas
               ref={canvas}
               aria-label={name + " texture"}

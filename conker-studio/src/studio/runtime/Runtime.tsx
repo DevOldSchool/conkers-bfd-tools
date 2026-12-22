@@ -12,8 +12,8 @@ import { useState } from "react";
 import { chooseRuntime, resolvePick, startTest, stopTest } from "./runtime.ts";
 
 function Pick({ pick, build }: { pick: RuntimePick; build: PackageBuild }) {
-  const c = useStudio();
-  const { scene, model, textures, matches } = resolvePick(c.cat, pick);
+  const studio = useStudio();
+  const { scene, model, textures, matches } = resolvePick(studio.catalog, pick);
   const target = build.files.some((file) => file.hash === pick.hash);
   return (
     <section className="record-card">
@@ -30,8 +30,8 @@ function Pick({ pick, build }: { pick: RuntimePick; build: PackageBuild }) {
           {pick.hash}
         </PropertyRow>
       )}
-      {textures.map((t) => (
-        <AssetLink id={t.id} key={t.id} />
+      {textures.map((row) => (
+        <AssetLink id={row.id} key={row.id} />
       ))}
       {matches.length > 0 && (
         <>
@@ -58,24 +58,24 @@ function runtimeProblem(runtime: PlaytestSettings) {
 }
 
 export function Runtime() {
-  const c = useStudio(),
-    r = c.runtime,
-    current = c.test,
+  const studio = useStudio(),
+    runtime = studio.runtime,
+    current = studio.test,
     active = current?.running;
   const [skip, setSkip] = useState(true),
     [trace, setTrace] = useState(false);
-  const config = c.active[4].config;
-  const verified = c.packages.buildHistory.find(
-    (x) =>
-      x.project === c.project?.id &&
-      x.configuration === config &&
-      x.revision === c.revision,
+  const config = studio.active[4].config;
+  const verified = studio.packages.buildHistory.find(
+    (build) =>
+      build.project === studio.project?.id &&
+      build.configuration === config &&
+      build.revision === studio.revision,
   );
-  const build = active ? c.testBuild : verified,
+  const build = active ? studio.testBuild : verified,
     report = current?.report,
-    testBuild = c.testBuild;
-  const blocked = active || c.job || c.busy;
-  const problem = r && runtimeProblem(r);
+    testBuild = studio.testBuild;
+  const blocked = active || studio.job || studio.busy;
+  const problem = runtime && runtimeProblem(runtime);
   return (
     <>
       <h4>Local runtime · This session</h4>
@@ -83,7 +83,7 @@ export function Runtime() {
         Choose a trusted Conker Recomp executable. Compatibility checks identify
         supported features. They cannot verify the publisher.
       </p>
-      <Button disabled={!!blocked} onClick={() => chooseRuntime(c)}>
+      <Button disabled={!!blocked} onClick={() => chooseRuntime(studio)}>
         Choose Recomp…
       </Button>
       {problem && (
@@ -91,21 +91,23 @@ export function Runtime() {
           {problem} You can still copy the mod into the game yourself.
         </p>
       )}
-      {r && (
+      {runtime && (
         <>
-          <PropertyRow label="Executable">{r.path}</PropertyRow>
-          <PropertyRow label="SHA-256">{r.digest}</PropertyRow>
+          <PropertyRow label="Executable">{runtime.path}</PropertyRow>
+          <PropertyRow label="SHA-256">{runtime.digest}</PropertyRow>
           <PropertyRow label="Profile isolation">
-            {r.isolated ? "Launcher data directory" : "Not supported"}
+            {runtime.isolated ? "Launcher data directory" : "Not supported"}
           </PropertyRow>
           <PropertyRow label="Texture packs">
-            {r.textures ? "RT64" : "Not detected"}
+            {runtime.textures ? "RT64" : "Not detected"}
           </PropertyRow>
           <PropertyRow label="Event VM">
-            {r.trace ? "Conditional branch hook" : "No trace hook detected"}
+            {runtime.trace
+              ? "Conditional branch hook"
+              : "No trace hook detected"}
           </PropertyRow>
           <PropertyRow label="Inspection">
-            {r.inspect ? "Object picker" : "Unavailable"}
+            {runtime.inspect ? "Object picker" : "Unavailable"}
           </PropertyRow>
         </>
       )}
@@ -113,11 +115,11 @@ export function Runtime() {
       <PropertyRow label="Live reload">Restart required</PropertyRow>
       <h4>Isolated playtest</h4>
       <PropertyRow label="Editor scene">
-        {c.cat.get(c.active[3].id).scene} · Reference only
+        {studio.catalog.get(studio.active[3].id).scene} · Reference only
       </PropertyRow>
       <PropertyRow label="Configuration">
         {build?.configuration || config} · r
-        {build?.revision ?? c.revision ?? "—"}
+        {build?.revision ?? studio.revision ?? "—"}
       </PropertyRow>
       {build ? (
         <PropertyRow label="Package">{build.sha256}</PropertyRow>
@@ -132,39 +134,44 @@ export function Runtime() {
         saves. Windowed, game audio muted. Closing the game or stopping the test
         discards the profile. Scene edits stay in Studio.
       </p>
-      {r?.skipIntro && (
+      {runtime?.skipIntro && (
         <Checkbox checked={skip} disabled={!!blocked} onChange={setSkip}>
           Start at the menu
         </Checkbox>
       )}
-      {r?.trace && (
+      {runtime?.trace && (
         <Checkbox checked={trace} disabled={!!blocked} onChange={setTrace}>
           Observe event branches for this test
         </Checkbox>
       )}
       {active ? (
-        <Button onClick={() => stopTest(c)}>Stop playtest</Button>
+        <Button onClick={() => stopTest(studio)}>Stop playtest</Button>
       ) : (
         <Button
           primary
-          disabled={!!blocked || !verified || !r || !!problem}
+          disabled={!!blocked || !verified || !runtime || !!problem}
           onClick={() =>
             verified &&
-            r &&
-            startTest(c, verified, r.skipIntro && skip, r.trace && trace)
+            runtime &&
+            startTest(
+              studio,
+              verified,
+              runtime.skipIntro && skip,
+              runtime.trace && trace,
+            )
           }
         >
           Launch isolated test
         </Button>
       )}
-      {current && report && r && testBuild && (
+      {current && report && runtime && testBuild && (
         <>
           <h4>
             {active ? "Live" : "Stale · " + current.exit} ·{" "}
             {testBuild.configuration} · r{testBuild.revision}
           </h4>
           <PropertyRow label="Build">
-            {report.version || r.digest.slice(0, 12)}
+            {report.version || runtime.digest.slice(0, 12)}
           </PropertyRow>
           <PropertyRow label="RT64">
             {report.accepted == null
@@ -173,7 +180,7 @@ export function Runtime() {
                 ? "Pack accepted"
                 : "Rejected"}
           </PropertyRow>
-          {r.inspect && active && (
+          {runtime.inspect && active && (
             <p>
               Click an object in the game to inspect its draw. A matching key
               identifies the draw. Confirm the final appearance in the game.
@@ -186,11 +193,13 @@ export function Runtime() {
                 Up to 512 distinct program transitions. Open a program to check
                 them against its decoded branches. Actor identity unavailable.
               </small>
-              {[...new Set(report.branches.map((b) => b.program))].map(
-                (n) =>
-                  c.cat.records.has("program:" + n) && (
-                    <AssetLink key={n} id={"program:" + n}>
-                      Check event program {n}
+              {[
+                ...new Set(report.branches.map((branch) => branch.program)),
+              ].map(
+                (program) =>
+                  studio.catalog.records.has("program:" + program) && (
+                    <AssetLink key={program} id={"program:" + program}>
+                      Check event program {program}
                     </AssetLink>
                   ),
               )}

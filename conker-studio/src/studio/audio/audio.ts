@@ -16,24 +16,26 @@ export function decodeWave(
     output.length === Math.floor(bytes.length / 9) * 16,
     "Truncated sample",
   );
-  let n = 0;
-  for (let p = 0; p + 9 <= bytes.length; p += 9) {
-    const scale = 1 << (bytes[p] >> 4),
-      book = (bytes[p] & 15) * 16;
+  let written = 0;
+  for (let frameStart = 0; frameStart + 9 <= bytes.length; frameStart += 9) {
+    const scale = 1 << (bytes[frameStart] >> 4),
+      book = (bytes[frameStart] & 15) * 16;
     requireThat(book + 16 <= row.book.length, "Invalid predictor");
-    for (let v = 0; v < 2; v++) {
-      const a = output[n - 2] || 0,
-        b = output[n - 1] || 0;
-      for (let j = 0; j < 8; j++) {
-        const x = bytes[p + 1 + v * 4 + (j >> 1)],
-          nibble = j % 2 ? x & 15 : x >> 4;
-        residual[j] = (nibble >= 8 ? nibble - 16 : nibble) * scale;
-        let sum = row.book[book + j] * a + row.book[book + 8 + j] * b;
-        for (let k = 0; k < j; k++)
-          sum += residual[j - k - 1] * row.book[book + 8 + k];
-        output[n++] = Math.max(
+    for (let half = 0; half < 2; half++) {
+      const beforePrevious = output[written - 2] || 0,
+        previous = output[written - 1] || 0;
+      for (let index = 0; index < 8; index++) {
+        const packed = bytes[frameStart + 1 + half * 4 + (index >> 1)],
+          nibble = index % 2 ? packed & 15 : packed >> 4;
+        residual[index] = (nibble >= 8 ? nibble - 16 : nibble) * scale;
+        let sum =
+          row.book[book + index] * beforePrevious +
+          row.book[book + 8 + index] * previous;
+        for (let earlier = 0; earlier < index; earlier++)
+          sum += residual[index - earlier - 1] * row.book[book + 8 + earlier];
+        output[written++] = Math.max(
           -32768,
-          Math.min(32767, residual[j] + Math.floor(sum / 2048)),
+          Math.min(32767, residual[index] + Math.floor(sum / 2048)),
         );
       }
     }
@@ -55,35 +57,35 @@ export function wav(
     "Invalid sample range",
   );
   const stride = channels.length * 2,
-    n = (end - start) * stride;
-  const bytes = new Uint8Array(44 + n),
-    v = new DataView(bytes.buffer);
-  function tag(i: number, str: string) {
-    bytes.set(new TextEncoder().encode(str), i);
+    dataLength = (end - start) * stride;
+  const bytes = new Uint8Array(44 + dataLength),
+    view = new DataView(bytes.buffer);
+  function tag(offset: number, text: string) {
+    bytes.set(new TextEncoder().encode(text), offset);
   }
   tag(0, "RIFF");
-  v.setUint32(4, n + 36, true);
+  view.setUint32(4, dataLength + 36, true);
   tag(8, "WAVEfmt ");
-  v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
-  v.setUint16(22, channels.length, true);
-  v.setUint32(24, rate, true);
-  v.setUint32(28, rate * stride, true);
-  v.setUint16(32, stride, true);
-  v.setUint16(34, 16, true);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels.length, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * stride, true);
+  view.setUint16(32, stride, true);
+  view.setUint16(34, 16, true);
   tag(36, "data");
-  v.setUint32(40, n, true);
-  let at = 44;
+  view.setUint32(40, dataLength, true);
+  let byteOffset = 44;
   for (let i = start; i < end; i++)
     for (const channel of channels) {
-      v.setInt16(
-        at,
+      view.setInt16(
+        byteOffset,
         channel instanceof Int16Array
           ? channel[i]
           : Math.max(-32768, Math.min(32767, Math.round(channel[i] * 32768))),
         true,
       );
-      at += 2;
+      byteOffset += 2;
     }
   return bytes;
 }
@@ -116,53 +118,60 @@ export function readWav(raw: Uint8Array) {
     raw.length >= 44 && raw.length <= 24 * 1024 * 1024,
     "Choose a PCM WAV up to 24 MiB",
   );
-  const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const tag = (i: number) => String.fromCharCode(...raw.subarray(i, i + 4));
-  const short = (i: number) => v.getUint16(i, true),
-    word = (i: number) => v.getUint32(i, true);
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const tag = (offset: number) =>
+    String.fromCharCode(...raw.subarray(offset, offset + 4));
+  const short = (offset: number) => view.getUint16(offset, true),
+    word = (offset: number) => view.getUint32(offset, true);
   requireThat(
     tag(0) === "RIFF" && tag(8) === "WAVE" && word(4) === raw.length - 8,
     "Invalid WAV file",
   );
   let format, pcm;
-  for (let p = 12; p < raw.length;) {
-    requireThat(p + 8 <= raw.length, "Truncated chunk");
-    const name = tag(p),
-      n = word(p + 4);
-    p += 8;
-    requireThat(p + n + (n & 1) <= raw.length, "Truncated WAV data");
+  for (let position = 12; position < raw.length;) {
+    requireThat(position + 8 <= raw.length, "Truncated chunk");
+    const name = tag(position),
+      size = word(position + 4);
+    position += 8;
+    requireThat(
+      position + size + (size & 1) <= raw.length,
+      "Truncated WAV data",
+    );
     if (name === "fmt ") {
       requireThat(
-        !format && n >= 16 && short(p) === 1 && short(p + 14) === 16,
+        !format &&
+          size >= 16 &&
+          short(position) === 1 &&
+          short(position + 14) === 16,
         "Choose a signed 16-bit PCM WAV",
       );
-      format = { channels: short(p + 2), rate: word(p + 4) };
+      format = { channels: short(position + 2), rate: word(position + 4) };
       requireThat(
         [1, 2].includes(format.channels) &&
-          short(p + 12) === format.channels * 2 &&
-          word(p + 8) === format.rate * format.channels * 2,
+          short(position + 12) === format.channels * 2 &&
+          word(position + 8) === format.rate * format.channels * 2,
         "Unsupported channel layout",
       );
     } else if (name === "data") {
-      requireThat(!pcm && n > 0, "Use a single data chunk");
-      pcm = raw.subarray(p, p + n);
+      requireThat(!pcm && size > 0, "Use a single data chunk");
+      pcm = raw.subarray(position, position + size);
     }
-    p += n + (n & 1);
+    position += size + (size & 1);
   }
   requireThat(
     pcm && format && pcm.length % (format.channels * 2) === 0,
     "Missing or partial PCM frames",
   );
-  const d = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const pcmView = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
   const frames = pcm.length / (2 * format.channels);
   const data = Array.from(
     { length: format.channels },
     () => new Int16Array(frames),
   );
-  for (let i = 0, j = 0; i < frames; i++)
-    for (const buf of data) {
-      buf[i] = d.getInt16(j, true);
-      j += 2;
+  for (let frame = 0, offset = 0; frame < frames; frame++)
+    for (const channel of data) {
+      channel[frame] = pcmView.getInt16(offset, true);
+      offset += 2;
     }
   return { ...format, frames, data };
 }
@@ -190,13 +199,13 @@ export function rangeCheck(
   trim: number[],
   loop: number[] | null,
 ) {
-  const valid = (v: number[], min: number, max: number) =>
-    Array.isArray(v) &&
-    v.length === 2 &&
-    v.every(Number.isInteger) &&
-    v[0] >= min &&
-    v[1] <= max &&
-    v[1] > v[0];
+  const valid = (range: number[], min: number, max: number) =>
+    Array.isArray(range) &&
+    range.length === 2 &&
+    range.every(Number.isInteger) &&
+    range[0] >= min &&
+    range[1] <= max &&
+    range[1] > range[0];
   requireThat(
     valid(trim, 0, frames),
     "Trim falls outside the source",
@@ -224,9 +233,9 @@ export function peaks(
     if (from >= data.length) break;
     let positive = 0,
       negative = 0;
-    for (let j = from; j < to; j++) {
-      positive = Math.max(positive, data[j]);
-      negative = Math.min(negative, data[j]);
+    for (let sample = from; sample < to; sample++) {
+      positive = Math.max(positive, data[sample]);
+      negative = Math.min(negative, data[sample]);
     }
     list.push([from, x, positive, negative]);
   }

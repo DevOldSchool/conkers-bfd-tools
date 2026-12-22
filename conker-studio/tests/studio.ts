@@ -40,7 +40,7 @@ const descriptor = {
   materials: ["tile.png"],
   total: 1,
 };
-const cat = createCatalog(
+const catalog = createCatalog(
   {
     sourceId: "test",
     png: [],
@@ -127,75 +127,87 @@ const cat = createCatalog(
   } satisfies NativeIndex,
 );
 const id = textureId("tile.png");
-assert.equal(cat.refs(id).incoming.length, 2);
-assert.equal(cat.refs("sound:1598").incoming.length, 1);
-assert.equal(cat.audioSource("sound:1598")!.slot, 1597);
-assert.equal(cat.refs("motion:0:108").incoming.length, 2);
-assert.equal(cat.get("route:01-0128-00:" + key).events[0].time, 7);
-assert.equal(cat.refs("model:01-0000-00").incoming.length, 2);
+assert.equal(catalog.refs(id).incoming.length, 2);
+assert.equal(catalog.refs("sound:1598").incoming.length, 1);
+assert.equal(catalog.audioSource("sound:1598")!.slot, 1597);
+assert.equal(catalog.refs("motion:0:108").incoming.length, 2);
+assert.equal(catalog.get("route:01-0128-00:" + key).events[0].time, 7);
+assert.equal(catalog.refs("model:01-0000-00").incoming.length, 2);
 const rgba = Uint8Array.from([
   11, 12, 13, 0, 21, 22, 23, 128, 31, 32, 33, 255, 40, 50, 60, 255,
 ]);
 const png = encode({ width: 2, height: 2, channels: 4, depth: 8, data: rgba });
 assert.deepEqual(pixels(flip(flip(png))).data, rgba);
-const value = await replacement(cat.get(id), png);
-const other = await replacement(cat.get(id), flip(png), "pack");
+const value = await replacement(catalog.get(id), png);
+const other = await replacement(catalog.get(id), flip(png), "pack");
 assert.equal(other.png, value.png);
 assert.deepEqual(pixels(flip(png)).data.slice(0, 8), rgba.slice(8));
-await assert.rejects(replacement(cat.get(id), png, "preview", "zzzz"));
-const p = createProject(cat, "Test"),
-  s = new Session(cat, p);
+await assert.rejects(replacement(catalog.get(id), png, "preview", "zzzz"));
+const project = createProject(catalog, "Test"),
+  session = new Session(catalog, project);
 const move = { target: "placement:1:0", value: { position: [10, -15, 308] } };
 const resize = { target: "trigger:1:0", value: { dimensions: [1, 0, 2] } };
 const preview = (...changes: Change[]) =>
-  s.preview(p.id, s.current.revision, changes, "Batch");
+  session.preview(project.id, session.current.revision, changes, "Batch");
 await assert.rejects(preview(move, resize), { code: "OUT_OF_RANGE" });
 await assert.rejects(preview(move, move), { code: "CONFLICT" });
-assert.equal(s.dirty, false);
-const tx = await preview(move, { target: id, value });
-s.commit(tx);
-assert(s.dirty);
-assert.throws(() => s.commit(tx), { code: "STALE" });
-s.saved = s.current;
-s.step("undo", p.id, 1);
-assert(s.dirty);
-assert.deepEqual(s.current.edits, {});
-s.step("redo", p.id, 2);
-assert(!s.dirty);
-const copy = copyProject(s.current);
-assert.notEqual(copy.id, p.id);
+assert.equal(session.dirty, false);
+const transaction = await preview(move, { target: id, value });
+session.commit(transaction);
+assert(session.dirty);
+assert.throws(() => session.commit(transaction), { code: "STALE" });
+session.saved = session.current;
+session.step("undo", project.id, 1);
+assert(session.dirty);
+assert.deepEqual(session.current.edits, {});
+session.step("redo", project.id, 2);
+assert(!session.dirty);
+const copy = copyProject(session.current);
+assert.notEqual(copy.id, project.id);
 copy.edits[move.target].position![0] = -17;
-assert.equal(s.current.edits[move.target].position![0], 10);
-await validateProject(cat, copy);
-await assert.rejects(validateProject(cat, { ...copy, source: "another" }), {
+assert.equal(session.current.edits[move.target].position![0], 10);
+await validateProject(catalog, copy);
+await assert.rejects(validateProject(catalog, { ...copy, source: "another" }), {
   code: "SOURCE_MISMATCH",
 });
-await assert.rejects(validateProject(cat, { ...copy, format: 2 }), {
+await assert.rejects(validateProject(catalog, { ...copy, format: 2 }), {
   code: "UNSUPPORTED_VERSION",
 });
 copy.edits[id].sha256 = "wrong";
-await assert.rejects(validateProject(cat, copy));
-const build = await buildPack(cat, s.current, "Release");
-assert.match(packageName(s.current, "Release"), /^zz-.+-Release-1\.0\.0\.rtz$/);
+await assert.rejects(validateProject(catalog, copy));
+const build = await buildPack(catalog, session.current, "Release");
+assert.match(
+  packageName(session.current, "Release"),
+  /^zz-.+-Release-1\.0\.0\.rtz$/,
+);
 // Recomp gives priority to the last file name, so a mod must follow the HD pack.
-assert(packageName(s.current, "Release") > "conkers-hd.rtz");
-const longName = { ...s.current, name: "a".repeat(200) };
+assert(packageName(session.current, "Release") > "conkers-hd.rtz");
+const longName = { ...session.current, name: "a".repeat(200) };
 assert(packageName(longName, "Release").length <= 128);
 const threaded = await import("../mcp/pack.ts");
-const threadedResult = await threaded.buildPack(cat, s.current, "Release");
+const threadedResult = await threaded.buildPack(
+  catalog,
+  session.current,
+  "Release",
+);
 assert.deepEqual(threadedResult, build);
 assert.equal(
-  (await threaded.verifyPack(cat, s.current, "Release", build.bytes)).sha256,
+  (await threaded.verifyPack(catalog, session.current, "Release", build.bytes))
+    .sha256,
   build.sha256,
 );
 const cancelWorker = new AbortController();
 await assert.rejects(
-  threaded.buildPack(cat, s.current, "Release", cancelWorker.signal, () =>
-    cancelWorker.abort(),
+  threaded.buildPack(
+    catalog,
+    session.current,
+    "Release",
+    cancelWorker.signal,
+    () => cancelWorker.abort(),
   ),
   { name: "AbortError" },
 );
-await assert.rejects(threaded.buildPack(cat, copy, "Release"), {
+await assert.rejects(threaded.buildPack(catalog, copy, "Release"), {
   code: "STALE",
 });
 const entries = unzipSync(build.bytes);
@@ -205,26 +217,28 @@ assert.deepEqual(
 );
 assert.deepEqual(pixels(flip(entries[hash + ".png"])).data, rgba);
 assert.equal(
-  (await verifyPack(cat, s.current, "Release", build.bytes)).sha256,
+  (await verifyPack(catalog, session.current, "Release", build.bytes)).sha256,
   build.sha256,
 );
 const corrupt = build.bytes.slice();
 corrupt[123] ^= 1;
-await assert.rejects(verifyPack(cat, s.current, "Release", corrupt), {
+await assert.rejects(verifyPack(catalog, session.current, "Release", corrupt), {
   code: "ARTIFACT_MISMATCH",
 });
-const cycle = structuredClone(s.current);
+const cycle = structuredClone(session.current);
 cycle.configs.Release.dependencies = ["Playtest"];
 cycle.configs.Playtest.dependencies = ["Release"];
 cycle.configs.Playtest.inputs = ["missing"];
 cycle.configs.Playtest.target = "scene";
-assert.equal(plan(cat, cycle, "Release").errors.length, 3);
-await assert.rejects(buildPack(cat, cycle, "Release"), {
+assert.equal(plan(catalog, cycle, "Release").errors.length, 3);
+await assert.rejects(buildPack(catalog, cycle, "Release"), {
   code: "BUILD_BLOCKED",
 });
 const abort = new AbortController();
 await assert.rejects(
-  buildPack(cat, s.current, "Release", abort.signal, () => abort.abort()),
+  buildPack(catalog, session.current, "Release", abort.signal, () =>
+    abort.abort(),
+  ),
   { name: "AbortError" },
 );
 const samples = decodeWave(
@@ -237,37 +251,43 @@ assert.throws(() => wav([samples], 22050, 1, 19));
 console.log(
   "Studio fixtures passed • aliases, references, layers, PNG orientation, transactions, copies, builds and PCM",
 );
-const a = "a".repeat(64),
-  b = "b".repeat(64),
-  layerProject = createProject(cat, "Layers");
-const layers = new Session(cat, layerProject);
-for (const key of [a, b])
-  cat.layers.add({ id: key, name: key[0], selected: { "tile.png": hash } });
-const packs = { target: "packs", value: { order: [a, b], disabled: [a] } };
+const firstHash = "a".repeat(64),
+  secondHash = "b".repeat(64),
+  layerProject = createProject(catalog, "Layers");
+const layers = new Session(catalog, layerProject);
+for (const key of [firstHash, secondHash])
+  catalog.layers.add({ id: key, name: key[0], selected: { "tile.png": hash } });
+const packs = {
+  target: "packs",
+  value: { order: [firstHash, secondHash], disabled: [firstHash] },
+};
 layers.commit(await layers.preview(layerProject.id, 0, [packs], "Layer order"));
-cat.layers.apply(layers.current);
-assert.equal(cat.get(id).winner, b);
+catalog.layers.apply(layers.current);
+assert.equal(catalog.get(id).winner, secondHash);
 assert(layers.dirty);
-assert.deepEqual(cat.layers.missing, []);
+assert.deepEqual(catalog.layers.missing, []);
 await assert.rejects(
   layers.preview(
     layerProject.id,
     1,
-    [{ target: "packs", value: { order: [a, a] } }],
+    [{ target: "packs", value: { order: [firstHash, firstHash] } }],
     "Duplicate",
   ),
 );
 await assert.rejects(
-  validateProject(cat, Object.assign({}, layers.current, { details: "wrong" })),
+  validateProject(
+    catalog,
+    Object.assign({}, layers.current, { details: "wrong" }),
+  ),
 );
 layers.step("undo", layerProject.id, 1);
 assert(!layers.dirty);
-cat.layers.apply(layers.current);
-assert.equal(cat.get(id).winner, undefined);
+catalog.layers.apply(layers.current);
+assert.equal(catalog.get(id).winner, undefined);
 layers.step("redo", layerProject.id, 2);
 assert(layers.dirty);
-cat.layers.apply(layers.current);
-assert.equal(cat.get(id).winner, b);
+catalog.layers.apply(layers.current);
+assert.equal(catalog.get(id).winner, secondHash);
 const { commands, walk } = await import("../src/studio/scenes/logic.ts");
 const readProgram = async () =>
   new TextEncoder().encode(
@@ -293,7 +313,7 @@ const rows = await commands(
   readProgram,
 );
 assert.deepEqual(
-  rows[0].branches!.map((b) => b.offset),
+  rows[0].branches!.map((branch) => branch.offset),
   [32, 38],
 );
 assert(
@@ -315,20 +335,20 @@ const simul = await commands(
 assert(
   simul.length === 2 && simul[0].unresolved && simul[0].id !== simul[1].id,
 );
-const found = walk(cat, "scene:1", { depth: 5, limit: 2 });
+const found = walk(catalog, "scene:1", { depth: 5, limit: 2 });
 assert(found.more && found.next === 2);
 assert(
-  walk(cat, "scene:1", { depth: 5, limit: 100 }).results.some(
-    (r) => r.repeated,
+  walk(catalog, "scene:1", { depth: 5, limit: 100 }).results.some(
+    (result) => result.repeated,
   ),
 );
 const { validateDraft, transformMember, draftFromRows } =
   await import("../src/studio/scenes/placements.ts");
-cat.records.set(
+catalog.records.set(
   "model:03-0000-00",
   fixtureAsset({ kind: "model", key: "03-0000-00" }),
 );
-const drafts = new Session(cat, createProject(cat, "Drafts"));
+const drafts = new Session(catalog, createProject(catalog, "Drafts"));
 const prop = fixtureAsset({
   kind: "placement",
   scene: 1,
@@ -337,7 +357,7 @@ const prop = fixtureAsset({
   position: [10, 20, 30],
 });
 const assembled = draftFromRows(
-  cat,
+  catalog,
   {},
   1,
   [prop, { ...prop, id: "second", position: [20, 20, 30] }],
@@ -354,27 +374,27 @@ const groupTx = await drafts.preview(
   "Duplicate",
 );
 drafts.commit(groupTx);
-cat.syncDrafts(drafts.current);
-assert.equal(cat.get(assembled.target).world.length, 2);
-assert.equal(cat.refs("model:03-0000-00").incoming.length, 2);
+catalog.syncDrafts(drafts.current);
+assert.equal(catalog.get(assembled.target).world.length, 2);
+assert.equal(catalog.refs("model:03-0000-00").incoming.length, 2);
 drafts.step("undo", drafts.current.id, 1);
-cat.syncDrafts(drafts.current);
-assert.throws(() => cat.get(assembled.target));
-assert.equal(cat.refs("model:03-0000-00").incoming.length, 0);
+catalog.syncDrafts(drafts.current);
+assert.throws(() => catalog.get(assembled.target));
+assert.equal(catalog.refs("model:03-0000-00").incoming.length, 0);
 assert.throws(() =>
-  validateDraft(cat, assembled.target, {
+  validateDraft(catalog, assembled.target, {
     ...assembled.value,
     members: Array(9).fill(prop),
   }),
 );
 assert.throws(() =>
-  validateDraft(cat, assembled.target, {
+  validateDraft(catalog, assembled.target, {
     ...assembled.value,
     position: [0, 0, -32768],
   }),
 );
 assert.throws(() =>
-  draftFromRows(cat, {}, 1, [fixtureAsset({ kind: "trigger" })], [1, 1, 1]),
+  draftFromRows(catalog, {}, 1, [fixtureAsset({ kind: "trigger" })], [1, 1, 1]),
 );
 console.log(
   "Bounded event graph, layer priorities and scene group transforms passed",
@@ -396,7 +416,7 @@ assert.deepEqual(readWav(file).data, signal);
 const clip = await audioEdit(sound, file, [1, 5], [2, 4]);
 await checkAudio(sound, clip);
 assert.deepEqual(
-  cueOffsets(sound, clip.trim).map((r) => r.trimmed),
+  cueOffsets(sound, clip.trim).map((offset) => offset.trimmed),
   [0, 2, null],
 );
 assert.throws(() => rangeCheck(6, [1, 5], [2, 6]), { field: "loop" });
@@ -423,7 +443,10 @@ assert.deepEqual(cues, [
   { start: 22050, end: 93888, text: "Two" },
 ]);
 assert.deepEqual(
-  captionOffsets(cues, [12000, 44100]).map((l) => [l.trimmed, l.clipped]),
+  captionOffsets(cues, [12000, 44100]).map((line) => [
+    line.trimmed,
+    line.clipped,
+  ]),
   [
     [null, false],
     [[10050, 32100], true],
@@ -454,7 +477,7 @@ const personal = {
   description: "Check binding",
   confirmed: true,
 };
-const copied = new Session(cat, createProject(cat, "Notes"));
+const copied = new Session(catalog, createProject(catalog, "Notes"));
 const modelId = "model:01-0000-00";
 const changeNote = () =>
   copied.preview(
@@ -466,21 +489,23 @@ const changeNote = () =>
 copied.commit(await changeNote());
 assert.deepEqual(copied.current.edits, {});
 assert(copied.dirty);
-await validateProject(cat, structuredClone(copied.current));
-cat.syncDrafts(copied.current);
-assert.equal(cat.search({ query: "Example" }).results[0].id, modelId);
+await validateProject(catalog, structuredClone(copied.current));
+catalog.syncDrafts(copied.current);
+assert.equal(catalog.search({ query: "Example" }).results[0].id, modelId);
 // Every ID holds these letters. Only the review name holds them as a word.
-const namedLast = cat.list.at(-1)!;
+const namedLast = catalog.list.at(-1)!;
 namedLast.review = { ...personal, name: "Example 0000", author: "Test" };
-assert.equal(cat.search({ query: "0000" }).results[0].id, namedLast.id);
+assert.equal(catalog.search({ query: "0000" }).results[0].id, namedLast.id);
 delete namedLast.review;
 for (const [key, accepted, rejected] of [
   ["position", [-32768, 0, 32767], [-32769, 32768, 1.5, NaN]],
   ["dimensions", [1, 32767], [0, -1, NaN]],
   ["scale", [0.1, 1000], [0, 1000.1, NaN]],
 ] as const) {
-  for (const n of accepted) assert.equal(transformProblem(key, n), null);
-  for (const n of rejected) assert.match(transformProblem(key, n)!, /^Enter /);
+  for (const value of accepted)
+    assert.equal(transformProblem(key, value), null);
+  for (const value of rejected)
+    assert.match(transformProblem(key, value)!, /^Enter /);
 }
 assert.equal(
   describeTransform({ position: [1, -2, 3], scale: [1, 1, 1] }),
@@ -488,8 +513,8 @@ assert.equal(
 );
 copied.step("undo", copied.current.id, 1);
 assert(!copied.dirty);
-cat.syncDrafts(copied.current);
-assert(!cat.get(modelId).review);
+catalog.syncDrafts(copied.current);
+assert(!catalog.get(modelId).review);
 personal.name = "x".repeat(91);
 await assert.rejects(changeNote);
 console.log("Only explicitly promoted model details entered the project");
@@ -500,8 +525,8 @@ const choices = [
   { offset: 66 },
   { offset: 118 },
 ];
-const vm = { kind: "program", native: 200 };
-assert.deepEqual(observedBranches(vm, choices, trace), trace);
+const program = { kind: "program", native: 200 };
+assert.deepEqual(observedBranches(program, choices, trace), trace);
 for (const invalid of [
   { op: 17 },
   { to: 117 },
@@ -510,13 +535,13 @@ for (const invalid of [
   { scene: 71 },
 ]) {
   assert.deepEqual(
-    observedBranches(vm, choices, [{ ...trace[0], ...invalid }]),
+    observedBranches(program, choices, [{ ...trace[0], ...invalid }]),
     [],
   );
 }
 assert.deepEqual(
   observedBranches(
-    vm,
+    program,
     [
       { ...choices[0], branches: [{ offset: 118 }, { offset: 118 }] },
       choices[2],
@@ -530,34 +555,37 @@ console.log(
 );
 // Aggregate independent diagnostics before touching output, even if handed
 // a malformed in-memory manifest from a tool rather than the editor.
-const collision = structuredClone(s.current);
+const collision = structuredClone(session.current);
 const alias = id + "-alias";
 const archiveBefore = build.bytes.slice();
 collision.edits[alias] = value;
 collision.configs.Release.inputs.push(alias, "texture:missing");
 const collisionCat = {
-  ...cat,
-  records: new Map(cat.records).set(alias, { ...cat.get(id), id: alias }),
+  ...catalog,
+  records: new Map(catalog.records).set(alias, {
+    ...catalog.get(id),
+    id: alias,
+  }),
 };
 const blockers = plan(collisionCat, collision, "Release").errors;
 assert.equal(blockers.length, 2);
-assert(blockers.some((x) => x.startsWith("Duplicate RT64 target")));
-assert(blockers.some((x) => x.startsWith("Missing input")));
+assert(blockers.some((blocker) => blocker.startsWith("Duplicate RT64 target")));
+assert(blockers.some((blocker) => blocker.startsWith("Missing input")));
 await assert.rejects(buildPack(collisionCat, collision, "Release"), {
   code: "BUILD_BLOCKED",
 });
 assert.deepEqual(archiveBefore, build.bytes);
 // Publish a new revision while packing an immutable snapshot. All checksums
 // and settings refer to the precise input revision, including dependencies.
-const staged = new Session(cat, structuredClone(s.current));
+const staged = new Session(catalog, structuredClone(session.current));
 const old = staged.current;
 const changeDuringBuild = await staged.preview(
   old.id,
   old.revision,
-  [{ target: id, value: await replacement(cat.get(id), flip(png)) }],
+  [{ target: id, value: await replacement(catalog.get(id), flip(png)) }],
   "Edit during build",
 );
-const priorArtifact = await buildPack(cat, old, "Release", undefined, () =>
+const priorArtifact = await buildPack(catalog, old, "Release", undefined, () =>
   staged.commit(changeDuringBuild),
 );
 const priorManifest = JSON.parse(
@@ -568,7 +596,7 @@ assert.equal(staged.current.revision, priorManifest.revision + 1);
 assert.equal(priorManifest.files[0].sha256, old.edits[id].sha256);
 assert.notEqual(staged.current.edits[id].sha256, priorManifest.files[0].sha256);
 await assert.rejects(
-  verifyPack(cat, staged.current, "Release", priorArtifact.bytes),
+  verifyPack(catalog, staged.current, "Release", priorArtifact.bytes),
   { code: "ARTIFACT_MISMATCH" },
 );
 console.log(
@@ -578,16 +606,16 @@ console.log(
 // Opening a folder pack through a symlink must not let either writer put
 // project data or exports in the source directory.
 {
-  const fs = await import("node:fs/promises");
+  const fileSystem = await import("node:fs/promises");
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const { save, output } = await import("../mcp/files.ts");
-  const root = await fs.mkdtemp(join(tmpdir(), "studio-io-"));
+  const root = await fileSystem.mkdtemp(join(tmpdir(), "studio-io-"));
   try {
     const pack = join(root, "pack"),
       alias = join(root, "alias");
-    await fs.mkdir(pack);
-    await fs.symlink(
+    await fileSystem.mkdir(pack);
+    await fileSystem.symlink(
       pack,
       alias,
       process.platform === "win32" ? "junction" : "dir",
@@ -604,7 +632,7 @@ console.log(
       output(options, "img.png", "png", data, false, signal),
       { code: "DENIED" },
     );
-    assert.deepEqual(await fs.readdir(pack), []);
+    assert.deepEqual(await fileSystem.readdir(pack), []);
     await output(
       { ...options, output: root },
       "img.png",
@@ -613,9 +641,12 @@ console.log(
       false,
       signal,
     );
-    assert.deepEqual([...(await fs.readFile(join(root, "img.png")))], [1, 2]);
+    assert.deepEqual(
+      [...(await fileSystem.readFile(join(root, "img.png")))],
+      [1, 2],
+    );
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fileSystem.rm(root, { recursive: true, force: true });
   }
 }
 
@@ -643,13 +674,15 @@ import { schedule } from "../src/studio/audio/sequence.ts";
     ],
   };
   const links = [];
-  indexDialogue(fixtureAsset(script), new Map([["stream:2", stream]]), (...e) =>
-    links.push(e),
+  indexDialogue(
+    fixtureAsset(script),
+    new Map([["stream:2", stream]]),
+    (...edge) => links.push(edge),
   );
   assert.equal(links.length, 4);
   assert.equal(stream.playbacks!.length, 2);
   assert.deepEqual(
-    nativeTrack(stream)!.lines.map((l) => [l.text, l.start, l.end]),
+    nativeTrack(stream)!.lines.map((line) => [line.text, line.start, line.end]),
     [
       ["first", 0, 60],
       ["second", 60, 110],
@@ -659,7 +692,7 @@ import { schedule } from "../src/studio/audio/sequence.ts";
   const header = new Uint8Array(68);
   header[3] = 68;
   header[67] = 48;
-  const seq = Uint8Array.of(
+  const sequence = Uint8Array.of(
     ...header,
     0,
     0x90,
@@ -675,15 +708,15 @@ import { schedule } from "../src/studio/audio/sequence.ts";
     47,
   );
   assert.deepEqual(
-    schedule(seq)
-      .filter((e) => e.off)
-      .map((e) => [e.key, e.time, e.off!.time]),
+    schedule(sequence)
+      .filter((event) => event.off)
+      .map((event) => [event.key, event.time, event.off!.time]),
     [
       [60, 0, 0.5],
       [61, 0.5, 0.75],
     ],
   );
-  assert.throws(() => schedule(seq.slice(0, -1)), /Malformed/);
+  assert.throws(() => schedule(sequence.slice(0, -1)), /Malformed/);
   assert.throws(
     () => schedule(Uint8Array.of(...header, 0, 254, 1, 0, 4)),
     /Malformed/,
@@ -699,11 +732,11 @@ import {
   Float32BufferAttribute,
 } from "three";
 for (const period of [1, 2]) {
-  const seq = { frames: Array(15), period, bounce: true };
+  const sequence = { frames: Array(15), period, bounce: true };
   let step = 1,
     position = 0;
   for (let tick = 0; tick < 500; tick++) {
-    assert.equal(sequenceFrame(seq, tick), Math.floor(position / period));
+    assert.equal(sequenceFrame(sequence, tick), Math.floor(position / period));
     position += step;
     if (position < 0) {
       step = 1;
@@ -765,12 +798,12 @@ for (const [model, callback] of [
     ...mesh.geometry.attributes.position.array,
     ...mesh.geometry.attributes.uv.array,
   ];
-  const a = sample();
+  const first = sample();
   assert(apply);
   apply(12);
-  assert.deepEqual(sample(), a);
+  assert.deepEqual(sample(), first);
   apply(35);
-  assert.notDeepEqual(sample(), a);
+  assert.notDeepEqual(sample(), first);
   assert.equal(mesh.geometry.attributes.color.getW(0), 0.5);
   assert.equal(geometry.attributes.color.getY(0), 0);
 }
@@ -800,21 +833,21 @@ import { spin, scrollTile } from "../src/studio/scenes/scenery-motion.ts";
   apply(256);
   assert.deepEqual([...mesh.geometry.attributes.uv.array], [0.5, 0.25]);
   assert.deepEqual([...geometry.attributes.uv.array], [0.5, 0.25]);
-  for (const [cb, axis] of [
+  for (const [callback, axis] of [
     ["0x151150BC", "z"],
     ["0x1511515C", "y"],
     ["0x151151FC", "x"],
   ] as const) {
-    const obj = new Object3D();
-    obj.userData.baseRotation = { [axis]: 0.2 };
-    const rotate = spin({ callbacks: [cb], spinRate: -256 }, obj);
+    const object = new Object3D();
+    object.userData.baseRotation = { [axis]: 0.2 };
+    const rotate = spin({ callbacks: [callback], spinRate: -256 }, object);
     assert(rotate);
     rotate(45);
     assert(rotate);
     rotate(45);
-    assert.equal(obj.rotation[axis], 0.2 - Math.PI / 2);
+    assert.equal(object.rotation[axis], 0.2 - Math.PI / 2);
     rotate(180);
-    assert.equal(obj.rotation[axis], 0.2);
+    assert.equal(object.rotation[axis], 0.2);
   }
   const orbitMesh = new Mesh(geometry, new MeshBasicMaterial());
   orbitMesh.userData = mesh.userData;
@@ -830,9 +863,9 @@ import { spin, scrollTile } from "../src/studio/scenes/scenery-motion.ts";
   assert.notDeepEqual(orbitMesh.geometry.attributes.uv.array, start);
   orbit(1024);
   assert.deepEqual(orbitMesh.geometry.attributes.uv.array, start);
-  const seq = { frames: [255, 256, 257], period: 6, bounce: false };
+  const sequence = { frames: [255, 256, 257], period: 6, bounce: false };
   assert.deepEqual(
-    [0, 5, 6, 11, 12, 17, 18].map((n) => sequenceFrame(seq, n)),
+    [0, 5, 6, 11, 12, 17, 18].map((frame) => sequenceFrame(sequence, frame)),
     [0, 0, 1, 1, 2, 2, 0],
   );
 }

@@ -4,24 +4,26 @@ import { Icon } from "../../components/Icon/Icon.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 
 export function StudioStatusBar() {
-  const c = useStudio();
+  const studio = useStudio();
   return (
     <Toolbar className="status-bar">
-      <span role="status">{c.job?.label || (!c.isError && c.message)}</span>
+      <span role="status">
+        {studio.job?.label || (!studio.isError && studio.message)}
+      </span>
       <span role="alert" className="status-error">
-        {c.isError && !c.job && (
+        {studio.isError && !studio.job && (
           <>
             <Icon name="TriangleAlert" />
             <Button
-              title={c.message + " · Open Problems & output"}
-              onClick={() => c.open("issues")}
+              title={studio.message + " · Open Problems & output"}
+              onClick={() => studio.open("issues")}
             >
-              {c.message}
+              {studio.message}
             </Button>
-            {c.failedAction === "save" && !c.secondary && (
+            {studio.failedAction === "save" && !studio.secondary && (
               <Button
                 className="save-elsewhere"
-                onClick={() => c.switchProject("copy")}
+                onClick={() => studio.switchProject("copy")}
               >
                 Save As…
               </Button>
@@ -29,27 +31,33 @@ export function StudioStatusBar() {
             <Button
               icon="X"
               aria-label="Dismiss error"
-              onClick={c.dismissMessage}
+              onClick={studio.dismissMessage}
             />
           </>
         )}
       </span>
-      {!c.job && !c.message && <span>US retail · {c.cat.data.source}</span>}
+      {!studio.job && !studio.message && (
+        <span>US retail · {studio.catalog.data.source}</span>
+      )}
       <span className="flexible-spacer" />
-      {c.test ? (
-        <Button active={c.test.running} onClick={() => c.open("runtime")}>
-          {c.test.running ? "Recomp live" : "Recomp stale"}
+      {studio.test ? (
+        <Button
+          active={studio.test.running}
+          onClick={() => studio.open("runtime")}
+        >
+          {studio.test.running ? "Recomp live" : "Recomp stale"}
         </Button>
       ) : (
         <small>Offline</small>
       )}
-      <Button onClick={() => c.open("commands")}>Commands</Button>
-      <Button onClick={() => c.open("layout")}>Layout</Button>
-      <Button onClick={() => c.open("changes")}>
-        Project changes{c.project ? " · r" + c.revision : ""}
+      <Button onClick={() => studio.open("commands")}>Commands</Button>
+      <Button onClick={() => studio.open("layout")}>Layout</Button>
+      <Button onClick={() => studio.open("changes")}>
+        Project changes{studio.project ? " · r" + studio.revision : ""}
       </Button>
-      <Button onClick={() => c.open("issues")}>
-        Problems & output · {c.cat.issues.length + c.issues.length}
+      <Button onClick={() => studio.open("issues")}>
+        Problems & output ·{" "}
+        {studio.catalog.issues.length + studio.issues.length}
       </Button>
     </Toolbar>
   );

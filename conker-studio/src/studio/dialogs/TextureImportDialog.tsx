@@ -20,30 +20,30 @@ type ImageRow = {
   alpha?: boolean;
 };
 export function TextureImportDialog() {
-  const c = useStudio(),
+  const studio = useStudio(),
     file = useRef<HTMLInputElement>(null),
     [rows, set] = useState<ImageRow[]>([]),
     [orientation, orient] = useState("preview"),
     [busy, working] = useState(false);
-  const [revision, record] = useState(c.project);
-  const options = c.cat.list.filter((r) => r.hashes?.length);
+  const [revision, record] = useState(studio.project);
+  const options = studio.catalog.list.filter((row) => row.hashes?.length);
   const find = (text: string) => {
     const key = text
       .trim()
       .toLowerCase()
       .replace(/\.png$/, "");
     return options.filter(
-      (r) =>
-        r.hashes.includes(key) ||
-        r.id === key ||
-        r.id === "texture:" + key ||
-        String(r.native) === key ||
-        "texture-" + r.native === key,
+      (row) =>
+        row.hashes.includes(key) ||
+        row.id === key ||
+        row.id === "texture:" + key ||
+        String(row.native) === key ||
+        "texture-" + row.native === key,
     );
   };
-  async function inspect(f: File, key: string, hash?: string) {
+  async function inspect(file: File, key: string, hash?: string) {
     const choices = find(key);
-    const entry: ImageRow = { file: f, key, choices };
+    const entry: ImageRow = { file, key, choices };
     if (choices.length !== 1)
       return {
         ...entry,
@@ -51,75 +51,81 @@ export function TextureImportDialog() {
           ? "Ambiguous key. Choose one material."
           : "Enter a material ID or RT64 key.",
       };
-    const r = (entry.row = choices[0]);
+    const row = (entry.row = choices[0]);
     try {
-      if (f.size > 24 * 1024 * 1024) throw Error("PNG exceeds 24 MiB");
-      const h =
+      if (file.size > 24 * 1024 * 1024) throw Error("PNG exceeds 24 MiB");
+      const matchedHash =
         hash ||
-        r.hashes.find((x) => x === key.toLowerCase()) ||
-        r.hd ||
-        r.hashes[0];
+        row.hashes.find((candidate) => candidate === key.toLowerCase()) ||
+        row.hd ||
+        row.hashes[0];
       const value = await replacement(
-        r,
-        new Uint8Array(await f.arrayBuffer()),
+        row,
+        new Uint8Array(await file.arrayBuffer()),
         orientation,
-        h,
+        matchedHash,
       );
-      const original = pixels(await readViewerBytes(r.image));
+      const original = pixels(await readViewerBytes(row.image));
       return {
         ...entry,
         value,
         checked: true,
         alpha: value.alpha !== original.alpha,
       };
-    } catch (e) {
-      return { ...entry, issue: e instanceof Error ? e.message : String(e) };
+    } catch (error) {
+      return {
+        ...entry,
+        issue: error instanceof Error ? error.message : String(error),
+      };
     }
   }
   async function load(files: File[]) {
     if (!files.length) return;
     if (
       files.length > 128 ||
-      files.reduce((n, f) => n + f.size, 0) > 80 * 1024 * 1024
+      files.reduce((total, file) => total + file.size, 0) > 80 * 1024 * 1024
     )
       throw Error("Select up to 128 PNGs totalling 80 MiB");
     working(true);
-    record(c.project);
+    record(studio.project);
     try {
       const items = [];
-      for (const f of files)
-        items.push(await inspect(f, f.name.replace(/\.png$/i, "")));
+      for (const file of files)
+        items.push(await inspect(file, file.name.replace(/\.png$/i, "")));
       set(items);
     } finally {
       working(false);
     }
   }
-  const patch = (i: number, row: ImageRow) =>
-    set((old) => old.map((x, j) => (i === j ? row : x)));
-  async function target(i: number, key: string, hash?: string) {
+  const patch = (rowIndex: number, row: ImageRow) =>
+    set((old) => old.map((item, index) => (rowIndex === index ? row : item)));
+  async function target(index: number, key: string, hash?: string) {
     working(true);
     try {
-      patch(i, await inspect(rows[i].file, key, hash));
+      patch(index, await inspect(rows[index].file, key, hash));
     } finally {
       working(false);
     }
   }
   const selected = rows.filter(isSelected);
   const conflicts = selected.filter(
-    (x) =>
+    (item) =>
       selected.some(
-        (y) =>
-          y !== x && (y.row.id === x.row.id || y.value.hash === x.value.hash),
+        (other) =>
+          other !== item &&
+          (other.row.id === item.row.id ||
+            other.value.hash === item.value.hash),
       ) ||
-      Object.entries(c.edited).some(
-        ([id, v]) =>
-          v.hash === x.value.hash &&
-          id !== x.row.id &&
-          !selected.some((y) => y.row.id === id),
+      Object.entries(studio.edited).some(
+        ([id, edit]) =>
+          edit.hash === item.value.hash &&
+          id !== item.row.id &&
+          !selected.some((match) => match.row.id === id),
       ),
   );
   const stale =
-    revision?.id !== c.project?.id || revision?.revision !== c.revision;
+    revision?.id !== studio.project?.id ||
+    revision?.revision !== studio.revision;
   return (
     <>
       <p>
@@ -131,8 +137,8 @@ export function TextureImportDialog() {
         <select
           disabled={busy}
           value={orientation}
-          onChange={(e) => {
-            orient(e.target.value);
+          onChange={(event) => {
+            orient(event.target.value);
             set([]);
           }}
         >
@@ -146,100 +152,105 @@ export function TextureImportDialog() {
         type="file"
         multiple
         accept="image/png"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          c.run(() => c.attempt("import", () => load(files)));
-          e.target.value = "";
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          studio.run(() => studio.attempt("import", () => load(files)));
+          event.target.value = "";
         }}
       />
       <Button disabled={busy} onClick={() => file.current?.click()}>
         Select PNGs…
       </Button>
       {busy && <p>Inspecting images…</p>}
-      {rows.map((x, i) => (
+      {rows.map((entry, i) => (
         <section className="record-card" key={i}>
           <Checkbox
-            disabled={busy || !x.value}
-            checked={!!x.checked}
-            onChange={(checked) => patch(i, { ...x, checked })}
+            disabled={busy || !entry.value}
+            checked={!!entry.checked}
+            onChange={(checked) => patch(i, { ...entry, checked })}
           >
-            {x.file.name}
+            {entry.file.name}
           </Checkbox>
           <label>
             Target
             <input
               aria-label={"Target " + (i + 1)}
               disabled={busy}
-              key={x.key}
-              defaultValue={x.key}
-              onBlur={(e) => {
-                if (x.key !== e.target.value)
-                  c.run(() => target(i, e.target.value));
+              key={entry.key}
+              defaultValue={entry.key}
+              onBlur={(event) => {
+                if (entry.key !== event.target.value)
+                  studio.run(() => target(i, event.target.value));
               }}
             />
           </label>
-          {x.choices.length > 1 && (
+          {entry.choices.length > 1 && (
             <select
               aria-label={"Material " + (i + 1)}
               defaultValue=""
-              onChange={(e) => c.run(() => target(i, e.target.value))}
+              onChange={(event) =>
+                studio.run(() => target(i, event.target.value))
+              }
             >
               <option disabled value="">
                 Select a material
               </option>
-              {x.choices.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.id}
+              {entry.choices.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.id}
                 </option>
               ))}
             </select>
           )}
-          {x.row && (
+          {entry.row && (
             <>
-              <PropertyRow label={x.row.label}>
-                {x.row.w} × {x.row.h} · {x.row.format}
+              <PropertyRow label={entry.row.label}>
+                {entry.row.w} × {entry.row.h} · {entry.row.format}
               </PropertyRow>
               <small>
-                {c.cat
-                  .refs(x.row.id)
-                  .incoming.filter((e) => e.part != null)
-                  .map((e) => c.cat.get(e.from).label + " · " + e.role)
+                {studio.catalog
+                  .refs(entry.row.id)
+                  .incoming.filter((edge) => edge.part != null)
+                  .map(
+                    (edge) =>
+                      studio.catalog.get(edge.from).label + " · " + edge.role,
+                  )
                   .join(", ")}
               </small>
             </>
           )}
-          {x.value && x.row && (
+          {entry.value && entry.row && (
             <>
               <label>
                 Pack key
                 <select
                   disabled={busy}
-                  value={x.value.hash}
-                  onChange={(e) =>
-                    c.run(() => target(i, x.key, e.target.value))
+                  value={entry.value.hash}
+                  onChange={(event) =>
+                    studio.run(() => target(i, entry.key, event.target.value))
                   }
                 >
-                  {x.row.hashes.map((h) => (
-                    <option key={h}>{h}</option>
+                  {entry.row.hashes.map((hash) => (
+                    <option key={hash}>{hash}</option>
                   ))}
                 </select>
               </label>
               <PropertyRow label="Candidate">
-                {x.value.width} × {x.value.height} ·{" "}
-                {x.value.alpha ? "RGBA" : "Opaque"}
+                {entry.value.width} × {entry.value.height} ·{" "}
+                {entry.value.alpha ? "RGBA" : "Opaque"}
               </PropertyRow>
-              {x.alpha && (
+              {entry.alpha && (
                 <p className="warning-message">Transparency changes</p>
               )}
-              {c.edited[x.row.id] && (
+              {studio.edited[entry.row.id] && (
                 <p className="warning-message">
                   Replaces current project override
                 </p>
               )}
             </>
           )}
-          {x.issue && <p className="warning-message">{x.issue}</p>}
-          {conflicts.some((item) => item === x) && (
+          {entry.issue && <p className="warning-message">{entry.issue}</p>}
+          {conflicts.some((item) => item === entry) && (
             <p className="warning-message">
               Target conflict. Select one image for each material and pack key.
             </p>
@@ -256,22 +267,25 @@ export function TextureImportDialog() {
         disabled={
           stale ||
           busy ||
-          c.busy ||
-          c.readOnly ||
+          studio.busy ||
+          studio.readOnly ||
           !selected.length ||
           !!conflicts.length
         }
         onClick={async () => {
           if (
-            await c.edit(
+            await studio.edit(
               "Import " + selected.length + " textures",
-              selected.map((x) => ({ target: x.row.id, value: x.value })),
+              selected.map((item) => ({
+                target: item.row.id,
+                value: item.value,
+              })),
               revision,
             )
           ) {
-            c.open(null);
-            await c.navigate({ id: selected[0].row.id });
-            c.set({ layer: "Project", temp: null });
+            studio.open(null);
+            await studio.navigate({ id: selected[0].row.id });
+            studio.set({ layer: "Project", temp: null });
           }
         }}
       >

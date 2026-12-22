@@ -41,8 +41,8 @@ export function ProjectPrompt() {
     case "name":
       content = (
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
+          onSubmit={(event) => {
+            event.preventDefault();
             if (name.trim()) {
               studio.answer(name);
             }
@@ -53,7 +53,7 @@ export function ProjectPrompt() {
             <input
               maxLength={100}
               value={name}
-              onChange={(e) => set(e.target.value)}
+              onChange={(event) => set(event.target.value)}
             />
           </label>
           <Button type="submit" primary disabled={!name.trim()}>

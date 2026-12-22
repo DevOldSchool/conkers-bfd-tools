@@ -44,42 +44,44 @@ type VElement<S extends string> = S extends keyof ViewerElements
   : S extends keyof HTMLElementTagNameMap
     ? HTMLElementTagNameMap[S]
     : HTMLElement;
-const $ = <S extends string>(s: S, el: ParentNode = document) =>
-    el.querySelector<VElement<S>>(s)!,
-  $$ = <S extends string>(s: S, el: ParentNode = document) => [
-    ...el.querySelectorAll<VElement<S>>(s),
+const $ = <S extends string>(selector: S, element: ParentNode = document) =>
+    element.querySelector<VElement<S>>(selector)!,
+  $$ = <S extends string>(selector: S, element: ParentNode = document) => [
+    ...element.querySelectorAll<VElement<S>>(selector),
   ];
-const escapeHtml = (x: unknown) =>
-  String(x ?? "").replace(
+const escapeHtml = (value: unknown) =>
+  String(value ?? "").replace(
     /[<>&"']/g,
-    (k) =>
+    (character) =>
       ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" })[
-        k
+        character
       ]!,
   );
-const formatNumber = (n: number) => Number(n).toLocaleString("en-US");
-const padNumber = (n: number, w = 2) => String(n).padStart(w, "0");
+const formatNumber = (value: number) => Number(value).toLocaleString("en-US");
+const padNumber = (value: number, width = 2) =>
+  String(value).padStart(width, "0");
 const accessibleLabel = (label: string, extra = "") =>
   `aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}" ${extra}`;
 const viewerButton = (
-  act: string,
+  action: string,
   svg: string,
   label: string,
   css = "",
   extra = "",
   text = "",
 ) =>
-  `<button type="button" class="${css} ${text ? "labeled" : "iconButton"}" data-do="${act}" ${accessibleLabel(label, extra)}>${svg ? viewerIcon(svg) : ""}${text ? "<span>" + escapeHtml(text) + "</span>" : ""}</button>`;
-const pressedAttribute = (v: unknown) => 'aria-pressed="' + Boolean(v) + '"';
+  `<button type="button" class="${css} ${text ? "labeled" : "iconButton"}" data-do="${action}" ${accessibleLabel(label, extra)}>${svg ? viewerIcon(svg) : ""}${text ? "<span>" + escapeHtml(text) + "</span>" : ""}</button>`;
+const pressedAttribute = (value: unknown) =>
+  'aria-pressed="' + Boolean(value) + '"';
 function segmentedOptions(
   label: string,
-  cmd: string,
+  command: string,
   value: unknown,
   options: string[][],
   css = "",
   unavailable: Record<string, string> = {},
 ) {
-  return `<div class="segment ${css}" role="group" aria-label="${label}">${options.map(([key, text, svg]) => `<button data-do="${cmd}:${key}" ${pressedAttribute(value === key)} ${unavailable[key] ? `disabled title="${unavailable[key]}"` : ""}>${svg ? viewerIcon(svg, 16) : ""}${text}</button>`).join("")}</div>`;
+  return `<div class="segment ${css}" role="group" aria-label="${label}">${options.map(([key, text, svg]) => `<button data-do="${command}:${key}" ${pressedAttribute(value === key)} ${unavailable[key] ? `disabled title="${unavailable[key]}"` : ""}>${svg ? viewerIcon(svg, 16) : ""}${text}</button>`).join("")}</div>`;
 }
 
 export {

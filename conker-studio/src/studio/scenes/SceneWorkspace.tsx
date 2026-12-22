@@ -11,31 +11,33 @@ import { sceneRecords } from "./sceneRecords.ts";
 import { createSceneRenderer } from "./sceneRenderer.ts";
 
 export function SceneWorkspace() {
-  const c = useStudio(),
-    t = c.tab,
-    r = c.cat.get(c.tab.id),
+  const studio = useStudio(),
+    tab = studio.tab,
+    selected = studio.catalog.get(studio.tab.id),
     ref = useRef<HTMLCanvasElement>(null),
     renderer = useRef<ReturnType<typeof createSceneRenderer> | null>(null),
     [status, report] = useState(""),
     [, showSpeed] = useState(0);
   function setSpeed(value: number) {
-    c.sceneSpeed = value;
-    showSpeed((n) => n + 1);
+    studio.sceneSpeed = value;
+    showSpeed((revision) => revision + 1);
   }
-  const rows = t.previewModel ? [] : sceneRecords(c, r.scene);
+  const rows = tab.previewModel ? [] : sceneRecords(studio, selected.scene);
   const groupKey = rows
-    .filter((x) => x.kind === "draft")
-    .map((x) => x.id)
+    .filter((row) => row.kind === "draft")
+    .map((row) => row.id)
     .join("|");
   const meshKey =
-    t.surface === "Project"
-      ? t.previewModel
-        ? c.edited["model:" + t.previewModel]?.sha256
+    tab.surface === "Project"
+      ? tab.previewModel
+        ? studio.edited["model:" + tab.previewModel]?.sha256
         : rows
-            .flatMap((x) =>
-              x.kind === "draft" ? x.members.map((m) => m.model) : [x.model],
+            .flatMap((row) =>
+              row.kind === "draft"
+                ? row.members.map((member) => member.model)
+                : [row.model],
             )
-            .map((k) => c.edited["model:" + k]?.sha256)
+            .map((key) => studio.edited["model:" + key]?.sha256)
             .join("|")
       : "";
   useLayoutEffect(() => {
@@ -43,112 +45,119 @@ export function SceneWorkspace() {
     try {
       renderer.current = createSceneRenderer(
         ref.current!,
-        c,
-        t,
+        studio,
+        tab,
         rows,
         report,
         setSpeed,
       );
-    } catch (e) {
-      report(String(e));
+    } catch (error) {
+      report(String(error));
     }
-    c.sceneReady = renderer.current?.ready;
-    c.frameScene = async () => {
-      await c.sceneReady;
+    studio.sceneReady = renderer.current?.ready;
+    studio.frameScene = async () => {
+      await studio.sceneReady;
       renderer.current?.fit(false);
     };
     return () => {
-      c.frameScene = null;
-      c.sceneReady = undefined;
+      studio.frameScene = null;
+      studio.sceneReady = undefined;
       renderer.current?.close();
     };
-  }, [r.scene, t.previewModel, c.cat, groupKey, meshKey]);
+  }, [selected.scene, tab.previewModel, studio.catalog, groupKey, meshKey]);
   useLayoutEffect(() => {
     const current = renderer.current;
     if (!current) return;
-    c.sceneReady = current.ready.then(() => current.refresh()).catch(c.fail);
+    studio.sceneReady = current.ready
+      .then(() => current.refresh())
+      .catch(studio.fail);
   }, [
-    c.pictures,
-    c.layerStamp,
-    c.cat,
-    t.surface,
-    t.previewModel,
-    r.scene,
+    studio.pictures,
+    studio.layerStamp,
+    studio.catalog,
+    tab.surface,
+    tab.previewModel,
+    selected.scene,
     groupKey,
     meshKey,
   ]);
   useEffect(
     () => renderer.current?.sync(),
     [
-      r.id,
-      JSON.stringify(t.layers),
-      c.revision,
-      t.edit,
-      t.tool,
-      t.axis,
-      t.snap,
-      t.grid,
-      t.faces,
-      t.paused,
-      t.locks,
-      t.selection,
-      t.original,
+      selected.id,
+      JSON.stringify(tab.layers),
+      studio.revision,
+      tab.edit,
+      tab.tool,
+      tab.axis,
+      tab.snap,
+      tab.grid,
+      tab.faces,
+      tab.paused,
+      tab.locks,
+      tab.selection,
+      tab.original,
     ],
   );
-  function turn(n: number) {
-    t.angle += n;
+  function turn(direction: number) {
+    tab.angle += direction;
     renderer.current?.draw();
   }
   function bookmark() {
-    t.bookmark = {
-      center: t.center?.slice(),
-      distance: t.distance,
-      angle: t.angle,
-      tilt: t.tilt,
+    tab.bookmark = {
+      center: tab.center?.slice(),
+      distance: tab.distance,
+      angle: tab.angle,
+      tilt: tab.tilt,
     };
-    c.update();
+    studio.update();
   }
   return (
     <div className="workspace-content">
-      {t.previewModel ? (
+      {tab.previewModel ? (
         <Toolbar>
-          <b>Preview · {c.cat.get("model:" + t.previewModel).label}</b>
+          <b>
+            Preview · {studio.catalog.get("model:" + tab.previewModel).label}
+          </b>
           <span className="flexible-spacer" />
-          <Button onClick={() => c.navigation.endModelPreview()}>
+          <Button onClick={() => studio.navigation.endModelPreview()}>
             Return to scene
           </Button>
         </Toolbar>
       ) : (
         <Toolbar>
-          <b>{sceneName(r.scene)}</b>
+          <b>{sceneName(selected.scene)}</b>
           {rows.some(
-            (x) =>
-              x.textureSequence ||
-              x.tileScroll ||
-              x.tileOrbit ||
-              x.spinRate ||
-              x.rippleRadius ||
-              ["0x1511CB44", "0x1511D394"].includes(x.callbacks?.[0]),
+            (row) =>
+              row.textureSequence ||
+              row.tileScroll ||
+              row.tileOrbit ||
+              row.spinRate ||
+              row.rippleRadius ||
+              ["0x1511CB44", "0x1511D394"].includes(row.callbacks?.[0]),
           ) && (
-            <Button onClick={() => c.set({ paused: !t.paused })}>
-              {t.paused ? "Play animations" : "Pause animations"}
+            <Button onClick={() => studio.set({ paused: !tab.paused })}>
+              {tab.paused ? "Play animations" : "Pause animations"}
             </Button>
           )}
           <span className="flexible-spacer" />
           <Button
             icon="Eye"
-            active={!t.edit}
-            onClick={() => c.set({ edit: false })}
+            active={!tab.edit}
+            onClick={() => studio.set({ edit: false })}
           >
             Inspect
           </Button>
           <Button
             icon="PencilRuler"
-            active={!!t.edit}
-            disabled={c.readOnly}
+            active={!!tab.edit}
+            disabled={studio.readOnly}
             onClick={async () => {
-              if ((await c.projects.ensureWritableProject()) && !c.readOnly)
-                c.set({ edit: true, original: false });
+              if (
+                (await studio.projects.ensureWritableProject()) &&
+                !studio.readOnly
+              )
+                studio.set({ edit: true, original: false });
             }}
           >
             Edit
@@ -169,8 +178,8 @@ export function SceneWorkspace() {
         </Button>
         <Button
           title="Ground grid at world Y = 0"
-          active={t.grid !== false}
-          onClick={() => c.set({ grid: t.grid === false })}
+          active={tab.grid !== false}
+          onClick={() => studio.set({ grid: tab.grid === false })}
         >
           Grid
         </Button>
@@ -179,7 +188,7 @@ export function SceneWorkspace() {
           onZoomIn={() => renderer.current?.zoom(0.8)}
         />
         <span className="flexible-spacer" />
-        {!t.previewModel && (
+        {!tab.previewModel && (
           <label
             className="control-row"
             title="Auto hides the backs of one-sided level surfaces. Solid shows both sides."
@@ -187,8 +196,8 @@ export function SceneWorkspace() {
             Faces
             <select
               aria-label="Level faces"
-              value={t.faces || "Auto"}
-              onChange={(e) => c.set({ faces: e.target.value })}
+              value={tab.faces || "Auto"}
+              onChange={(event) => studio.set({ faces: event.target.value })}
             >
               <option>Auto</option>
               <option>Solid</option>
@@ -197,59 +206,66 @@ export function SceneWorkspace() {
         )}
         <select
           aria-label="Scene surface"
-          value={t.surface || "Original"}
-          onChange={(e) => c.set({ surface: e.target.value })}
+          value={tab.surface || "Original"}
+          onChange={(event) => studio.set({ surface: event.target.value })}
         >
           <option>Original</option>
           <option>HD</option>
-          {c.project && <option>Project</option>}
+          {studio.project && <option>Project</option>}
         </select>
       </Toolbar>
-      {t.edit ? (
+      {tab.edit ? (
         <Toolbar>
           <select
             aria-label="Transform tool"
-            value={t.tool || "translate"}
-            onChange={(e) => c.set({ tool: e.target.value as Tab["tool"] })}
+            value={tab.tool || "translate"}
+            onChange={(event) =>
+              studio.set({ tool: event.target.value as Tab["tool"] })
+            }
           >
             <option value="translate">Move</option>
-            <option value="rotate" disabled={!r.rotation}>
+            <option value="rotate" disabled={!selected.rotation}>
               Rotate
             </option>
-            <option value="scale" disabled={!r.dimensions && !r.scale}>
+            <option
+              value="scale"
+              disabled={!selected.dimensions && !selected.scale}
+            >
               Scale
             </option>
           </select>
           <select
             aria-label="Transform axes"
-            value={t.axis || "world"}
-            onChange={(e) => c.set({ axis: e.target.value as Tab["axis"] })}
+            value={tab.axis || "world"}
+            onChange={(event) =>
+              studio.set({ axis: event.target.value as Tab["axis"] })
+            }
           >
             <option value="world">World</option>
             <option value="local">Local</option>
           </select>
           <span className="flexible-spacer" />
           <small>
-            {selection(t).length > 1
+            {selection(tab).length > 1
               ? "Multi-edit · numeric fields"
               : "Shift-click to add to selection"}
           </small>
         </Toolbar>
       ) : (
-        c.project && (
+        studio.project && (
           <Toolbar>
             <Button
-              active={!!t.original}
-              onClick={() => c.set({ original: !t.original })}
+              active={!!tab.original}
+              onClick={() => studio.set({ original: !tab.original })}
             >
-              {t.original
+              {tab.original
                 ? "Viewing original • Return to project"
                 : "Compare original transforms"}
             </Button>
             <span className="flexible-spacer" />
             <small>
-              r{c.revision}
-              {c.dirty ? " · Pending" : ""}
+              r{studio.revision}
+              {studio.dirty ? " · Pending" : ""}
             </small>
           </Toolbar>
         )
@@ -260,17 +276,20 @@ export function SceneWorkspace() {
         tabIndex={0}
         title="WASD to move · Q/E down/up · Shift for speed · Drag to orbit · Right-drag to look · Right button + wheel for speed · Middle or Option-drag to pan · Wheel to zoom · F to frame"
         aria-label="Scene viewport"
-        onKeyDown={(e) => {
-          if (["ArrowLeft", "ArrowRight"].includes(e.key))
-            turn(e.key === "ArrowLeft" ? -0.2 : 0.2);
-          if (["ArrowUp", "ArrowDown"].includes(e.key)) {
-            t.tilt = Math.max(
+        onKeyDown={(event) => {
+          if (["ArrowLeft", "ArrowRight"].includes(event.key))
+            turn(event.key === "ArrowLeft" ? -0.2 : 0.2);
+          if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+            tab.tilt = Math.max(
               -1.5,
-              Math.min(1.5, t.tilt + (e.key === "ArrowUp" ? 0.15 : -0.15)),
+              Math.min(
+                1.5,
+                tab.tilt + (event.key === "ArrowUp" ? 0.15 : -0.15),
+              ),
             );
             renderer.current?.draw();
           }
-          if (e.key === "f") renderer.current?.fit(false);
+          if (event.key === "f") renderer.current?.fit(false);
         }}
       />
       <Toolbar>
@@ -278,50 +297,50 @@ export function SceneWorkspace() {
         <small>WASD move · Q/E height · Shift fast</small>
         <Button
           title="Hold right mouse and scroll to change speed · Click to reset"
-          onClick={() => setSpeed(c.sceneDefault)}
+          onClick={() => setSpeed(studio.sceneDefault)}
         >
-          Speed · {+c.sceneSpeed.toFixed(2)}×
+          Speed · {+studio.sceneSpeed.toFixed(2)}×
         </Button>
         <span className="flexible-spacer" />
         <Button onClick={bookmark}>Bookmark</Button>
         <Button
-          disabled={!t.bookmark}
+          disabled={!tab.bookmark}
           onClick={() => {
-            Object.assign(t, t.bookmark);
+            Object.assign(tab, tab.bookmark);
             renderer.current?.draw();
           }}
         >
           Recall
         </Button>
       </Toolbar>
-      {t.previewModel ? (
+      {tab.previewModel ? (
         <div className="scene-event-log">
           <p>Model preview only · No indexed scene placement required.</p>
-          <AssetLink id={"model:" + t.previewModel} />
+          <AssetLink id={"model:" + tab.previewModel} />
         </div>
       ) : (
         <div className="scene-event-log">
-          <Button onClick={() => c.open("events")}>
+          <Button onClick={() => studio.open("events")}>
             Scripts & events · Read only
           </Button>
-          {r.kind === "trigger" ? (
+          {selected.kind === "trigger" ? (
             <>
               <p>
-                Kind {r.type} · Action {r.action} · Mode {r.mode} · Parameter{" "}
-                {r.parameter}
+                Kind {selected.type} · Action {selected.action} · Mode{" "}
+                {selected.mode} · Parameter {selected.parameter}
               </p>
-              {r.type === 8 ? (
-                <AssetLink id={"scene:" + r.mode}>
-                  Possible exit → {sceneName(r.mode)}
+              {selected.type === 8 ? (
+                <AssetLink id={"scene:" + selected.mode}>
+                  Possible exit → {sceneName(selected.mode)}
                 </AssetLink>
               ) : (
                 <p>Unresolved handler · Trace stops here</p>
               )}
             </>
-          ) : r.handler ? (
+          ) : selected.handler ? (
             <p>
-              Instance selector {r.selector} · Update value {r.handler} · Open
-              Events for callback evidence
+              Instance selector {selected.selector} · Update value{" "}
+              {selected.handler} · Open Events for callback evidence
             </p>
           ) : (
             <p>Select an object or trigger to inspect its stored fields.</p>

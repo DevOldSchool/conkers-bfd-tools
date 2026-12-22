@@ -34,7 +34,10 @@ pub fn run() -> anyhow::Result<()> {
         args.next()
             .ok_or_else(|| anyhow::anyhow!("Specify a ROM"))?,
     );
-    let pack = args.next().filter(|a| !a.is_empty()).map(PathBuf::from);
+    let pack = args
+        .next()
+        .filter(|argument| !argument.is_empty())
+        .map(PathBuf::from);
     let cache = dirs::cache_dir()
         .ok_or_else(|| anyhow::anyhow!("No cache"))?
         .join("tools.cbfd.viewer/models-v3");
@@ -46,15 +49,17 @@ pub fn run() -> anyhow::Result<()> {
         anyhow::ensure!(!cancelled.load(Ordering::Acquire), "Cancelled");
         Ok(())
     };
-    let (base, hd, mut studio) = native::import(&rom, pack.as_deref(), &cache, None, &|p, _| {
-        check_cancelled()?;
-        eprintln!("Progress {p}");
-        Ok(())
-    })?;
+    let (base, hd, mut studio) =
+        native::import(&rom, pack.as_deref(), &cache, None, &|percent, _| {
+            check_cancelled()?;
+            eprintln!("Progress {percent}");
+            Ok(())
+        })?;
     let state = Library::default();
     let mut data = scan_with_hd(
         cache.join(base).canonicalize()?,
-        hd.map(|h| cache.join(h).canonicalize()).transpose()?,
+        hd.map(|folder| cache.join(folder).canonicalize())
+            .transpose()?,
         state.clone(),
         HashMap::new(),
         |_| {},
@@ -88,8 +93,8 @@ pub fn run() -> anyhow::Result<()> {
             send(&studio.index)?;
             continue;
         }
-        if let Some(b) = studio.files.get(&key) {
-            send(b)?;
+        if let Some(bytes) = studio.files.get(&key) {
+            send(bytes)?;
             continue;
         }
         if let Some(png) = studio.picture(&key) {
@@ -105,8 +110,8 @@ pub fn run() -> anyhow::Result<()> {
                 files.root.join(&key)
             };
             if path.canonicalize().ok().as_ref() == Some(&path) {
-                if let Ok(b) = fs::read(path) {
-                    send(&b)?;
+                if let Ok(bytes) = fs::read(path) {
+                    send(&bytes)?;
                     continue;
                 }
             }

@@ -13,10 +13,13 @@ import { Events } from "../inspector/Events.tsx";
 import { Changes } from "../inspector/Changes.tsx";
 
 export function Inspector({ pinned = false }: { pinned?: boolean }) {
-  const c = useStudio(),
-    tab = c.tab,
-    key = pinned ? c.pinTab : tab.inspector,
-    r = pinned && c.pin ? c.cat.records.get(c.pin) : c.row,
+  const studio = useStudio(),
+    tab = studio.tab,
+    key = pinned ? studio.pinTab : tab.inspector,
+    row =
+      pinned && studio.pin
+        ? studio.catalog.records.get(studio.pin)
+        : studio.row,
     mode = pinned ? "Metadata" : "Properties";
   const Tools = [
     null,
@@ -24,24 +27,24 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
     AudioInspector,
     SceneInspector,
     BuildTools,
-  ][c.space];
-  if (!r && c.space !== 4) return <p>Record unavailable</p>;
+  ][studio.space];
+  if (!row && studio.space !== 4) return <p>Record unavailable</p>;
   return (
     <div className="inspector-content">
       {pinned && (
         <Toolbar>
           <strong>Pinned</strong>
           <span className="flexible-spacer" />
-          {c.panel ? (
+          {studio.panel ? (
             <span>Read only</span>
           ) : (
             <>
-              {c.newWindow && (
+              {studio.newWindow && (
                 <Button
                   onClick={async () => {
-                    await c.newWindow(true);
-                    c.pin = null;
-                    c.update();
+                    await studio.newWindow(true);
+                    studio.pin = null;
+                    studio.update();
                   }}
                 >
                   Detach
@@ -49,8 +52,8 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
               )}
               <Button
                 onClick={() => {
-                  c.pin = null;
-                  c.update();
+                  studio.pin = null;
+                  studio.update();
                 }}
               >
                 Unpin
@@ -59,7 +62,7 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
           )}
         </Toolbar>
       )}
-      {r && (
+      {row && (
         <div className="inspector-tabs">
           {[
             "Properties",
@@ -68,45 +71,45 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
             "Changes",
             "Metadata",
             "Validation",
-          ].map((k) => (
+          ].map((name) => (
             <Button
-              key={k}
-              active={k === (key || mode)}
+              key={name}
+              active={name === (key || mode)}
               onClick={() => {
                 if (pinned) {
-                  c.pinTab = k;
-                  c.update();
-                } else c.set({ inspector: k });
+                  studio.pinTab = name;
+                  studio.update();
+                } else studio.set({ inspector: name });
               }}
             >
-              {k}
+              {name}
             </Button>
           ))}
         </div>
       )}
-      {pinned && r && <AssetLink id={r.id} />}
-      {key === "References" && r ? (
-        <References id={r.id} />
+      {pinned && row && <AssetLink id={row.id} />}
+      {key === "References" && row ? (
+        <References id={row.id} />
       ) : key === "Changes" ? (
         <Changes />
-      ) : key === "Events" && r ? (
-        <Events row={r} />
-      ) : key === "Validation" && r ? (
+      ) : key === "Events" && row ? (
+        <Events row={row} />
+      ) : key === "Validation" && row ? (
         <>
           <p>
-            {c.edited[r.id]
+            {studio.edited[row.id]
               ? "Validated project override"
               : "Unmodified source"}
           </p>
           <p>{coverage}</p>
         </>
-      ) : (key === "Metadata" || pinned) && r ? (
+      ) : (key === "Metadata" || pinned) && row ? (
         <>
-          <RecordDetails record={{ ...r, ...c.edited[r.id] }} />
-          <p>US · {c.cat.source}</p>
+          <RecordDetails record={{ ...row, ...studio.edited[row.id] }} />
+          <p>US · {studio.catalog.source}</p>
         </>
       ) : (
-        Tools && <Tools key={r?.id + "|" + (r?.winner || "")} />
+        Tools && <Tools key={row?.id + "|" + (row?.winner || "")} />
       )}
     </div>
   );

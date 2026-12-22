@@ -67,12 +67,14 @@ pub fn grant_agent(
             .prefix("cs-")
             .rand_bytes(16)
             .tempdir()
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| error.to_string())?;
         fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| error.to_string())?;
         let path = folder.path().join("link");
-        let listener = UnixListener::bind(&path).map_err(|e| e.to_string())?;
-        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let listener = UnixListener::bind(&path).map_err(|error| error.to_string())?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| error.to_string())?;
         let open = Arc::new(AtomicBool::new(true));
         *state.grant.lock().unwrap() = Some(Grant {
             open: open.clone(),
@@ -104,10 +106,10 @@ pub fn grant_agent(
                     break;
                 }
                 let id = next.fetch_add(1, Ordering::Relaxed);
-                let (tx, rx) = mpsc::sync_channel(1);
-                pending.lock().unwrap().insert(id, tx);
+                let (answer_sender, answer_receiver) = mpsc::sync_channel(1);
+                pending.lock().unwrap().insert(id, answer_sender);
                 if channel.send(json!({"id":id,"request":request})).is_ok() {
-                    if let Ok(answer) = rx.recv_timeout(Duration::from_secs(25)) {
+                    if let Ok(answer) = answer_receiver.recv_timeout(Duration::from_secs(25)) {
                         if open.load(Ordering::Acquire) {
                             let _ = serde_json::to_writer(&mut connection, &answer);
                             let _ = connection.flush();

@@ -35,10 +35,11 @@ const chapters: Record<string, number[]> = {
   Gregg: [34],
   Logos: [37],
 };
-export const sceneName = (n: number) =>
-  (Object.keys(chapters).find((k) => chapters[k].includes(n)) || "Unassigned") +
+export const sceneName = (scene: number) =>
+  (Object.keys(chapters).find((name) => chapters[name].includes(scene)) ||
+    "Unassigned") +
   " · Scene " +
-  n;
+  scene;
 export function requireThat(
   condition: unknown,
   message: string,
@@ -60,7 +61,7 @@ export const textureId = (name: string) =>
   "texture:" + name.replace(/\.png$/, "");
 export const routeId = (model: string, key: string) =>
   "route:" + model + ":" + key;
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const cap = (text: string) => text[0].toUpperCase() + text.slice(1);
 export function createCatalog(
   data: Data,
   index: NativeIndex,
@@ -76,26 +77,26 @@ export function createCatalog(
     outgoing = new Map<string, Edge[]>(),
     issues = [
       ...index.issues,
-      ...data.problems.map((x) => "Unreadable model " + x),
+      ...data.problems.map((name) => "Unreadable model " + name),
     ];
   const add = (
-    r: Partial<Omit<Asset, "members">> & {
+    record: Partial<Omit<Asset, "members">> & {
       members?: Asset["members"] | number[][];
     } & Pick<Asset, "id" | "label" | "space" | "kind">,
     aliases = "",
   ) => {
-    requireThat(!records.has(r.id), "Duplicate record " + r.id);
-    r.search = (
-      r.label +
+    requireThat(!records.has(record.id), "Duplicate record " + record.id);
+    record.search = (
+      record.label +
       " " +
-      r.id +
+      record.id +
       " " +
-      r.kind +
+      record.kind +
       " " +
       aliases
     ).toLowerCase();
-    records.set(r.id, r as Asset);
-    return r as Asset;
+    records.set(record.id, record as Asset);
+    return record as Asset;
   };
   const link = (
     from: string,
@@ -111,78 +112,98 @@ export function createCatalog(
     incoming.get(to)!.push(edge);
   };
   const materials = new Map<number, string[]>();
-  for (const t of index.textures) {
-    const id = textureId(t.name),
-      format = ["RGBA", "YUV", "CI", "IA", "I"][t.fmt] + (4 << t.size);
-    const hashes = data.hashes[t.name] || [],
-      hd = data.selected?.[t.name];
+  for (const texture of index.textures) {
+    const id = textureId(texture.name),
+      format =
+        ["RGBA", "YUV", "CI", "IA", "I"][texture.fmt] + (4 << texture.size);
+    const hashes = data.hashes[texture.name] || [],
+      hd = data.selected?.[texture.name];
     add(
       {
         id,
         kind: "texture",
         space: 1,
-        label: "Texture " + t.id,
-        native: t.id,
-        image: t.name,
+        label: "Texture " + texture.id,
+        native: texture.id,
+        image: texture.name,
         category: "Materials",
-        w: t.w,
-        h: t.h,
+        w: texture.w,
+        h: texture.h,
         format,
         hashes,
         hd,
-        details: t,
+        details: texture,
       },
       [
         format,
-        t.w + "x" + t.h,
+        texture.w + "x" + texture.h,
         ...hashes,
         hd ? "HD" : "Original",
         "material",
       ].join(" "),
     );
-    if (!materials.has(t.id)) materials.set(t.id, []);
-    materials.get(t.id)!.push(id);
+    if (!materials.has(texture.id)) materials.set(texture.id, []);
+    materials.get(texture.id)!.push(id);
   }
-  for (const p of index.pictures || []) {
-    const id = textureId(p.image),
-      n = p.native,
-      f = p.family;
+  for (const picture of index.pictures || []) {
+    const id = textureId(picture.image),
+      native = picture.native,
+      family = picture.family;
     const category =
-      f === "sprite"
+      family === "sprite"
         ? "Sprites"
-        : f === "font"
+        : family === "font"
           ? "Fonts"
-          : f.startsWith("hud-")
+          : family.startsWith("hud-")
             ? "HUD & menus"
-            : /effect|particle|light/.test(f)
+            : /effect|particle|light/.test(family)
               ? "Effects"
               : "Texture storage";
     const label =
-      f === "sprite"
-        ? "Sprite " + n + " · Frame " + (p.frame + 1)
-        : f === "font"
-          ? "Glyph " + n + " · " + (p.character ?? String.fromCharCode(n))
-          : "Resource " + n + (p.level ? " · Plane " + p.level : "");
+      family === "sprite"
+        ? "Sprite " + native + " · Frame " + (picture.frame + 1)
+        : family === "font"
+          ? "Glyph " +
+            native +
+            " · " +
+            (picture.character ?? String.fromCharCode(native))
+          : "Resource " +
+            native +
+            (picture.level ? " · Plane " + picture.level : "");
     add(
-      { ...p, id, label, space: 1, kind: "texture", category, hashes: [] },
-      [category, f, p.format, p.w + "x" + p.h].join(" "),
+      {
+        ...picture,
+        id,
+        label,
+        space: 1,
+        kind: "texture",
+        category,
+        hashes: [],
+      },
+      [category, family, picture.format, picture.w + "x" + picture.h].join(" "),
     );
-    if (!Array.isArray(data.png) && data.png) data.png[p.image] = true;
-    if (p.level != null) {
-      for (const material of materials.get(n) || [])
-        link(material, id, "Source plane · " + p.level, "shared resource");
-      if (p.level) link(textureId("flat-" + n + "-0"), id, "Plane " + p.level);
+    if (!Array.isArray(data.png) && data.png) data.png[picture.image] = true;
+    if (picture.level != null) {
+      for (const material of materials.get(native) || [])
+        link(
+          material,
+          id,
+          "Source plane · " + picture.level,
+          "shared resource",
+        );
+      if (picture.level)
+        link(textureId("flat-" + native + "-0"), id, "Plane " + picture.level);
     }
-    if (p.frames && p.format === "RGBA16")
+    if (picture.frames && picture.format === "RGBA16")
       link(
         id,
-        textureId("sprite-" + n + "-" + p.frame + "-I4"),
+        textureId("sprite-" + native + "-" + picture.frame + "-I4"),
         "Intensity plane",
       );
   }
-  for (const [key, m] of Object.entries(data.items)) {
+  for (const [key, item] of Object.entries(data.items)) {
     const id = "model:" + key;
-    const label = m.name === "Unnamed" ? key : m.name;
+    const label = item.name === "Unnamed" ? key : item.name;
     add(
       {
         id,
@@ -190,55 +211,59 @@ export function createCatalog(
         space: 0,
         label,
         key,
-        tris: m.tris,
-        parts: m.materials.length,
-        clips: m.total,
+        tris: item.tris,
+        parts: item.materials.length,
+        clips: item.total,
       },
-      [m.nameHint, ...(m.aliases || [])].join(" "),
+      [item.nameHint, ...(item.aliases || [])].join(" "),
     );
-    m.materials.forEach((image, i) => {
+    item.materials.forEach((image, part) => {
       if (image) {
         const texture = records.get(textureId(image));
         if (texture && key.startsWith("04-") && !texture.scenery) {
           texture.scenery = true;
           texture.search += " scenery environment";
         }
-        link(id, textureId(image), "Part " + (i + 1), "decoded", { part: i });
+        link(id, textureId(image), "Part " + (part + 1), "decoded", {
+          part,
+        });
       }
     });
-    for (const [slot, k] of m.routes.entries()) {
+    for (const [slot, clip] of item.routes.entries()) {
       const match =
-        /^bank02_entry_(\d+)_pair_(\d+)(?:_anim_(\d+)|(_preview))?$/.exec(k);
+        /^bank02_entry_(\d+)_pair_(\d+)(?:_anim_(\d+)|(_preview))?$/.exec(clip);
       if (!match) {
-        issues.push("Unrecognised clip " + k);
+        issues.push("Unrecognised clip " + clip);
         continue;
       }
       const archive = +match[1],
         pair = +match[2],
         logical = match[3] === undefined ? null : +match[3],
         table =
-          logical === null ? null : (m.routeTable ?? Number(key.slice(3, 7)));
+          logical === null
+            ? null
+            : (item.routeTable ?? Number(key.slice(3, 7)));
       const source =
         table === null || logical === null
           ? undefined
           : index.tables[table]?.[logical];
-      const name = motionInfo(key, k);
-      const rid = routeId(key, k),
+      const name = motionInfo(key, clip);
+      const route = routeId(key, clip),
         motion = "motion:" + archive + ":" + pair;
       const events: RouteEvent[] = [];
       if (logical !== null && source?.[0] !== pair)
-        issues.push("Unresolved route " + rid);
+        issues.push("Unresolved route " + route);
       if (source?.[0] === pair)
-        for (const [time, op, arg] of source[1]) {
+        for (const [time, operation, arg] of source[1]) {
           const event: RouteEvent = {
-            id: rid + ":event:" + events.length,
+            id: route + ":event:" + events.length,
             time,
-            op,
+            op: operation,
             arg,
-            meaning: opNames[op] || "Unknown operation",
+            meaning: opNames[operation] || "Unknown operation",
             index: events.length,
           };
-          if (op === 9) {
+          if (operation === 9) {
             // func_1506BF5C masks 11 bits. Upper bits select conditions,
             // deferred execution and environment-dependent substitutions.
             const number = arg & 2047,
@@ -262,12 +287,18 @@ export function createCatalog(
                 },
                 "event " + number,
               );
-            link(rid, sound, "Sound at " + Number(time.toFixed(2)), "decoded", {
-              time,
-              event: event.index,
-            });
+            link(
+              route,
+              sound,
+              "Sound at " + Number(time.toFixed(2)),
+              "decoded",
+              {
+                time,
+                event: event.index,
+              },
+            );
           }
-          if (op === 105 || op === 106) {
+          if (operation === 105 || operation === 106) {
             event.attachments = (index.attachments?.[arg] || []).map(
               ([kind, entry, updater]) => {
                 const prop = kind
@@ -275,7 +306,7 @@ export function createCatalog(
                   : null;
                 if (prop)
                   link(
-                    rid,
+                    route,
                     prop,
                     "Attachment " + arg + " at " + time,
                     data.items[prop.slice(6)] ? "decoded" : "unresolved",
@@ -298,7 +329,7 @@ export function createCatalog(
         });
       add(
         {
-          id: rid,
+          id: route,
           kind: "route",
           space: 0,
           label:
@@ -308,7 +339,7 @@ export function createCatalog(
             (name ? " · " + name.name : ""),
           model: key,
           slot,
-          key: k,
+          key: clip,
           archive,
           pair,
           logical,
@@ -324,67 +355,69 @@ export function createCatalog(
         },
         "table " + table + " pair " + pair + " archive " + archive,
       );
-      link(id, rid, "Animation");
-      link(rid, motion, "Motion");
+      link(id, route, "Animation");
+      link(route, motion, "Motion");
     }
   }
   const instruments = new Map<number, AudioInfo[]>();
-  for (const [i, a] of index.audio.entries()) {
-    if (a.keys) {
-      if (!instruments.has(a.instrument)) instruments.set(a.instrument, []);
-      instruments.get(a.instrument)!.push(a);
+  for (const [i, audio] of index.audio.entries()) {
+    if (audio.keys) {
+      if (!instruments.has(audio.instrument))
+        instruments.set(audio.instrument, []);
+      instruments.get(audio.instrument)!.push(audio);
     }
-    const stream = a.format === "MP3",
-      sequence = a.format === "Sequence";
+    const stream = audio.format === "MP3",
+      sequence = audio.format === "Sequence";
     const id = stream
-      ? "stream:" + a.slot
+      ? "stream:" + audio.slot
       : sequence
-        ? "sequence:" + a.slot
-        : "bank:" + a.instrument + ":" + a.slot;
+        ? "sequence:" + audio.slot
+        : "bank:" + audio.instrument + ":" + audio.slot;
     add(
       {
-        ...a,
+        ...audio,
         id,
         space: 2,
         kind: stream ? "stream" : sequence ? "sequence" : "bank",
         label: stream
-          ? "MP3 stream " + a.slot
+          ? "MP3 stream " + audio.slot
           : sequence
             ? "Sequence " +
-              a.slot +
+              audio.slot +
               " · " +
-              ((sequenceNames as Record<number, string>)[a.slot] || "Unknown")
-            : "Instrument " + a.instrument + " · " + a.slot,
+              ((sequenceNames as Record<number, string>)[audio.slot] ||
+                "Unknown")
+            : "Instrument " + audio.instrument + " · " + audio.slot,
         native: i,
       },
-      a.format +
+      audio.format +
         " " +
         (stream
           ? "dialogue"
           : sequence
             ? "music"
-            : a.instrument
+            : audio.instrument
               ? "instrument"
               : "effect"),
     );
     if (!sequence && !stream) {
-      const sample = "sample:" + a.sample;
+      const sample = "sample:" + audio.sample;
       if (!records.has(sample))
         add(
           {
-            ...a,
+            ...audio,
             id: sample,
             kind: "sample",
             space: 2,
-            label: "Sample " + a.sample.split("-")[1],
+            label: "Sample " + audio.sample.split("-")[1],
           },
-          a.format,
+          audio.format,
         );
       link(id, sample, "Wave sample");
       // sndp_play_sound passes sound - 1 to sndp_alloc_state (US 80017470).
-      if (!a.instrument && records.has("sound:" + (a.slot + 1)))
+      if (!audio.instrument && records.has("sound:" + (audio.slot + 1)))
         link(
-          "sound:" + (a.slot + 1),
+          "sound:" + (audio.slot + 1),
           id,
           "Base effect · instrument 0",
           "decoded",
@@ -394,23 +427,27 @@ export function createCatalog(
   // Compact tracks can request MPEG streams through controllers 27/26.
   // These requests are separate from the notes in the instrument preview.
   if (sequenceBank)
-    for (const a of index.audio) {
-      if (a.format !== "Sequence") continue;
-      const id = "sequence:" + a.slot;
+    for (const audio of index.audio) {
+      if (audio.format !== "Sequence") continue;
+      const id = "sequence:" + audio.slot;
       let major = 0;
       try {
-        for (const e of schedule(
-          sequenceBank.subarray(a.offset, a.offset + a.bytes),
+        for (const event of schedule(
+          sequenceBank.subarray(audio.offset, audio.offset + audio.bytes),
         )) {
-          if (e.status !== 11) continue;
-          if (e.key === 27) major = e.value!;
-          if (e.key === 26)
+          if (event.status !== 11) continue;
+          if (event.key === 27) major = event.value!;
+          if (event.key === 26)
             link(
               id,
-              "stream:" + (major * 100 + e.value!),
-              "Stream trigger · " + e.time.toFixed(3) + " s",
+              "stream:" + (major * 100 + event.value!),
+              "Stream trigger · " + event.time.toFixed(3) + " s",
               "decoded",
-              { event: e.track + "." + e.tick, tick: e.tick, seconds: e.time },
+              {
+                event: event.track + "." + event.tick,
+                tick: event.tick,
+                seconds: event.time,
+              },
             );
         }
       } catch (error) {
@@ -419,107 +456,116 @@ export function createCatalog(
         );
       }
     }
-  for (let n = 0; n < 69; n++) {
-    const id = "scene:" + n;
-    add({ id, space: 3, kind: "scene", scene: n, label: sceneName(n) });
-    for (let s = 0; s < 4; s++) {
-      const model = "04-" + String(n).padStart(4, "0") + "-0" + s;
+  for (let scene = 0; scene < 69; scene++) {
+    const id = "scene:" + scene;
+    add({ id, space: 3, kind: "scene", scene, label: sceneName(scene) });
+    for (let slot = 0; slot < 4; slot++) {
+      const model = "04-" + String(scene).padStart(4, "0") + "-0" + slot;
       if (!data.items[model]) continue;
       const row = add(
         {
-          id: "initial:" + n + ":" + s,
+          id: "initial:" + scene + ":" + slot,
           kind: "initial",
           space: 3,
-          scene: n,
-          label: s === 3 ? "Collision · Slot 3" : "Scenery · Slot " + s,
-          collisionIncluded: s === 0 || s === 3,
+          scene,
+          label: slot === 3 ? "Collision · Slot 3" : "Scenery · Slot " + slot,
+          collisionIncluded: slot === 0 || slot === 3,
           model,
-          index: s,
+          index: slot,
           position: [0, 0, 0],
         },
-        sceneName(n),
+        sceneName(scene),
       );
       link(id, row.id, "Initial slot");
       link(row.id, "model:" + model, "Model");
     }
   }
-  for (const r of index.scenes) {
-    const id = r.kind + ":" + r.scene + ":" + r.index;
-    const model = r.model ? records.get("model:" + r.model) : null;
+  for (const record of index.scenes) {
+    const id = record.kind + ":" + record.scene + ":" + record.index;
+    const model = record.model ? records.get("model:" + record.model) : null;
     const label =
       (model?.label ||
-        (r.kind === "trigger" && r.type === 8
-          ? "Possible exit to " + r.mode
-          : r.kind === "spriteSlot"
+        (record.kind === "trigger" && record.type === 8
+          ? "Possible exit to " + record.mode
+          : record.kind === "spriteSlot"
             ? "Sprite slot"
-            : r.kind === "sphere"
+            : record.kind === "sphere"
               ? "Stored scene bound"
-              : cap(r.kind))) +
+              : cap(record.kind))) +
       " · " +
-      r.index;
+      record.index;
     add(
-      { ...r, id, space: 3, label },
-      sceneName(r.scene) + " " + (r.model || ""),
+      { ...record, id, space: 3, label },
+      sceneName(record.scene) + " " + (record.model || ""),
     );
-    link("scene:" + r.scene, id, "Contains");
-    if (r.model)
-      link(id, "model:" + r.model, "Model", model ? "decoded" : "unresolved");
-    if (r.kind === "trigger" && r.type === 8)
+    link("scene:" + record.scene, id, "Contains");
+    if (record.model)
       link(
         id,
-        "scene:" + r.mode,
-        "Possible exit",
-        r.mode! < 69 ? "inferred" : "unresolved",
+        "model:" + record.model,
+        "Model",
+        model ? "decoded" : "unresolved",
       );
-    if (r.kind === "group")
-      for (const [type, idx] of r.members!) {
+    if (record.kind === "trigger" && record.type === 8)
+      link(
+        id,
+        "scene:" + record.mode,
+        "Possible exit",
+        record.mode! < 69 ? "inferred" : "unresolved",
+      );
+    if (record.kind === "group")
+      for (const [type, memberIndex] of record.members!) {
         const target = (
           { 2: "placement", 3: "sphere" } as Record<number, string>
         )[type];
         if (target)
-          link(id, target + ":" + r.scene + ":" + idx, "Member · " + type);
+          link(
+            id,
+            target + ":" + record.scene + ":" + memberIndex,
+            "Member · " + type,
+          );
       }
-    if (r.kind === "spriteSlot") {
-      const frame = textureId("sprite-" + r.sprite + "-0-RGBA16");
+    if (record.kind === "spriteSlot") {
+      const frame = textureId("sprite-" + record.sprite + "-0-RGBA16");
       if (records.has(frame)) link(id, frame, "Stored sprite choice");
     }
-    if (r.handler) {
-      const source = "handler:" + r.handler;
+    if (record.handler) {
+      const source = "handler:" + record.handler;
       if (!records.has(source))
         add({
           id: source,
           space: 3,
           kind: "handler",
-          label: "Update handler " + r.handler,
-          callbacks: r.callbacks,
-          handler: r.handler,
+          label: "Update handler " + record.handler,
+          callbacks: record.callbacks,
+          handler: record.handler,
         });
       link(id, source, "Shared update handler");
     }
   }
   const bySelector = new Map<string, string[]>();
-  for (const r of records.values())
-    if (r.selector != null) {
-      const k = r.scene + "-" + r.selector;
-      if (!bySelector.has(k)) bySelector.set(k, []);
-      bySelector.get(k)!.push(r.id);
+  for (const record of records.values())
+    if (record.selector != null) {
+      const selector = record.scene + "-" + record.selector;
+      if (!bySelector.has(selector)) bySelector.set(selector, []);
+      bySelector.get(selector)!.push(record.id);
     }
   for (const row of index.logic || []) {
-    const n = row.native;
+    const native = row.native;
     const id =
       row.kind === "script"
-        ? "script:" + row.scene + ":" + n
-        : row.kind + ":" + n;
+        ? "script:" + row.scene + ":" + native
+        : row.kind + ":" + native;
     add({
       ...row,
       id,
       space: row.kind === "behavior" ? 0 : 3,
       label:
         row.kind === "program"
-          ? "Event program " + n
+          ? "Event program " + native
           : row.kind === "behavior"
-            ? "Actor behavior · Table " + n
-            : "Scene " + row.scene + " · Script " + n,
+            ? "Actor behavior · Table " + native
+            : "Scene " + row.scene + " · Script " + native,
     });
     if (row.kind === "script") {
       indexDialogue(records.get(id)!, records, link);
@@ -544,28 +590,32 @@ export function createCatalog(
           const role =
             "Conditional script " + slot + " @ 0x" + offset.toString(16);
           link(id, via, role, "inferred", { offset });
-          for (const e of outgoing.get(via) || []) {
-            if (!e.event) continue;
-            link(id, e.to, role + " · " + e.role, "inferred", {
+          for (const edge of outgoing.get(via) || []) {
+            if (!edge.event) continue;
+            link(id, edge.to, role + " · " + edge.role, "inferred", {
               offset,
               via,
-              event: via + "." + offset + "." + e.event,
+              event: via + "." + offset + "." + edge.event,
             });
           }
         }
       }
   }
   const seen = new Set<string>();
-  for (const r of records.values())
+  for (const record of records.values())
     if (
-      r.kind === "route" &&
-      r.table != null &&
-      records.has("behavior:" + r.table)
+      record.kind === "route" &&
+      record.table != null &&
+      records.has("behavior:" + record.table)
     ) {
-      const k = r.model + ":" + r.table;
-      if (!seen.has(k))
-        link("model:" + r.model, "behavior:" + r.table, "Actor control table");
-      seen.add(k);
+      const pair = record.model + ":" + record.table;
+      if (!seen.has(pair))
+        link(
+          "model:" + record.model,
+          "behavior:" + record.table,
+          "Actor control table",
+        );
+      seen.add(pair);
     }
   const list = Array.from(records.values());
   let drafts = new Map<string, Draft>();
@@ -581,7 +631,7 @@ export function createCatalog(
     );
     if (
       next.length === drafts.size &&
-      next.every(([id, v]) => drafts.get(id) === v)
+      next.every(([id, draft]) => drafts.get(id) === draft)
     )
       return;
     for (const id of drafts.keys()) {
@@ -619,10 +669,11 @@ export function createCatalog(
   }
 
   const categories: Record<string, number> = {};
-  for (const r of list)
-    if (r.category) categories[r.category] = (categories[r.category] || 0) + 1;
+  for (const row of list)
+    if (row.category)
+      categories[row.category] = (categories[row.category] || 0) + 1;
   if (categories.Materials)
-    categories.Scenery = list.filter((r) => r.scenery).length;
+    categories.Scenery = list.filter((row) => row.scenery).length;
   function get(id: string) {
     const record = records.get(id);
     requireThat(
@@ -636,15 +687,15 @@ export function createCatalog(
   // IDs and hashes hold short terms by chance, so names come first.
   function namedFirst(matches: Asset[], terms: string[]) {
     const ranked: [Asset[], Asset[], Asset[]] = [[], [], []];
-    for (const r of matches) {
-      const name = [r.review?.name, r.label].join(" ").toLowerCase();
+    for (const row of matches) {
+      const name = [row.review?.name, row.label].join(" ").toLowerCase();
       const words = name.split(/[^\p{L}\p{N}]+/u);
-      const rank = terms.every((t) => words.includes(t))
+      const rank = terms.every((term) => words.includes(term))
         ? 0
-        : terms.every((t) => name.includes(t))
+        : terms.every((term) => name.includes(term))
           ? 1
           : 2;
-      ranked[rank].push(r);
+      ranked[rank].push(row);
     }
     return ranked.flat();
   }
@@ -666,17 +717,17 @@ export function createCatalog(
       ? [...list, ...Array.from(drafts.keys(), get)]
       : list;
     const matches = all.filter(
-      (r) =>
-        (space == null || r.space === space) &&
-        (!kind || r.kind === kind) &&
+      (row) =>
+        (space == null || row.space === space) &&
+        (!kind || row.kind === kind) &&
         terms.every(
-          (t) =>
-            r.search.includes(t) ||
-            (r.review &&
-              [r.review.name, r.review.tags, r.review.description]
+          (term) =>
+            row.search.includes(term) ||
+            (row.review &&
+              [row.review.name, row.review.tags, row.review.description]
                 .join(" ")
                 .toLowerCase()
-                .includes(t)),
+                .includes(term)),
         ),
     );
     const results = query.trim() ? namedFirst(matches, terms) : matches;
@@ -699,9 +750,9 @@ export function createCatalog(
     return refs;
   }
   function audioSource(id: string) {
-    const r = get(id);
-    if (r.kind === "sound") return records.get(refs(id).outgoing[0]?.to);
-    return r;
+    const row = get(id);
+    if (row.kind === "sound") return records.get(refs(id).outgoing[0]?.to);
+    return row;
   }
   const catalog = {
     source: index.source,

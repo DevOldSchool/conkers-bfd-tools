@@ -2,17 +2,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { select, readCatalog, type Catalog } from "./sources/catalog";
 const report = (message: unknown) =>
   invoke<number>("report", { message: JSON.stringify(message) });
-window.addEventListener("error", (e) =>
-  report([e.message, e.lineno, e.filename.split("/").pop()]),
+window.addEventListener("error", (event) =>
+  report([event.message, event.lineno, event.filename.split("/").pop()]),
 );
-window.addEventListener("unhandledrejection", (e) => report(String(e.reason)));
+window.addEventListener("unhandledrejection", (event) =>
+  report(String(event.reason)),
+);
 
 window.addEventListener("studio-menu", (event) => {
   if (!(event instanceof CustomEvent)) return;
   if (event.detail === "credits") {
     event.stopImmediatePropagation();
-    void import("./studio/dialogs/CreditsDialog.tsx").then((m) =>
-      m.showCredits(),
+    void import("./studio/dialogs/CreditsDialog.tsx").then((module) =>
+      module.showCredits(),
     );
   } else if (document.querySelector(".studio-credits[open]")) {
     event.stopImmediatePropagation();
@@ -60,7 +62,7 @@ async function catalog(change: boolean, webgl2?: boolean) {
     ? {
         ...data,
         started: data.started ?? 0,
-        png: Object.fromEntries(data.png.map((k) => [k, true])),
+        png: Object.fromEntries(data.png.map((name) => [name, true])),
       }
     : null;
 }
@@ -75,9 +77,9 @@ async function startViewer() {
   let webgl2 = true;
   try {
     prepareViewport();
-  } catch (e) {
+  } catch (error) {
     webgl2 = false;
-    console.warn(e);
+    console.warn(error);
   }
   const data = await (pending ?? catalog(false, webgl2));
   if (!data) return;
@@ -109,8 +111,8 @@ async function startViewer() {
     });
   let ready!: () => void;
   Object.assign(window, {
-    suiteReady: new Promise<void>((r) => {
-      ready = r;
+    suiteReady: new Promise<void>((resolve) => {
+      ready = resolve;
     }),
   });
   const studio = import("./studio/shell.tsx");

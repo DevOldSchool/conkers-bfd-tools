@@ -18,27 +18,27 @@ export interface Mix {
   cues?: Cue[];
   closing?: number;
 }
-export function musicPlan(cat: Catalog, row: Asset) {
-  const triggers = cat
+export function musicPlan(catalog: Catalog, row: Asset) {
+  const triggers = catalog
     .refs(row.id)
     .outgoing.filter(
-      (e) => e.to.startsWith("stream:") && Number.isFinite(e.seconds),
+      (edge) => edge.to.startsWith("stream:") && Number.isFinite(edge.seconds),
     );
   if (!triggers.length) return null;
-  const sloprano = row.slot === 66 && cat.source === usSource;
-  const streams = triggers.map((e) => ({
-    row: cat.get(e.to),
-    seconds: e.seconds!,
+  const sloprano = row.slot === 66 && catalog.source === usSource;
+  const streams = triggers.map((edge) => ({
+    row: catalog.get(edge.to),
+    seconds: edge.seconds!,
     role: "Sequence trigger",
   }));
   if (sloprano) {
     streams.push(
-      { row: cat.get("stream:237"), seconds: 112.09542, role: "Reaction" },
-      { row: cat.get("stream:271"), seconds: 0.124263, role: "Ending" },
-      { row: cat.get("stream:272"), seconds: 25.144581, role: "Ending" },
+      { row: catalog.get("stream:237"), seconds: 112.09542, role: "Reaction" },
+      { row: catalog.get("stream:271"), seconds: 0.124263, role: "Ending" },
+      { row: catalog.get("stream:272"), seconds: 25.144581, role: "Ending" },
     );
   }
-  return { streams, closing: sloprano ? cat.get("sequence:74") : null };
+  return { streams, closing: sloprano ? catalog.get("sequence:74") : null };
 }
 
 // The US song scripts use a shared text block per verse, without ordinary
@@ -60,13 +60,13 @@ const verses: Record<string, [number, number, number[]]> = {
 const slopranoClock = 22018;
 
 export function musicCaptions(
-  cat: Catalog,
+  catalog: Catalog,
   cues: Cue[] | undefined,
   rate: number,
 ) {
   if (!cues) return [];
   const profile =
-    cat.source === usSource && cues.some((c) => c.id === "stream:239");
+    catalog.source === usSource && cues.some((cue) => cue.id === "stream:239");
   const lines: Caption[] = [];
   for (const { id, start, length } of cues) {
     const sample = (seconds: number) =>
@@ -77,15 +77,21 @@ export function musicCaptions(
       text: string,
       source: Partial<Caption>,
     ) {
-      const a = sample(from),
-        b = sample(to);
-      if (text && a < b)
-        lines.push({ ...source, stream: id, start: a, end: b, text });
+      const startSample = sample(from),
+        endSample = sample(to);
+      if (text && startSample < endSample)
+        lines.push({
+          ...source,
+          stream: id,
+          start: startSample,
+          end: endSample,
+          text,
+        });
     }
     if (profile && verses[id]) {
       const [verse, first, times] = verses[id];
       const script = "script:53:" + verse;
-      const pages = cat.get(script)?.texts?.[0]?.split("\xbd") ?? [];
+      const pages = catalog.get(script)?.texts?.[0]?.split("\xbd") ?? [];
       for (let i = 0; i < times.length - 1; i++) {
         const page = first + i;
         add(times[i], times[i + 1], displayText(pages[page] ?? ""), {
@@ -99,14 +105,14 @@ export function musicCaptions(
     } else if (profile && id === "stream:237") {
       add(0, 2.4, "[A voice offers more caviar]", { descriptive: true });
     } else {
-      const row = cat.get(id),
+      const row = catalog.get(id),
         track = nativeTrack(row);
       const clock = profile ? slopranoClock : row.rate;
-      for (const l of track?.lines ?? [])
-        add(l.start / clock, l.end / clock, l.text, {
+      for (const line of track?.lines ?? [])
+        add(line.start / clock, line.end / clock, line.text, {
           script: track!.script,
-          index: l.index,
-          page: l.page,
+          index: line.index,
+          page: line.page,
         });
     }
   }
@@ -116,24 +122,33 @@ export function musicCaptions(
 // Drop only all-zero stereo frames inside the three reviewed pauses. The
 // actual boundaries vary a little with the envelope and resampling method.
 function pauses(channels: Channels) {
-  const [l, r] = channels;
+  const [leftChannel, rightChannel] = channels;
   return [
     [1918562, 2004512],
     [3449682, 3545754],
     [4729398, 4795780],
-  ].flatMap(([a, b]) => {
-    const mid = (a + b) >> 1;
+  ].flatMap(([start, end]) => {
+    const mid = (start + end) >> 1;
     let left = mid,
       right = mid;
-    while (left > a && l[left - 1] === 0 && r[left - 1] === 0) left--;
-    while (right < b && l[right] === 0 && r[right] === 0) right++;
+    while (
+      left > start &&
+      leftChannel[left - 1] === 0 &&
+      rightChannel[left - 1] === 0
+    )
+      left--;
+    while (right < end && leftChannel[right] === 0 && rightChannel[right] === 0)
+      right++;
     return right > left ? [[left, right]] : [];
   });
 }
 function compact(frame: number, cuts: number[][]) {
   return (
     frame -
-    cuts.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(frame, b) - a), 0)
+    cuts.reduce(
+      (sum, [start, end]) => sum + Math.max(0, Math.min(frame, end) - start),
+      0,
+    )
   );
 }
 
@@ -177,7 +192,7 @@ export async function renderMusic(
       previous.length = Math.min(previous.length, cue.start - previous.start);
     previous = cue;
   }
-  const finish = Math.max(main, ...cues.map((c) => c.start + c.length));
+  const finish = Math.max(main, ...cues.map((cue) => cue.start + cue.length));
   const closing = plan.closing
     ? await renderSequence(plan.closing, bank, read)
     : null;
@@ -186,35 +201,38 @@ export async function renderMusic(
   const instruments = base.channels.map((channel, i) => {
     const out = new Float32Array(length);
     let from = 0;
-    for (const [a, b] of cuts) {
-      out.set(channel.subarray(from, a), compact(from, cuts));
-      from = b;
+    for (const [start, end] of cuts) {
+      out.set(channel.subarray(from, start), compact(from, cuts));
+      from = end;
     }
     out.set(channel.subarray(from), compact(from, cuts));
     if (closing?.channels) out.set(closing.channels[i], finish);
     return out;
   });
   const vocals = Array.from(
-    { length: cues.some((c) => c.pcm.length === 2) ? 2 : 1 },
+    { length: cues.some((cue) => cue.pcm.length === 2) ? 2 : 1 },
     () => new Float32Array(length),
   );
   for (const cue of cues) {
-    vocals.forEach((out, ch) => {
-      const src = cue.pcm[ch] ?? cue.pcm[0];
-      for (let i = 0; i < cue.length; i++) {
-        const x = (i * clock) / rate,
-          j = Math.floor(x),
-          f = x - j;
-        out[cue.start + i] += 0.47 * (src[j] * (1 - f) + (src[j + 1] ?? 0) * f);
+    vocals.forEach((out, channel) => {
+      const samples = cue.pcm[channel] ?? cue.pcm[0];
+      for (let sample = 0; sample < cue.length; sample++) {
+        const position = (sample * clock) / rate,
+          whole = Math.floor(position),
+          fraction = position - whole;
+        out[cue.start + sample] +=
+          0.47 *
+          (samples[whole] * (1 - fraction) +
+            (samples[whole + 1] ?? 0) * fraction);
       }
     });
   }
   // Keep both stems at the same gain in every mode, with headroom for
   // overlap. Switching or summing the stems preserves the balance.
   let peak = 0;
-  for (let ch = 0; ch < 2; ch++) {
-    const backing = instruments[ch],
-      voice = vocals[ch] ?? vocals[0];
+  for (let channel = 0; channel < 2; channel++) {
+    const backing = instruments[channel],
+      voice = vocals[channel] ?? vocals[0];
     for (let i = 0; i < length; i++)
       peak = Math.max(
         peak,
@@ -243,8 +261,8 @@ export function mixChannels(result: Mix, mode: string) {
   if (!result.vocals || mode === "Instrumental") return result.channels;
   if (mode === "Vocals")
     return [result.vocals[0], result.vocals[1] ?? result.vocals[0]];
-  return result.channels.map((backing, ch) => {
-    const voice = result.vocals![ch] ?? result.vocals![0],
+  return result.channels.map((backing, channel) => {
+    const voice = result.vocals![channel] ?? result.vocals![0],
       out = new Float32Array(backing.length);
     for (let i = 0; i < out.length; i++) out[i] = backing[i] + voice[i];
     return out;

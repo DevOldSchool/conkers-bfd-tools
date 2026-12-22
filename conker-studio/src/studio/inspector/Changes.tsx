@@ -16,69 +16,76 @@ function History() {
 }
 
 export function Changes() {
-  const c = useStudio(),
-    p = c.project,
-    s = c.session;
-  if (!p || !s)
+  const studio = useStudio(),
+    project = studio.project,
+    session = studio.session;
+  if (!project || !session)
     return <p>Browsing the ROM. Stage a change to create a project.</p>;
   const ids = [
-    ...new Set([...Object.keys(p.edits), ...Object.keys(s.saved.edits)]),
+    ...new Set([
+      ...Object.keys(project.edits),
+      ...Object.keys(session.saved.edits),
+    ]),
   ];
-  function desc(v: Edit | undefined) {
-    return v?.points
-      ? v.points.length + " vertex changes"
-      : v?.trim
+  function describeEdit(edit: Edit | undefined) {
+    return edit?.points
+      ? edit.points.length + " vertex changes"
+      : edit?.trim
         ? "PCM · " +
-          v.trim.join("–") +
+          edit.trim.join("–") +
           " · " +
-          (v.loop ? "Loop " + v.loop.join("–") : "Once")
-        : v?.members
-          ? v.members.length + " members · " + v.position.join(", ")
-          : !v
+          (edit.loop ? "Loop " + edit.loop.join("–") : "Once")
+        : edit?.members
+          ? edit.members.length + " members · " + edit.position.join(", ")
+          : !edit
             ? "Original / HD"
-            : v.png
-              ? v.width + " × " + v.height + " · " + v.sha256.slice(0, 12)
-              : describeTransform(v) || "Changed";
+            : edit.png
+              ? edit.width +
+                " × " +
+                edit.height +
+                " · " +
+                edit.sha256.slice(0, 12)
+              : describeTransform(edit) || "Changed";
   }
   return (
     <>
       <h3>
-        {p.name} · r{p.revision}
+        {project.name} · r{project.revision}
       </h3>
       <History />
       <ProjectReviews />
       {!ids.length && <p>No asset overrides.</p>}
       {ids.map((id) => {
-        const before = s.saved.edits[id],
-          now = p.edits[id],
+        const before = session.saved.edits[id],
+          now = project.edits[id],
           dirty = JSON.stringify(now) !== JSON.stringify(before);
-        const r = c.cat.records.get(id) || {
+        const row = studio.catalog.records.get(id) || {
           kind: "draft",
           id,
           label: id,
           w: 0,
           h: 0,
         };
-        const configs = Object.keys(p.configs).filter((k) =>
-          p.configs[k].inputs.includes(id),
+        const configs = Object.keys(project.configs).filter((name) =>
+          project.configs[name].inputs.includes(id),
         );
-        const wasIn = Object.keys(s.saved.configs).filter((k) =>
-          s.saved.configs[k].inputs.includes(id),
+        const wasIn = Object.keys(session.saved.configs).filter((name) =>
+          session.saved.configs[name].inputs.includes(id),
         );
         const undoRemoval: Change[] = [{ target: id, value: before || null }];
         // Restore the saved membership without reverting other configuration edits.
         if (!now && before?.png) {
-          for (const [name, cfg] of Object.entries(p.configs)) {
+          for (const [name, config] of Object.entries(project.configs)) {
             const included = wasIn.includes(name),
-              contains = cfg.inputs.includes(id);
+              contains = config.inputs.includes(id);
             if (included !== contains || (name === "Release" && !included))
               undoRemoval.push({
                 target: "config:" + name,
                 value: {
-                  ...cfg,
+                  ...config,
                   inputs: included
-                    ? [...new Set([...cfg.inputs, id])]
-                    : cfg.inputs.filter((x) => x !== id),
+                    ? [...new Set([...config.inputs, id])]
+                    : config.inputs.filter((input) => input !== id),
                 },
               });
           }
@@ -87,28 +94,30 @@ export function Changes() {
           <section className="record-card" key={id}>
             <AssetLink id={id} />
             <PropertyRow label={dirty ? "Pending" : "Saved"}>
-              {p.authors[id] || "User"} · Validated
+              {project.authors[id] || "User"} · Validated
             </PropertyRow>
             <PropertyRow label="Original">
-              {r.kind === "model"
+              {row.kind === "model"
                 ? "Original geometry"
-                : r.kind === "draft"
+                : row.kind === "draft"
                   ? "Project only"
                   : (now || before)?.kind === "audio"
-                    ? c.cat.audioSource(id)?.frames + " frames"
-                    : r.kind === "texture"
-                      ? r.w + " × " + r.h
+                    ? studio.catalog.audioSource(id)?.frames + " frames"
+                    : row.kind === "texture"
+                      ? row.w + " × " + row.h
                       : describeTransform(
                           Object.fromEntries(
-                            Object.entries(r).filter(([k]) =>
-                              Object.hasOwn(now || before, k),
+                            Object.entries(row).filter(([key]) =>
+                              Object.hasOwn(now || before, key),
                             ),
                           ),
                         )}
             </PropertyRow>
-            <PropertyRow label="Saved">{desc(before)}</PropertyRow>
-            <PropertyRow label="Current">{desc(now)}</PropertyRow>
-            <small>{c.cat.refs(id).incoming.length} indexed references</small>
+            <PropertyRow label="Saved">{describeEdit(before)}</PropertyRow>
+            <PropertyRow label="Current">{describeEdit(now)}</PropertyRow>
+            <small>
+              {studio.catalog.refs(id).incoming.length} indexed references
+            </small>
             {now && configs.length > 0 && (
               <p className="warning-message">
                 Removing this override also removes it from {configs.join(", ")}
@@ -124,17 +133,21 @@ export function Changes() {
             <div className="control-row">
               {dirty && (
                 <Button
-                  disabled={c.panel || c.readOnly || c.busy}
-                  onClick={() => c.edit("Revert " + r.label, undoRemoval)}
+                  disabled={studio.panel || studio.readOnly || studio.busy}
+                  onClick={() =>
+                    studio.edit("Revert " + row.label, undoRemoval)
+                  }
                 >
                   Revert to saved
                 </Button>
               )}
               {now && (
                 <Button
-                  disabled={c.panel || c.readOnly || c.busy}
+                  disabled={studio.panel || studio.readOnly || studio.busy}
                   onClick={() =>
-                    c.edit("Remove " + r.label, [{ target: id, value: null }])
+                    studio.edit("Remove " + row.label, [
+                      { target: id, value: null },
+                    ])
                   }
                 >
                   Remove override
@@ -144,7 +157,8 @@ export function Changes() {
           </section>
         );
       })}
-      {JSON.stringify(p.configs) !== JSON.stringify(s.saved.configs) && (
+      {JSON.stringify(project.configs) !==
+        JSON.stringify(session.saved.configs) && (
         <p>Build configuration changes pending</p>
       )}
     </>

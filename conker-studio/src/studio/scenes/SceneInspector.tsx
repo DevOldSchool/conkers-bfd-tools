@@ -12,89 +12,94 @@ import { selection, locked } from "./placements.ts";
 import { sceneFields, transformProblem } from "../project.ts";
 
 export function SceneInspector() {
-  const c = useStudio(),
-    t = c.tab,
-    r = c.cat.get(c.tab.id),
-    edits = c.edited[r.id] || {},
-    fields = sceneFields(r),
-    enabled = t.edit && !t.original && !locked(t, t.id) && !c.readOnly;
-  const snapped = (key: string, x: number) =>
-    key !== "scale" && t.snap ? Math.round(x / t.snap) * t.snap : x;
+  const studio = useStudio(),
+    tab = studio.tab,
+    row = studio.catalog.get(studio.tab.id),
+    edits = studio.edited[row.id] || {},
+    fields = sceneFields(row),
+    enabled =
+      tab.edit && !tab.original && !locked(tab, tab.id) && !studio.readOnly;
+  const snapped = (key: string, value: number) =>
+    key !== "scale" && tab.snap
+      ? Math.round(value / tab.snap) * tab.snap
+      : value;
   function apply(
     key: "position" | "rotation" | "scale" | "dimensions",
-    i: number,
+    axis: number,
     x: number,
   ) {
-    const next = (edits[key] || r[key]).slice();
-    next[i] = snapped(key, x);
-    const changes = transformChanges(c, t, key, next, i);
+    const next = (edits[key] || row[key]).slice();
+    next[axis] = snapped(key, x);
+    const changes = transformChanges(studio, tab, key, next, axis);
     if (changes.length)
-      return c.edit(
+      return studio.edit(
         `Scenes · ${key} · ${changes.length} ${changes.length === 1 ? "record" : "records"}`,
         changes,
       );
   }
-  if (t.previewModel)
+  if (tab.previewModel)
     return (
       <>
         <h4>Scene preview</h4>
-        <h2>{c.cat.get("model:" + t.previewModel).label}</h2>
+        <h2>{studio.catalog.get("model:" + tab.previewModel).label}</h2>
         <p>
           Temporary bind pose. This view is independent of the placement list.
         </p>
-        <AssetLink id={"model:" + t.previewModel}>Inspect in Models</AssetLink>
+        <AssetLink id={"model:" + tab.previewModel}>
+          Inspect in Models
+        </AssetLink>
       </>
     );
-  const bounds = volumeBounds({ ...r, ...(t.original ? {} : edits) });
+  const bounds = volumeBounds({ ...row, ...(tab.original ? {} : edits) });
   return (
     <>
       <h4>
-        {r.kind} · {r.id}
+        {row.kind} · {row.id}
       </h4>
-      <h2>{r.label}</h2>
+      <h2>{row.label}</h2>
       <PropertyRow label="Mode">
         {enabled ? "Edit" : "Inspect · Locked"}
       </PropertyRow>
-      {r.drawEnabled === false && (
+      {row.drawEnabled === false && (
         <p>
           Hidden by the original draw flags. Shown as a wireframe when selected
           or when Hidden placements is enabled.
         </p>
       )}
-      {pickupRadius(r) !== null && (
+      {pickupRadius(row) !== null && (
         <>
           <PropertyRow label="Pickup cylinder">
-            Radius {pickupRadius(r)} · Y ±{pickupRadius(r)}
+            Radius {pickupRadius(row)} · Y ±{pickupRadius(row)}
           </PropertyRow>
           <p>
             Requires horizontal distance below the radius and vertical overlap
             with the actor.{" "}
-            {pickupRadius(r) === 80
+            {pickupRadius(row) === 80
               ? "The center bobs 0–20 units above this position during play."
               : "Player scale and a 1.4× modifier can change this range."}{" "}
             Gameplay conditions still apply.
           </p>
         </>
       )}
-      {r.kind === "sphere" && (
+      {row.kind === "sphere" && (
         <p>
           Stored scene bound. Its radius does not establish a gameplay hit test.
         </p>
       )}
-      {r.collisionIncluded !== undefined && (
+      {row.collisionIncluded !== undefined && (
         <PropertyRow label="Collision input">
-          {r.collisionIncluded ? "Included" : "Excluded"}
+          {row.collisionIncluded ? "Included" : "Excluded"}
         </PropertyRow>
       )}
       <SelectionTools />
-      {r.kind === "draft" && <DraftTools row={r} enabled={!!enabled} />}
-      {r.bank && (
+      {row.kind === "draft" && <DraftTools row={row} enabled={!!enabled} />}
+      {row.bank && (
         <PropertyRow label="Source">
-          Bank {r.bank.toString(16).toUpperCase()} · +{r.offset}
+          Bank {row.bank.toString(16).toUpperCase()} · +{row.offset}
         </PropertyRow>
       )}
-      {r.model && (
-        <AssetLink id={"model:" + r.model}>Model · {r.model}</AssetLink>
+      {row.model && (
+        <AssetLink id={"model:" + row.model}>Model · {row.model}</AssetLink>
       )}
       {enabled && fields.length > 0 && (
         <label>
@@ -104,75 +109,80 @@ export function SceneInspector() {
             type="number"
             min={0}
             max={1000}
-            value={t.snap || 0}
-            onChange={(e) =>
-              c.set({
-                snap: Math.min(1000, Math.max(0, Math.round(+e.target.value))),
+            value={tab.snap || 0}
+            onChange={(event) =>
+              studio.set({
+                snap: Math.min(
+                  1000,
+                  Math.max(0, Math.round(+event.target.value)),
+                ),
               })
             }
           />
         </label>
       )}
       {(["position", "rotation", "scale", "dimensions", "angles"] as const)
-        .filter((k) => r[k])
+        .filter((field) => row[field])
         .map((key) => (
           <div key={key}>
             <h4>
               {key} {key === "rotation" || key === "angles" ? "· degrees" : ""}
             </h4>
-            {selection(t).length > 1 && (
+            {selection(tab).length > 1 && (
               <small>
                 {
-                  selection(t).filter(
+                  selection(tab).filter(
                     (id) =>
-                      !locked(t, id) &&
+                      !locked(tab, id) &&
                       key !== "angles" &&
-                      sceneFields(c.cat.get(id)).includes(key),
+                      sceneFields(studio.catalog.get(id)).includes(key),
                   ).length
                 }{" "}
                 compatible ·{" "}
-                {selection(t).some(
+                {selection(tab).some(
                   (id) =>
                     JSON.stringify(
-                      (key !== "angles" && c.edited[id]?.[key]) ||
-                        c.cat.get(id)[key],
+                      (key !== "angles" && studio.edited[id]?.[key]) ||
+                        studio.catalog.get(id)[key],
                     ) !==
                     JSON.stringify(
-                      (key !== "angles" ? edits[key] : undefined) || r[key],
+                      (key !== "angles" ? edits[key] : undefined) || row[key],
                     ),
                 )
                   ? "Mixed values"
                   : "Shared value"}
               </small>
             )}
-            {(t.original
-              ? r[key]
-              : (key !== "angles" ? edits[key] : undefined) || r[key]
-            ).map((n, i) => {
+            {(tab.original
+              ? row[key]
+              : (key !== "angles" ? edits[key] : undefined) || row[key]
+            ).map((current, axis) => {
               const label =
                 key === "dimensions"
-                  ? ["Width", "Height", "Depth"][i]
-                  : key[0].toUpperCase() + key.slice(1) + " " + "XYZ"[i];
+                  ? ["Width", "Height", "Depth"][axis]
+                  : key[0].toUpperCase() + key.slice(1) + " " + "XYZ"[axis];
               return (
                 <div className="property-row" key={label}>
                   <span>
                     {label}
                     {(key !== "angles" ? edits[key] : undefined) &&
-                    n !== r[key][i]
-                      ? " · " + r[key][i] + " →"
+                    current !== row[key][axis]
+                      ? " · " + row[key][axis] + " →"
                       : ""}
                   </span>
                   {enabled && key !== "angles" && fields.includes(key) ? (
                     <NumberField
-                      key={r.id}
+                      key={row.id}
                       label={label}
-                      step={key === "scale" ? 0.1 : t.snap || 1}
-                      value={n}
-                      problem={(x) => transformProblem(key, snapped(key, x))}
-                      onCommit={(x) => apply(key, i, x)}
+                      step={key === "scale" ? 0.1 : tab.snap || 1}
+                      value={current}
+                      problem={(value) =>
+                        transformProblem(key, snapped(key, value))
+                      }
+                      onCommit={(value) => apply(key, axis, value)}
                     />
                   ) : (
-                    <b title={String(n)}>{Number(n.toFixed(4))}</b>
+                    <b title={String(current)}>{Number(current.toFixed(4))}</b>
                   )}
                 </div>
               );
@@ -192,39 +202,45 @@ export function SceneInspector() {
           "handler",
         ] as const
       )
-        .filter((k) => r[k] != null)
-        .map((k) => (
-          <PropertyRow key={k} label={k}>
-            {String(r[k])}
+        .filter((field) => row[field] != null)
+        .map((field) => (
+          <PropertyRow key={field} label={field}>
+            {String(row[field])}
           </PropertyRow>
         ))}
       {bounds && (
         <>
           <h4>Preview bounds</h4>
           <PropertyRow label="Minimum">
-            {bounds.min.map((n) => Number(n.toFixed(2))).join(", ")}
+            {bounds.min
+              .map((coordinate) => Number(coordinate.toFixed(2)))
+              .join(", ")}
           </PropertyRow>
           <PropertyRow label="Maximum">
-            {bounds.max.map((n) => Number(n.toFixed(2))).join(", ")}
+            {bounds.max
+              .map((coordinate) => Number(coordinate.toFixed(2)))
+              .join(", ")}
           </PropertyRow>
           <small>{bounds.basis}</small>
         </>
       )}
-      {r.kind === "group" && (
+      {row.kind === "group" && (
         <p>
           Raw member type / index ·{" "}
-          {r.members
-            .map((v) => (Array.isArray(v) ? v.join("/") : v.id))
+          {row.members
+            .map((member) =>
+              Array.isArray(member) ? member.join("/") : member.id,
+            )
             .join(", ")}
         </p>
       )}
-      {r.kind === "trigger" && (
+      {row.kind === "trigger" && (
         <p>
           Wireframe uses stored dimensions and angles. Shape semantics and
           collision response remain unverified.
         </p>
       )}
-      {r.kind === "scene" && (
+      {row.kind === "scene" && (
         <p>
           Select an object from the list or click the viewport. Hold the right
           mouse button to look around while moving. Scroll while holding it to
@@ -237,8 +253,8 @@ export function SceneInspector() {
       <p>
         Unknown fields stay locked. Project edits leave native bytes intact.
       </p>
-      {c.edited[r.id] && (
-        <Button onClick={() => c.open("changes")}>Compare original</Button>
+      {studio.edited[row.id] && (
+        <Button onClick={() => studio.open("changes")}>Compare original</Button>
       )}
     </>
   );

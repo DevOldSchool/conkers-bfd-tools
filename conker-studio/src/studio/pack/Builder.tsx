@@ -8,32 +8,41 @@ import type { Project } from "../types.ts";
 import { plan } from "./pack.ts";
 
 function BuildHistory({ project }: { project: Project }) {
-  const c = useStudio(),
-    entries = c.packages.buildHistory.filter((x) => x.project === project?.id);
+  const studio = useStudio(),
+    entries = studio.packages.buildHistory.filter(
+      (build) => build.project === project?.id,
+    );
   return (
     <>
       <h4>Build history · This session</h4>
-      {entries.map((x, i) => {
+      {entries.map((build, i) => {
         const previous = entries
           .slice(i + 1)
-          .find((y) => y.configuration === x.configuration);
+          .find((candidate) => candidate.configuration === build.configuration);
         const changed =
           previous &&
-          x.files.filter(
-            (f) =>
+          build.files.filter(
+            (file) =>
               !previous.files.some(
-                (y) => y.path === f.path && y.sha256 === f.sha256,
+                (candidate) =>
+                  candidate.path === file.path &&
+                  candidate.sha256 === file.sha256,
               ),
           );
         const removed =
           previous &&
-          previous.files.filter((f) => !x.files.some((y) => y.path === f.path));
+          previous.files.filter(
+            (file) =>
+              !build.files.some((candidate) => candidate.path === file.path),
+          );
         return (
-          <details key={x.sha256 + i}>
+          <details key={build.sha256 + i}>
             <summary>
-              {x.configuration} · {x.version} · r{x.revision} ·{" "}
-              {x.revision === project.revision ? "Verified" : "Older revision"}
-              {x.checked ? " · Rechecked" : ""}
+              {build.configuration} · {build.version} · r{build.revision} ·{" "}
+              {build.revision === project.revision
+                ? "Verified"
+                : "Older revision"}
+              {build.checked ? " · Rechecked" : ""}
             </summary>
             {previous && changed && removed && (
               <p>
@@ -41,10 +50,10 @@ function BuildHistory({ project }: { project: Project }) {
                 {removed.length} removed
               </p>
             )}
-            <PropertyRow label="Archive SHA-256">{x.sha256}</PropertyRow>
-            {x.files.map((f) => (
-              <PropertyRow key={f.path} label={f.path}>
-                {f.packSha256}
+            <PropertyRow label="Archive SHA-256">{build.sha256}</PropertyRow>
+            {build.files.map((file) => (
+              <PropertyRow key={file.path} label={file.path}>
+                {file.packSha256}
               </PropertyRow>
             ))}
           </details>
@@ -56,26 +65,28 @@ function BuildHistory({ project }: { project: Project }) {
 }
 
 export function Builder() {
-  const c = useStudio(),
-    p = c.project,
-    k = c.tab.config,
-    config = p?.configs[k],
-    preview = p && plan(c.cat, p, k);
+  const studio = useStudio(),
+    project = studio.project,
+    configuration = studio.tab.config,
+    config = project?.configs[configuration],
+    preview = project && plan(studio.catalog, project, configuration);
   const change = (values: Partial<Project["configs"][string]>) =>
     config &&
-    c.edit("Mod Builder · " + k, [
-      { target: "config:" + k, value: { ...config, ...values } },
+    studio.edit("Mod Builder · " + configuration, [
+      { target: "config:" + configuration, value: { ...config, ...values } },
     ]);
-  const toggle = (arr: string[], x: string) =>
-    arr.includes(x) ? arr.filter((n) => n !== x) : [...arr, x];
-  const locked = c.busy || c.readOnly;
-  const ids = Object.keys(c.edited);
+  const toggle = (values: string[], value: string) =>
+    values.includes(value)
+      ? values.filter((item) => item !== value)
+      : [...values, value];
+  const locked = studio.busy || studio.readOnly;
+  const ids = Object.keys(studio.edited);
   return (
     <div className="package-builder">
       <Toolbar>
         <b>Package preview</b>
         <span className="flexible-spacer" />
-        {p ? "Revision " + p.revision : "Browse only"}
+        {project ? "Revision " + project.revision : "Browse only"}
       </Toolbar>
       <div className="build-settings">
         {config && (
@@ -83,19 +94,28 @@ export function Builder() {
             <label>
               Version
               <input
-                key={config.version + k}
+                key={config.version + configuration}
                 disabled={locked}
                 maxLength={40}
                 defaultValue={config.version}
-                onBlur={(e) => {
-                  if (e.target.value !== config.version)
-                    c.run(() => change({ version: e.target.value }));
+                onBlur={(event) => {
+                  if (event.target.value !== config.version)
+                    studio.run(() => change({ version: event.target.value }));
                 }}
               />
             </label>
             <h4>Include dependencies</h4>
-            {[...new Set([...Object.keys(p.configs), ...config.dependencies])]
-              .filter((x) => x !== k || config.dependencies.includes(x))
+            {[
+              ...new Set([
+                ...Object.keys(project.configs),
+                ...config.dependencies,
+              ]),
+            ]
+              .filter(
+                (dependency) =>
+                  dependency !== configuration ||
+                  config.dependencies.includes(dependency),
+              )
               .map((name) => (
                 <Checkbox
                   key={name}
@@ -103,19 +123,19 @@ export function Builder() {
                   disabled={locked}
                   checked={config.dependencies.includes(name)}
                   onChange={() =>
-                    c.run(() =>
+                    studio.run(() =>
                       change({
                         dependencies: toggle(config.dependencies, name),
                       }),
                     )
                   }
                 >
-                  {name} · {p.configs[name]?.version || "Missing"}
+                  {name} · {project.configs[name]?.version || "Missing"}
                 </Checkbox>
               ))}
             <h4>Explicit inputs</h4>
             {[...new Set([...ids, ...config.inputs])].map((id) => {
-              const value = c.edited[id],
+              const value = studio.edited[id],
                 selected = config.inputs.includes(id);
               const note = !value
                 ? "Missing input"
@@ -133,7 +153,9 @@ export function Builder() {
                     disabled={locked || (!value?.png && !selected)}
                     checked={selected}
                     onChange={() =>
-                      c.run(() => change({ inputs: toggle(config.inputs, id) }))
+                      studio.run(() =>
+                        change({ inputs: toggle(config.inputs, id) }),
+                      )
                     }
                   />
                   {value?.png && (
@@ -145,8 +167,9 @@ export function Builder() {
                   <span>
                     <small>{note}</small>
                     <small>
-                      {p.authors[id]}
-                      {preview?.files.some((x) => x.id === id) && !selected
+                      {project.authors[id]}
+                      {preview?.files.some((file) => file.id === id) &&
+                      !selected
                         ? " · From dependency"
                         : ""}
                     </small>
@@ -156,42 +179,45 @@ export function Builder() {
             })}
           </>
         )}
-        {!p && (
+        {!project && (
           <div className="empty-build-inputs">
             <p>A package needs a project. Create one or open one you have.</p>
             <div className="control-row">
               <Button
                 primary
                 icon="Plus"
-                onClick={() => c.switchProject("create")}
+                onClick={() => studio.switchProject("create")}
               >
                 Create project
               </Button>
-              <Button icon="FolderOpen" onClick={() => c.switchProject("open")}>
+              <Button
+                icon="FolderOpen"
+                onClick={() => studio.switchProject("open")}
+              >
                 Open project…
               </Button>
             </div>
           </div>
         )}
-        {p && !ids.length && (
+        {project && !ids.length && (
           <div className="empty-build-inputs">
             <p>Stage a texture to start your package.</p>
-            <Button icon="Images" onClick={() => c.navigate({ space: 1 })}>
+            <Button icon="Images" onClick={() => studio.navigate({ space: 1 })}>
               Browse textures
             </Button>
           </div>
         )}
         <h4>Planned archive</h4>
         {preview && !preview.errors.length ? (
-          preview.entries.map((x) => (
-            <PropertyRow label={x} key={x}>
-              {x.endsWith("png") ? "Pack orientation" : "Metadata"}
+          preview.entries.map((entry) => (
+            <PropertyRow label={entry} key={entry}>
+              {entry.endsWith("png") ? "Pack orientation" : "Metadata"}
             </PropertyRow>
           ))
         ) : (
           <p>Resolve the preflight issues to preview files.</p>
         )}
-        {p && <BuildHistory project={p} />}
+        {project && <BuildHistory project={project} />}
       </div>
     </div>
   );

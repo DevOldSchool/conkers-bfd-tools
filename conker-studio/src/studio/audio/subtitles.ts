@@ -16,7 +16,7 @@ export function validateCaptions(
   for (const line of lines) {
     requireThat(
       line &&
-        ["start", "end", "text"].every((k) => Object.hasOwn(line, k)) &&
+        ["start", "end", "text"].every((key) => Object.hasOwn(line, key)) &&
         Object.keys(line).length === 3,
       "Invalid subtitle cue",
     );
@@ -60,16 +60,17 @@ export function parseCaptions(
     .replace(/\r\n?/g, "\n")
     .trim()
     .split(/\n[ \t]*\n+/);
-  const vtt = /^WEBVTT(?:[ \t]|\n|$)/.test(blocks[0]);
-  if (vtt) {
+  const isWebVtt = /^WEBVTT(?:[ \t]|\n|$)/.test(blocks[0]);
+  if (isWebVtt) {
     requireThat(!blocks[0].includes("-->"), "Leave a blank line after WEBVTT");
     blocks.shift();
   }
   function sample(raw: string) {
     const match = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/.exec(raw);
     requireThat(match, "Use hh:mm:ss.mmm or mm:ss.mmm subtitle times");
-    const [, h = "0", m, s, ms] = match;
-    const offset = (+h * 3600 + +m * 60 + +s) * 1000 + +ms;
+    const [, hours = "0", minutes, seconds, milliseconds] = match;
+    const offset =
+      (+hours * 3600 + +minutes * 60 + +seconds) * 1000 + +milliseconds;
     // A final timestamp rounded to milliseconds may exceed the last sample.
     return Math.round((source.frames / source.rate) * 1000) === offset
       ? source.frames
@@ -78,11 +79,11 @@ export function parseCaptions(
   const cues = [];
   for (const block of blocks) {
     const lines = block.trim().split("\n");
-    if (vtt && /^NOTE(?:\s|$)/.test(lines[0])) continue;
+    if (isWebVtt && /^NOTE(?:\s|$)/.test(lines[0])) continue;
     if (!lines[0].includes("-->")) lines.shift();
     const time = /^(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(lines.shift() || "");
     requireThat(
-      time && lines.length && !lines.some((l) => l.includes("-->")),
+      time && lines.length && !lines.some((line) => line.includes("-->")),
       "Use plain SRT or WebVTT cues separated by blank lines",
     );
     cues.push({
@@ -98,12 +99,17 @@ export function captionOffsets(
   [start, end]: number[],
 ) {
   return (lines || []).map((line) => {
-    const a = Math.max(line.start, start),
-      b = Math.min(line.end, end);
+    const clippedStart = Math.max(line.start, start),
+      clippedEnd = Math.min(line.end, end);
     return {
       ...line,
-      trimmed: a >= b ? null : [a - start, b - start],
-      clipped: a < b && (a !== line.start || b !== line.end),
+      trimmed:
+        clippedStart >= clippedEnd
+          ? null
+          : [clippedStart - start, clippedEnd - start],
+      clipped:
+        clippedStart < clippedEnd &&
+        (clippedStart !== line.start || clippedEnd !== line.end),
     };
   });
 }

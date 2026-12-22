@@ -16,10 +16,10 @@ assert(rom, "Set TEST_ROM to a US image");
 const dir = await fs.mkdtemp(
   path.join(process.env.TEST_ROOT || os.tmpdir(), "studio-"),
 );
-const file = (k: string) => path.join(dir, k),
+const file = (name: string) => path.join(dir, name),
   projectPath = file("Editor.cstudio");
 const launch = async (args: string[] = []) => {
-  const t = new StdioClientTransport({
+  const transport = new StdioClientTransport({
     command: process.execPath,
     args: [
       "mcp/server.ts",
@@ -35,7 +35,7 @@ const launch = async (args: string[] = []) => {
     ],
   });
   const client = new Client({ name: "studio-test", version: "1.0.0" });
-  await client.connect(t);
+  await client.connect(transport);
   const list = await client.listTools();
   assert(list.tools.length >= 16);
   type Failure = { error: { code: string; currentRevision?: number } };
@@ -54,16 +54,19 @@ const launch = async (args: string[] = []) => {
     args: Args = {},
     error: string | null = null,
   ): Promise<unknown> {
-    const r = await client.callTool({ name, arguments: args });
-    const value = r.structuredContent;
+    const response = await client.callTool({ name, arguments: args });
+    const value = response.structuredContent;
     if (error)
       assert.equal(
         (value as Failure)?.error?.code,
         error,
-        JSON.stringify(r.content).slice(0, 450),
+        JSON.stringify(response.content).slice(0, 450),
       );
     else
-      assert(!r.isError, name + " " + JSON.stringify(r.content).slice(0, 450));
+      assert(
+        !response.isError,
+        name + " " + JSON.stringify(response.content).slice(0, 450),
+      );
     return value;
   }
   return { client, call };
@@ -87,10 +90,10 @@ try {
     kind: "texture",
     query: "1693",
   });
-  id = found.results.find((r) => r.label === "Texture 1693")!.id;
+  id = found.results.find((result) => result.label === "Texture 1693")!.id;
   refs = await call("asset_references", { source, id, direction: "incoming" });
   assert.deepEqual(
-    refs.edges.map((x) => x.from),
+    refs.edges.map((edge) => edge.from),
     ["model:01-0112-00", "model:09-0113-00"],
   );
   await call("project_create", { source, name: "Read only" }, "DENIED");
@@ -138,11 +141,14 @@ const second = await launch([
 try {
   const { call, client } = second;
   const list = await client.listResources();
-  assert(list.resources.some((r) => r.uri === uri));
+  assert(list.resources.some((resource) => resource.uri === uri));
   let events = 0;
-  client.setNotificationHandler(ResourceUpdatedNotificationSchema, (e) => {
-    if (e.params.uri === uri) events++;
-  });
+  client.setNotificationHandler(
+    ResourceUpdatedNotificationSchema,
+    (notification) => {
+      if (notification.params.uri === uri) events++;
+    },
+  );
   await client.subscribeResource({ uri });
   assert.equal((await call("catalog_open")).source, source);
   assert.deepEqual(
@@ -160,7 +166,7 @@ try {
       limit: 100,
     });
     assert(rows.coverage);
-    rows.results.forEach((x) => pages.add(x.id));
+    rows.results.forEach((result) => pages.add(result.id));
   }
   assert.equal(pages.size, 1485);
   const model = "model:01-0000-00";
@@ -175,14 +181,14 @@ try {
         "route",
         "route:01-0000-00 anim_" + String(logical).padStart(4, "0"),
       )
-    ).find((r) => r.id.endsWith(String(logical)));
+    ).find((result) => result.id.endsWith(String(logical)));
     assert(row);
     routes.push(row.id);
     const action = await call("asset_inspect", { source, id: row.id });
     if (sound) {
       assert(
         action.record.events.some(
-          (e) => e.time === time && e.target === "sound:" + sound,
+          (event) => event.time === time && event.target === "sound:" + sound,
         ),
       );
       const callers = await call("asset_references", {
@@ -190,7 +196,11 @@ try {
         id: "sound:" + sound,
         direction: "incoming",
       });
-      assert(callers.edges.some((e) => e.from === row.id && e.time === time));
+      assert(
+        callers.edges.some(
+          (edge) => edge.from === row.id && edge.time === time,
+        ),
+      );
     }
   }
   const eventPage = await call("event_commands", {
@@ -224,7 +234,9 @@ try {
     limit: 100,
   });
   assert.equal(programs.total, 709);
-  assert(programs.results.some((op) => op.branches?.length === 2));
+  assert(
+    programs.results.some((operation) => operation.branches?.length === 2),
+  );
   const pair = ":bank02_entry_0000_pair_0102_anim_0124";
   for (const [name, table, arg] of [
     ["01-0000-00", 0, 503316530],
@@ -244,7 +256,7 @@ try {
   ).results[0];
   assert.deepEqual(trigger.dimensions, [1494, 878, 652]);
   assert.deepEqual(
-    trigger.bounds!.min.map((x) => Math.round(x * 100)),
+    trigger.bounds!.min.map((coordinate) => Math.round(coordinate * 100)),
     [-16937, 55800, -125580],
   );
   const sphere = (
@@ -259,24 +271,24 @@ try {
     kind: "placement",
   });
   assert(level.total);
-  const [a, b] = level.results;
-  assert.notEqual(a.id, b.id);
-  assert.equal(a.model, b.model);
-  assert.deepEqual(a.position, [1174, 1167, -978]);
-  assert.deepEqual(b.position, [611, 78, 112]);
-  for (const x of [a, b])
+  const [firstNode, secondNode] = level.results;
+  assert.notEqual(firstNode.id, secondNode.id);
+  assert.equal(firstNode.model, secondNode.model);
+  assert.deepEqual(firstNode.position, [1174, 1167, -978]);
+  assert.deepEqual(secondNode.position, [611, 78, 112]);
+  for (const x of [firstNode, secondNode])
     assert.deepEqual(
       (await call("asset_inspect", { source, id: x.id })).record.position,
       x.position,
     );
-  const pos = level.results[0].position;
+  const position = level.results[0].position;
   const exact = await call("scene_records", {
     source,
     scene: 1,
-    min: pos,
-    max: pos,
+    min: position,
+    max: position,
   });
-  assert(exact.results.some((x) => x.id === level.results[0].id));
+  assert(exact.results.some((result) => result.id === level.results[0].id));
   const pose = await call("model_pose", {
     source,
     id: model,
@@ -324,10 +336,10 @@ try {
   });
   assert(
     via.edges.some(
-      (e) =>
-        e.from === "program:10" &&
-        e.via === "script:6:7" &&
-        e.evidence === "inferred",
+      (edge) =>
+        edge.from === "program:10" &&
+        edge.via === "script:6:7" &&
+        edge.evidence === "inferred",
     ),
   );
   const triggered = await call("asset_references", {
@@ -362,28 +374,30 @@ try {
       assert.equal(song.subtitleEvidence, "estimated");
       assert.equal(
         song.subtitles.filter(
-          (l) =>
-            l.script?.startsWith("script:53:") && l.script !== "script:53:6",
+          (line) =>
+            line.script?.startsWith("script:53:") &&
+            line.script !== "script:53:6",
         ).length,
         27,
       );
-      assert.equal(song.subtitles.filter((l) => l.descriptive).length, 2);
+      assert.equal(song.subtitles.filter((line) => line.descriptive).length, 2);
       assert.equal(
-        song.subtitles.filter((l) => l.script === "script:53:6").length,
+        song.subtitles.filter((line) => line.script === "script:53:6").length,
         11,
       );
-      const active = song.subtitles.filter((l) => l.trimmed);
+      const active = song.subtitles.filter((line) => line.trimmed);
       assert.equal(active.length, 1);
       assert.equal(active[0].script, "script:53:0");
       assert.deepEqual(active[0].trimmed, [0, 2 * 22050]);
       assert(
         song.subtitles.every(
-          (l, i, all) => l.start < l.end && (!i || l.start >= all[i - 1].end),
+          (line, i, all) =>
+            line.start < line.end && (!i || line.start >= all[i - 1].end),
         ),
       );
     }
     const pcm = await fs.readFile(file(name));
-    assert(pcm.subarray(44).some((v) => v));
+    assert(pcm.subarray(44).some((byte) => byte));
     stems.push(pcm);
   }
   for (let i = 44; i < stems[0].length; i += 2)
@@ -402,7 +416,7 @@ try {
     direction: "incoming",
   });
   for (const from of ["script:1:3", "scene:1"])
-    assert(links.edges.some((e) => e.from === from));
+    assert(links.edges.some((edge) => edge.from === from));
   await call(
     "audio_export",
     { source, id: "sequence:0", file: "fail.wav" },
@@ -415,10 +429,11 @@ try {
     orientation: "preview",
     file: "sample.png",
   });
-  const p = (await call("project_create", { source, name: "Testing" })).project;
-  assert(p);
-  const ctx = { source, project: p.id, revision: 0 };
-  const tex = {
+  const project = (await call("project_create", { source, name: "Testing" }))
+    .project;
+  assert(project);
+  const ctx = { source, project: project.id, revision: 0 };
+  const textureEdit = {
     op: "replace",
     target: id,
     file: "sample.png",
@@ -459,7 +474,7 @@ try {
   const wavTx = await preview(wav, soundEdit);
   assert(!Object.hasOwn(wavTx.changes[0].value!, "wav"));
   await finish(wavTx.token, "rollback");
-  const firstTx = await preview(tex);
+  const firstTx = await preview(textureEdit);
   await finish(firstTx.token, "rollback");
   await call(
     "changes_preview",
@@ -469,9 +484,13 @@ try {
     },
     "OUT_OF_RANGE",
   );
-  await call("changes_preview", { ...ctx, changes: [tex, tex] }, "CONFLICT");
-  const tx = await preview(tex, scene, move);
-  const accepted = await finish(tx.token, "commit");
+  await call(
+    "changes_preview",
+    { ...ctx, changes: [textureEdit, textureEdit] },
+    "CONFLICT",
+  );
+  const transaction = await preview(textureEdit, scene, move);
+  const accepted = await finish(transaction.token, "commit");
   assert.equal(accepted.project!.edits.length, 3);
   await call("project_save", ctx, "STALE");
   ctx.revision++;
@@ -486,8 +505,9 @@ try {
       projectValidation.pending.includes(id),
   );
   assert.deepEqual(
-    projectValidation.configurations.find((c) => c.configuration === "Release")
-      ?.errors,
+    projectValidation.configurations.find(
+      (configuration) => configuration.configuration === "Release",
+    )?.errors,
     [],
   );
   assert.deepEqual((await call("project_save", ctx)).project?.pending, []);
@@ -574,7 +594,7 @@ try {
   });
   assert.equal(smallBuild.manifest.version, "2.1.0");
   assert.deepEqual(
-    smallBuild.manifest.files.map((x) => x.id),
+    smallBuild.manifest.files.map((file) => file.id),
     [batch[0].target],
   );
   const release = { ...ctx, configuration: "Release" };
@@ -603,7 +623,7 @@ try {
   await assert.rejects(cancel);
   assert(abort.signal.aborted);
   for (let i = 0; i < 100 && (await snapshot(client)).task; i++)
-    await new Promise((r) => setTimeout(r, 10));
+    await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal((await snapshot(client)).task, null);
   assert.deepEqual(before, await fs.readFile(file("test.rtz")));
   console.log(
@@ -669,8 +689,8 @@ try {
 }
 const third = await launch(["--pack", file("test.rtz")]);
 try {
-  const r = await third.call("asset_inspect", { source, id });
-  assert.equal(r.record.hd, "048bca7c11e0ba1d");
+  const response = await third.call("asset_inspect", { source, id });
+  assert.equal(response.record.hd, "048bca7c11e0ba1d");
   console.log("Built RTZ reopened in native reader");
 } finally {
   await third.client.close();
@@ -689,7 +709,7 @@ if (pack) {
     const { call } = fourth;
     const { packs } = await call("catalog_open");
     assert.equal(packs.length, 2);
-    order = packs.map((p) => p.id);
+    order = packs.map((pack) => pack.id);
     const layers = () => call("texture_layers", { source, id });
     const initial = await layers();
     assert.equal(initial.layers.length, 3);
@@ -765,7 +785,11 @@ if (pack) {
     const info = await sixth.call("catalog_open");
     assert.equal(info.pack, null);
     assert.equal(info.packs.length, 1);
-    assert(info.warnings.some((w) => w.includes("Optional pack missing")));
+    assert(
+      info.warnings.some((warning) =>
+        warning.includes("Optional pack missing"),
+      ),
+    );
     assert.equal(
       (await sixth.call("texture_layers", { source, id })).winner,
       info.packs[0].id,

@@ -53,13 +53,13 @@ struct Part {
     texture: i64,
     indices: Vec<u32>,
 }
-fn stem(s: &str) -> bool {
-    s.len() == 10
-        && s.bytes().enumerate().all(|(i, c)| {
-            if i == 2 || i == 7 {
-                c == b'-'
+fn stem(name: &str) -> bool {
+    name.len() == 10
+        && name.bytes().enumerate().all(|(index, byte)| {
+            if index == 2 || index == 7 {
+                byte == b'-'
             } else {
-                c.is_ascii_digit()
+                byte.is_ascii_digit()
             }
         })
 }
@@ -68,8 +68,8 @@ fn files(dir: &Path) -> impl Iterator<Item = String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|f| f.file_type().is_ok_and(|t| t.is_file()))
-        .filter_map(|f| f.file_name().into_string().ok())
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
 }
 #[cfg(test)]
 fn scan(root: PathBuf, state: Library) -> Result<Value, String> {
@@ -94,8 +94,8 @@ fn scan_with_hd(
         if !prefix.is_empty() && root.join("hd").is_symlink() {
             continue;
         }
-        for f in files(base).filter(|n| n.ends_with(".png")) {
-            let key = format!("{prefix}{f}");
+        for file in files(base).filter(|name| name.ends_with(".png")) {
+            let key = format!("{prefix}{file}");
             allowed.insert(key.clone());
             png.push(key);
         }
@@ -105,7 +105,7 @@ fn scan_with_hd(
             .get(name)
             .cloned()
             .or_else(|| fs::read(root.join(name)).ok())
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
             .unwrap_or(json!({}))
     };
     let names = read("names.json");
@@ -114,7 +114,7 @@ fn scan_with_hd(
     // Read mesh summaries concurrently. Keep directory order and merge on one thread.
     let mut model_names: Vec<_> = files(&root)
         .chain(memory.keys().cloned())
-        .filter(|n| n.strip_suffix(".json").is_some_and(stem))
+        .filter(|name| name.strip_suffix(".json").is_some_and(stem))
         .collect();
     model_names.sort_unstable();
     png.sort_unstable();
@@ -129,41 +129,48 @@ fn scan_with_hd(
         })
         .collect();
     for (name, summary) in model_names.into_iter().zip(summaries) {
-        let Some(m) = summary else {
+        let Some(model) = summary else {
             problems.push(name);
             continue;
         };
         let id = &name[..10];
-        if m.parts.is_empty() {
+        if model.parts.is_empty() {
             continue;
         }
         if items.as_object().unwrap().len().is_multiple_of(25) {
             update(items.as_object().unwrap().len())
         }
         allowed.insert(name.clone());
-        let table = m
+        let table = model
             .shared
             .as_ref()
-            .and_then(|s| native::shared_table(id, s.archive))
+            .and_then(|shared| native::shared_table(id, shared.archive))
             .or_else(|| matches!(id, "01-0024-00" | "01-0030-00").then_some(21));
-        let clips: Vec<_> = if let Some(shared) = m.shared {
+        let clips: Vec<_> = if let Some(shared) = model.shared {
             shared
                 .slots
                 .iter()
                 .map(|slot| format!("01-{:04}-00.{slot}.json", shared.archive))
                 .collect()
         } else {
-            (0..m.clips.len())
-                .map(|i| format!("{id}.{i}.json"))
+            (0..model.clips.len())
+                .map(|slot| format!("{id}.{slot}.json"))
                 .collect()
         };
         allowed.extend(clips.iter().cloned());
-        let images = m.parts.iter().filter_map(|p| p.image.as_ref());
-        items[id] = json!({"name":names[id].as_str().unwrap_or("Unnamed"),"model":name,"total":clips.len(),"clips":clips,"linked":images.clone().count(),"hd":images.filter(|s|allowed.contains(&format!("hd/{s}"))).count(),"tris":m.parts.iter().map(|p|p.indices.len()/3).sum::<usize>(),"tex":m.parts.iter().map(|p|p.texture).collect::<BTreeSet<_>>()});
-        items[id]["vertexCounts"] =
-            json!(m.parts.iter().map(|p| p.vertices.len()).collect::<Vec<_>>());
-        items[id]["routes"] = json!(m.clips);
-        items[id]["materials"] = json!(m.parts.iter().map(|p| &p.image).collect::<Vec<_>>());
+        let images = model.parts.iter().filter_map(|part| part.image.as_ref());
+        items[id] = json!({"name":names[id].as_str().unwrap_or("Unnamed"),"model":name,"total":clips.len(),"clips":clips,"linked":images.clone().count(),"hd":images.filter(|s|allowed.contains(&format!("hd/{s}"))).count(),"tris":model.parts.iter().map(|p|p.indices.len()/3).sum::<usize>(),"tex":model.parts.iter().map(|p|p.texture).collect::<BTreeSet<_>>()});
+        items[id]["vertexCounts"] = json!(model
+            .parts
+            .iter()
+            .map(|part| part.vertices.len())
+            .collect::<Vec<_>>());
+        items[id]["routes"] = json!(model.clips);
+        items[id]["materials"] = json!(model
+            .parts
+            .iter()
+            .map(|part| &part.image)
+            .collect::<Vec<_>>());
         if let Some(table) = table {
             items[id]["routeTable"] = json!(table);
         }
@@ -192,8 +199,8 @@ fn scan_with_hd(
     }
     data["hashes"] = read("imageHashes.json");
     data["problems"] = json!(problems);
-    data["sourceId"] = json!(root.file_name().and_then(|s| s.to_str()));
-    data["packId"] = json!(hd.as_ref().and_then(|d| d.file_name()?.to_str()));
+    data["sourceId"] = json!(root.file_name().and_then(|name| name.to_str()));
+    data["packId"] = json!(hd.as_ref().and_then(|folder| folder.file_name()?.to_str()));
     *state.0.lock().unwrap() = Assets {
         rom: None,
         inputs: Default::default(),
@@ -243,7 +250,7 @@ async fn catalog(
         }
         serde_json::to_vec(&data)
             .map(Response::new)
-            .map_err(|e| e.to_string())
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|_| "Import failed")?
@@ -259,7 +266,7 @@ async fn asset(key: String, state: State<'_, Library>) -> Result<Response, Strin
             return Ok(Response::new(bytes.clone()));
         }
         if let Some(png) = guard.studio.picture(&key) {
-            return png.map(Response::new).map_err(|e| e.to_string());
+            return png.map(Response::new).map_err(|error| error.to_string());
         }
         if let Some(path) = guard.layers.get(&key) {
             path.clone()
@@ -352,11 +359,17 @@ async fn save_review(data: String, lib: State<'_, Library>) -> Result<(), String
         .save_file()
         .await
     {
-        if file.path().extension().and_then(|e| e.to_str()) != Some("json") {
+        if file
+            .path()
+            .extension()
+            .and_then(|extension| extension.to_str())
+            != Some("json")
+        {
             return Err("Choose a .json file".into());
         }
-        lib.allow_output(file.path()).map_err(|e| e.to_string())?;
-        projects::atomic(file.path(), data.as_bytes(), false).map_err(|e| e.to_string())?;
+        lib.allow_output(file.path())
+            .map_err(|error| error.to_string())?;
+        projects::atomic(file.path(), data.as_bytes(), false).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -368,17 +381,17 @@ async fn save_export(
     let filename = request
         .headers()
         .get("x-filename")
-        .and_then(|s| s.to_str().ok())
+        .and_then(|value| value.to_str().ok())
         .ok_or("Missing file name")?;
     if filename.len() > 128
         || !filename
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
     {
         return Err("Invalid file name".into());
     }
-    let ext = filename.rsplit('.').next().unwrap_or_default();
-    if !matches!(ext, "glb" | "zip" | "png" | "wav" | "rtz" | "json") {
+    let extension = filename.rsplit('.').next().unwrap_or_default();
+    if !matches!(extension, "glb" | "zip" | "png" | "wav" | "rtz" | "json") {
         return Err("Invalid file type".into());
     }
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -386,33 +399,39 @@ async fn save_export(
     };
     let Some(path) = rfd::AsyncFileDialog::new()
         .set_file_name(filename)
-        .add_filter(ext, &[ext])
+        .add_filter(extension, &[extension])
         .save_file()
         .await
     else {
         return Ok(false);
     };
-    if path.path().extension().and_then(|s| s.to_str()) != Some(ext) {
-        return Err(format!("Choose a .{ext} file"));
+    if path
+        .path()
+        .extension()
+        .and_then(|extension| extension.to_str())
+        != Some(extension)
+    {
+        return Err(format!("Choose a .{extension} file"));
     }
-    lib.allow_output(path.path()).map_err(|e| e.to_string())?;
-    projects::atomic(path.path(), bytes, ext == "rtz").map_err(|e| e.to_string())?;
-    if ext == "rtz" && fs::read(path.path()).ok().as_ref() != Some(bytes) {
+    lib.allow_output(path.path())
+        .map_err(|error| error.to_string())?;
+    projects::atomic(path.path(), bytes, extension == "rtz").map_err(|error| error.to_string())?;
+    if extension == "rtz" && fs::read(path.path()).ok().as_ref() != Some(bytes) {
         return Err("Archive read-back failed".into());
     }
     Ok(true)
 }
 fn main() {
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--save-project")) {
-        if let Err(e) = projects::headless_save() {
-            eprintln!("{e}");
+        if let Err(error) = projects::headless_save() {
+            eprintln!("{error}");
             std::process::exit(1)
         }
         return;
     }
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--catalogue")) {
-        if let Err(e) = headless::run() {
-            eprintln!("Catalogue unavailable: {e}");
+        if let Err(error) = headless::run() {
+            eprintln!("Catalogue unavailable: {error}");
             std::process::exit(1)
         }
         return;
@@ -430,12 +449,12 @@ fn main() {
         .manage(agents::Agents::default())
         .manage(windows::Views::default())
         .manage(projects::Projects::default())
-        .on_window_event(|w, e| {
-            if matches!(e, tauri::WindowEvent::Destroyed) {
-                windows::closed(w)
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                windows::closed(window)
             }
-            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-                if w.label() == "main" && windows::request_close(w.app_handle()) {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && windows::request_close(window.app_handle()) {
                     api.prevent_close();
                 }
             }
@@ -552,7 +571,7 @@ fn fresh_library() {
     let (base, hd, _) =
         native::import(&rom, pack.as_deref(), &dir, Some(&ram), &|_, _| Ok(())).unwrap();
     let root = dir.join(base);
-    let folder = hd.map(|s| dir.join(s));
+    let folder = hd.map(|name| dir.join(name));
     let state = Library::default();
     let data = scan_with_hd(
         root.clone(),
@@ -565,13 +584,16 @@ fn fresh_library() {
     let items = data["items"].as_object().unwrap();
     assert_eq!(items.len(), 1485);
     assert_eq!(
-        items.values().filter(|m| m["name"] != "Unnamed").count(),
+        items
+            .values()
+            .filter(|item| item["name"] != "Unnamed")
+            .count(),
         812
     );
     assert_eq!(
         items
             .values()
-            .filter(|m| m["galleryId"].is_string())
+            .filter(|item| item["galleryId"].is_string())
             .count(),
         584
     );

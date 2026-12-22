@@ -41,29 +41,29 @@ import { compactLayout } from "./compactLayout.ts";
 import { mountWorkspaceTools } from "./workspaceActions.ts";
 
 function renderViewerLayout() {
-  const el = $("#desk");
+  const root = $("#desk");
   if (!viewerState.model) return;
   if (panelLayout.drag) finishPanelDrag(true);
   if (cameraDrag || cameraLook) stopNavigation();
   const animationScroll =
-    viewerState.page === "animation" ? captureAnimationScroll(el) : null;
-  const oldList = $(".catalog .results", el),
-    oldParts = $(".partList", el);
+    viewerState.page === "animation" ? captureAnimationScroll(root) : null;
+  const oldList = $(".catalog .results", root),
+    oldParts = $(".partList", root);
   if (oldList) {
     if (oldList.closest(".browse")) viewerState.gScroll = oldList.scrollTop;
     else viewerState.scroll = oldList.scrollTop;
   }
   const oldY = oldParts?.scrollTop || 0;
   if (
-    $(".filmCards", el) &&
-    $(".filmCards", el).dataset.model === viewerState.id
+    $(".filmCards", root) &&
+    $(".filmCards", root).dataset.model === viewerState.id
   )
-    reviewState.scroll = $(".filmCards", el).scrollTop;
-  const mapScroll = $(".texturePanel", el)?.scrollTop || 0;
+    reviewState.scroll = $(".filmCards", root).scrollTop;
+  const mapScroll = $(".texturePanel", root)?.scrollTop || 0;
   const focus = (document.activeElement as HTMLElement | null)?.dataset.do;
   renderViewerHeader();
-  el.className = viewerState.page;
-  el.innerHTML =
+  root.className = viewerState.page;
+  root.innerHTML =
     viewerState.page === "compare"
       ? modelComparison()
       : viewerState.page === "gallery"
@@ -73,16 +73,16 @@ function renderViewerLayout() {
           : `${viewerState.focus ? "" : compactLayout.matches ? compactNavigation() : modelLibrary()}${modelStage()}${viewerState.focus || compactLayout.matches ? "" : modelInspector()}`;
   mountPanels();
   if (viewerState.page === "animation") mountAnimation(animationScroll!);
-  const list = $(".catalog .results", el);
+  const list = $(".catalog .results", root);
   if (list) {
     renderModelResults(false);
     list.scrollTop =
       viewerState.page === "gallery" ? viewerState.gScroll : viewerState.scroll;
   }
-  if ($(".partList", el)) $(".partList", el).scrollTop = oldY;
+  if ($(".partList", root)) $(".partList", root).scrollTop = oldY;
   if (focus)
     $$("button[data-do]")
-      .find((b) => b.dataset.do === focus && b.offsetWidth)
+      .find((element) => element.dataset.do === focus && element.offsetWidth)
       ?.focus({ preventScroll: true });
   lastBoxes();
   updateRuler();
@@ -90,11 +90,12 @@ function renderViewerLayout() {
   scheduleViewportRender();
   mountWorkspaceTools();
   window.studio?.modelChanged();
-  if ($(".texturePanel", el)) $(".texturePanel", el).scrollTop = mapScroll;
+  if ($(".texturePanel", root)) $(".texturePanel", root).scrollTop = mapScroll;
 }
 function lastBoxes() {
   viewerResizeObserver.disconnect();
-  for (const c of $$(".scene canvas")) viewerResizeObserver.observe(c);
+  for (const canvas of $$(".scene canvas"))
+    viewerResizeObserver.observe(canvas);
 }
 const viewerResizeObserver = new ResizeObserver(() => {
   updateRuler();
@@ -102,15 +103,15 @@ const viewerResizeObserver = new ResizeObserver(() => {
 });
 
 function refreshControls() {
-  const cam = viewerCamera();
+  const camera = viewerCamera();
   $$(".zoom").forEach(
-    (el) => (el.textContent = Math.round(cam.zoom * 100) + "%"),
+    (element) => (element.textContent = Math.round(camera.zoom * 100) + "%"),
   );
   updateAxes();
 }
 
 function switchViewerPage(page: string) {
-  if (!views.some(([v]) => v === page)) return;
+  if (!views.some(([view]) => view === page)) return;
   if (viewerState.page === page && !viewerState.focus) return;
   if (
     page === "compare" &&
@@ -149,12 +150,12 @@ function switchViewerPage(page: string) {
   announce(page + " view, " + modelLabel(viewerState.id));
 }
 function revealChosen() {
-  const el = $("#desk .chosen");
-  if (el) {
-    const box = el.getBoundingClientRect(),
-      bounds = el.parentElement!.getBoundingClientRect();
+  const element = $("#desk .chosen");
+  if (element) {
+    const box = element.getBoundingClientRect(),
+      bounds = element.parentElement!.getBoundingClientRect();
     if (box.top < bounds.top || box.bottom > bounds.bottom)
-      el.scrollIntoView({ block: "nearest" });
+      element.scrollIntoView({ block: "nearest" });
   }
 }
 

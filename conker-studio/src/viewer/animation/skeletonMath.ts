@@ -11,9 +11,9 @@ import type {
 
 // Joint numbers match the exported Joint_NNN nodes. A material may span
 // several joints, so only associate a part with the vertices it indexes.
-function rigRows(m: ViewerModel, clip: AnimationClip | null) {
-  const rows: SkeletonRow[] = m.joints.map(([parent], i) => ({
-    i,
+function rigRows(model: ViewerModel, clip: AnimationClip | null) {
+  const rows: SkeletonRow[] = model.joints.map(([parent], joint) => ({
+    joint,
     depth: 0,
     parent,
     parts: [],
@@ -21,9 +21,11 @@ function rigRows(m: ViewerModel, clip: AnimationClip | null) {
     paths: new Set(),
   }));
   for (const [i, path] of clip?.tracks || []) rows[i].paths.add(path);
-  for (const p of m.parts) {
-    const joints = new Set(p.indices.map((n) => p.vertices[n][8]));
-    for (const i of joints) rows[i]?.parts.push(p.index);
+  for (const part of model.parts) {
+    const joints = new Set(
+      part.indices.map((index) => part.vertices[index][8]),
+    );
+    for (const i of joints) rows[i]?.parts.push(part.index);
   }
   const roots: SkeletonRow[] = [],
     order: SkeletonRow[] = [];
@@ -37,54 +39,58 @@ function rigRows(m: ViewerModel, clip: AnimationClip | null) {
   return order;
 }
 
-function jointMatches(row: SkeletonRow, query: string, m: ViewerModel) {
+function jointMatches(row: SkeletonRow, query: string, model: ViewerModel) {
   const text = query.trim().toLowerCase().replaceAll("_", " ");
   if (!text) return true;
   if (/^(?:(?:joint|bone)\s*|#)?\d+$/.test(text))
-    return row.i === Number(text.match(/\d+$/)![0]);
+    return row.joint === Number(text.match(/\d+$/)![0]);
   if (/^part\s*\d+$/.test(text))
     return row.parts.includes(Number(text.match(/\d+$/)![0]) - 1);
   return [
-    "joint " + padNumber(row.i, 3),
+    "joint " + padNumber(row.joint, 3),
     row.parent < 0 ? "root" : "parent " + row.parent,
     ...row.paths,
-    ...row.parts.map((i) => modelPartName(m, m.parts[i])),
-  ].some((s) => s.toLowerCase().includes(text));
+    ...row.parts.map((i) => modelPartName(model, model.parts[i])),
+  ].some((field) => field.toLowerCase().includes(text));
 }
 
 // bones() returns skin matrices (world times inverse bind), not joint
 // matrices. Put the bind pivot back before applying the viewport camera.
 function projectRig(
-  m: ViewerModel,
-  skel: number[][],
+  model: ViewerModel,
+  skinMatrices: number[][],
   projection: Pick<CameraProjection, "mat" | "origin" | "near"> & {
     project: (point: number[]) => Array<number | number[]>;
   },
 ) {
-  return m.joints.map(([, , pivot], i) => {
-    const p = skel[i] ? transform(skel[i], ...pivot) : pivot;
-    const v = transform(
+  return model.joints.map(([, , pivot], i) => {
+    const position = skinMatrices[i]
+      ? transform(skinMatrices[i], ...pivot)
+      : pivot;
+    const viewPoint = transform(
       projection.mat,
-      ...p.map((x, k) => x - projection.origin[k]),
+      ...position.map(
+        (coordinate, axis) => coordinate - projection.origin[axis],
+      ),
     );
-    return v[2] > projection.near
+    return viewPoint[2] > projection.near
       ? null
-      : (projection.project(v).slice(0, 2) as number[]);
+      : (projection.project(viewPoint).slice(0, 2) as number[]);
   });
 }
 
 function localCurve(
-  m: ViewerModel,
+  model: ViewerModel,
   clip: AnimationClip,
-  i: number,
+  jointIndex: number,
   path: AnimationTrack[1],
 ) {
   const track = clip.tracks.find(
-    ([joint, channel]) => joint === i && channel === path,
+    ([joint, channel]) => joint === jointIndex && channel === path,
   );
-  const bind = bindChannels(m.joints[i])[path];
-  const values = Array.from({ length: clip.frames }, (_, f) =>
-    track ? sampleTrack(track, f / 30) : bind,
+  const bind = bindChannels(model.joints[jointIndex])[path];
+  const values = Array.from({ length: clip.frames }, (_, frame) =>
+    track ? sampleTrack(track, frame / 30) : bind,
   );
   return { values, keyed: !!track };
 }
@@ -92,19 +98,19 @@ function localCurve(
 // Fit all visible components to one scale. Avoid flattening small changes
 // when a different component is far from zero and the user hides it.
 function curveScale(values: number[][], axes: number[]) {
-  let lo = Infinity,
-    hi = -Infinity;
-  for (const v of values)
-    for (const i of axes) {
-      lo = Math.min(lo, v[i]);
-      hi = Math.max(hi, v[i]);
+  let min = Infinity,
+    max = -Infinity;
+  for (const value of values)
+    for (const axis of axes) {
+      min = Math.min(min, value[axis]);
+      max = Math.max(max, value[axis]);
     }
-  const mid = (lo + hi) / 2;
+  const mid = (min + max) / 2;
   const radius =
-    hi === lo ? Math.max(0.01, Math.abs(mid) / 10) : (hi - lo) * 0.55;
+    max === min ? Math.max(0.01, Math.abs(mid) / 10) : (max - min) * 0.55;
   return {
     ticks: [mid + radius, mid, mid - radius],
-    y: (v: number) => 50 - (50 * (v - mid)) / radius,
+    y: (value: number) => 50 - (50 * (value - mid)) / radius,
   };
 }
 

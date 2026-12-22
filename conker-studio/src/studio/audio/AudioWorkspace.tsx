@@ -16,16 +16,17 @@ import { AudioWaveform } from "./AudioWaveform.tsx";
 
 export function AudioWorkspace() {
   const studio = useStudio(),
-    asset = studio.cat.get(studio.tab.id),
+    asset = studio.catalog.get(studio.tab.id),
     tab = studio.tab,
-    audioSource = studio.cat.audioSource(asset.id),
+    audioSource = studio.catalog.audioSource(asset.id),
     { layer, project, edit, timing } = resolveAudioLayer(studio, asset);
   const { value, error } = useResource(
-    () => loadAudioBuffer(audioSource, edit, studio.cat),
+    () => loadAudioBuffer(audioSource, edit, studio.catalog),
     [audioSource, edit?.wav],
   );
   const original = useResource(
-    () => (edit?.wav ? loadAudioBuffer(audioSource, null, studio.cat) : null),
+    () =>
+      edit?.wav ? loadAudioBuffer(audioSource, null, studio.catalog) : null,
     [audioSource, !!edit?.wav],
   );
   const {
@@ -46,15 +47,15 @@ export function AudioWorkspace() {
     toggleMute,
   } = useAudioPlayback(value, edit);
   const lyrics = useMemo(
-    () => musicCaptions(studio.cat, value?.cues, sampleRate),
-    [studio.cat, value?.cues, sampleRate],
+    () => musicCaptions(studio.catalog, value?.cues, sampleRate),
+    [studio.catalog, value?.cues, sampleRate],
   );
   const captions = vocalMix
     ? mode === "Instrumental"
       ? null
       : lyrics
     : (timing ?? nativeTrack(audioSource, tab.nativeEvent)?.lines);
-  const stamp = (x: number) => (x / sampleRate).toFixed(3) + " s";
+  const stamp = (sample: number) => (sample / sampleRate).toFixed(3) + " s";
   const switchLayer = (layer: string) => {
     stop();
     studio.set({ audioLayer: layer, range: null });
@@ -140,9 +141,9 @@ export function AudioWorkspace() {
               start={start}
               end={end}
               time={time}
-              onSeek={(x) => {
+              onSeek={(sample) => {
                 stop();
-                setTime(x);
+                setTime(sample);
               }}
               cues={value.cues?.map((cue) => cue.start) ?? audioSource.cues}
               loop={edit?.loop}
@@ -161,9 +162,9 @@ export function AudioWorkspace() {
                 <select
                   aria-label="Jump to vocal"
                   value=""
-                  onChange={(e) => {
+                  onChange={(event) => {
                     stop();
-                    setTime(+e.target.value);
+                    setTime(+event.target.value);
                   }}
                 >
                   <option disabled value="">
@@ -243,8 +244,9 @@ export function AudioWorkspace() {
                     ".wav",
                   wav(
                     value.channels ??
-                      Array.from({ length: buffer.numberOfChannels }, (_, i) =>
-                        buffer.getChannelData(i),
+                      Array.from(
+                        { length: buffer.numberOfChannels },
+                        (_, channel) => buffer.getChannelData(channel),
                       ),
                     sampleRate,
                     start,

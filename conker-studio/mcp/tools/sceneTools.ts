@@ -30,12 +30,12 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
         const records = catalog
           .refs("scene:" + input.scene)
           .outgoing.filter(
-            (e) =>
-              e.role === "Contains" ||
-              e.role === "Initial slot" ||
-              e.role === "Draft group",
+            (edge) =>
+              edge.role === "Contains" ||
+              edge.role === "Initial slot" ||
+              edge.role === "Draft group",
           )
-          .map((e) => catalog.get(e.to))
+          .map((edge) => catalog.get(edge.to))
           .filter((record) => !input.kind || record.kind === input.kind)
           .map((record) => ({
             ...summarizeAsset(record),
@@ -57,9 +57,13 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
           .filter(
             (record) =>
               (!input.min ||
-                record.position?.every((n, i) => n >= input.min![i])) &&
+                record.position?.every(
+                  (coordinate, axis) => coordinate >= input.min![axis],
+                )) &&
               (!input.max ||
-                record.position?.every((n, i) => n <= input.max![i])),
+                record.position?.every(
+                  (coordinate, axis) => coordinate <= input.max![axis],
+                )),
           );
         return {
           ...page(records, input.offset, input.limit),

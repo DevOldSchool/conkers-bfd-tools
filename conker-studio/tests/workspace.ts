@@ -76,7 +76,7 @@ markLoop(false);
 stepFrame(1);
 assert.equal(viewerState.frame, 2);
 
-const point = (i: number) => [0, 0, 0, 0, 0, 0, 0, 0, i];
+const point = (joint: number) => [0, 0, 0, 0, 0, 0, 0, 0, joint];
 const model: ViewerModel = {
   id: "test",
   rec: catalogItem(),
@@ -150,15 +150,17 @@ const clip: AnimationClip = {
 };
 const rows: SkeletonRow[] = rigRows(model, clip);
 assert.deepEqual(
-  rows.map((r) => r.i),
+  rows.map((row) => row.joint),
   [0, 1, 3, 2],
 );
 assert.deepEqual(
-  rows.map((r) => r.depth),
+  rows.map((row) => row.depth),
   [0, 1, 2, 1],
 );
 assert.deepEqual(
-  rows.filter((r) => jointMatches(r, "part 01", model)).map((r) => r.i),
+  rows
+    .filter((row) => jointMatches(row, "part 01", model))
+    .map((row) => row.joint),
   [1, 2],
 );
 assert.ok(jointMatches(rows[0], "root", model));
@@ -167,8 +169,11 @@ assert.ok(jointMatches(rows[1], "scale", model));
 assert.ok(!jointMatches(rows[2], "1", model));
 assert.equal(rigRows(model, null)[0].paths.size, 0);
 
-const close = (a: number, b: number) =>
-  assert.ok(Math.abs(a - b) < 1e-7, `Expected ${a} close to ${b}`);
+const close = (actual: number, expected: number) =>
+  assert.ok(
+    Math.abs(actual - expected) < 1e-7,
+    `Expected ${actual} close to ${expected}`,
+  );
 assert.deepEqual(
   localCurve(model, clip, 0, "translation").values[1],
   [3, 0, 0],
@@ -196,7 +201,7 @@ const camera = {
   mat: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
   origin: [1, 0, 0],
   near: Infinity,
-  project: (v: number[]) => v,
+  project: (point: number[]) => point,
 };
 assert.deepEqual(projectRig(model, [], camera)[1], [2, 0]);
 const screen = projectRig(model, bones(model, clip, 1), camera);
@@ -231,9 +236,9 @@ let reads = 0;
 const groups = await indexSharedMotions(
   records,
   files,
-  (_: string, rec: { keys: string[] }) => {
+  (_: string, item: { keys: string[] }) => {
     reads++;
-    return { clips: rec.keys };
+    return { clips: item.keys };
   },
 );
 assert.equal(reads, 4);
@@ -252,18 +257,25 @@ const search = sharedSearchRows(groups);
 assert.equal(searchShared(search, "pair 7").length, 2);
 assert.equal(searchShared(search, "archive 90 pair 7")[0].group.file, "c");
 assert.equal(
-  searchShared(search, "archive 0 table 0 pair 7")[0].route.m.id,
+  searchShared(search, "archive 0 table 0 pair 7")[0].route.model.id,
   "other",
 );
 assert.equal(searchShared(search, "table 0 clip 15").length, 0);
 assert.equal(searchShared(search, "table 0 preview").length, 0);
-assert.equal(searchShared(search, "clip 628 local label")[0].route.n, 1);
+assert.equal(
+  searchShared(search, "clip 628 local label")[0].route.clipIndex,
+  1,
+);
 assert.equal(searchShared(search, "clip 186 local label").length, 0);
 assert.equal(searchShared(search, "source clip 628").length, 0);
 await assert.rejects(
-  indexSharedMotions(records, files, (id: string, rec: { keys: string[] }) => ({
-    clips: id === "source" ? [key("0090", "_anim_0015")] : rec.keys,
-  })),
+  indexSharedMotions(
+    records,
+    files,
+    (id: string, item: { keys: string[] }) => ({
+      clips: id === "source" ? [key("0090", "_anim_0015")] : item.keys,
+    }),
+  ),
   /Mismatched shared/,
 );
 console.log("Loop, rig, interpolation, projection and route fixtures passed");
@@ -282,42 +294,57 @@ if (process.argv[2]) {
   for (const file of readdirSync(root).filter((name) =>
     /^\d\d-\d{4}-\d\d\.json$/.test(name),
   )) {
-    const m: CachedModel = JSON.parse(read(file).toString());
-    if (!m.joints.length) continue;
+    const model: CachedModel = JSON.parse(read(file).toString());
+    if (!model.joints.length) continue;
     rigs++;
-    m.id = file.slice(0, -5);
-    m.parts.forEach((p, i) => (p.index = i));
-    const joints: SkeletonRow[] = rigRows(m, null);
-    assert.equal(joints.length, m.joints.length);
-    assert.equal(new Set(joints.map((r) => r.i)).size, joints.length);
-    if (!m.clips.length) continue;
+    model.id = file.slice(0, -5);
+    model.parts.forEach((part, i) => (part.index = i));
+    const joints: SkeletonRow[] = rigRows(model, null);
+    assert.equal(joints.length, model.joints.length);
+    assert.equal(new Set(joints.map((row) => row.joint)).size, joints.length);
+    if (!model.clips.length) continue;
     animated++;
-    const play = playback(m, read);
-    keys.set(m.id, m.clips);
-    items[m.id] = m.rec;
+    const play = playback(model, read);
+    keys.set(model.id, model.clips);
+    items[model.id] = model.rec;
     // Every direct motion, plus endpoints on each target rig. The index
     // below covers every routed ID including the other aliases.
-    const slots = m.shared
-      ? [...new Set([0, m.clips.length - 1])]
-      : m.clips.keys();
-    for (const n of slots) {
-      const c = await play(n);
-      if (!m.shared) direct++;
-      longest = Math.max(longest, c.frames);
-      if (c.frames === 1) singles++;
-      for (const [i, path, times, values] of c.tracks) {
-        const sampled: { values: number[][] } = localCurve(m, c, i, path);
-        assert.equal(sampled.values.length, c.frames);
-        assert.ok(sampled.values.every((v) => v.every(Number.isFinite)));
+    const slots = model.shared
+      ? [...new Set([0, model.clips.length - 1])]
+      : model.clips.keys();
+    for (const clipIndex of slots) {
+      const clip = await play(clipIndex);
+      if (!model.shared) direct++;
+      longest = Math.max(longest, clip.frames);
+      if (clip.frames === 1) singles++;
+      for (const [i, path, times, values] of clip.tracks) {
+        const sampled: { values: number[][] } = localCurve(
+          model,
+          clip,
+          i,
+          path,
+        );
+        assert.equal(sampled.values.length, clip.frames);
+        assert.ok(
+          sampled.values.every((value) => value.every(Number.isFinite)),
+        );
         // Compare the keyed endpoints with their actual values. Small
         // float32 time errors can put the last sample just before a key.
-        for (const k of [0, times.length - 1]) {
-          const f = Math.round(times[k] * 30);
-          values[k].forEach((v, axis) =>
+        for (const keyframe of [0, times.length - 1]) {
+          const frame = Math.round(times[keyframe] * 30);
+          values[keyframe].forEach((value, axis) =>
             assert.ok(
-              Math.abs(sampled.values[f][axis] - v) <
-                0.001 * Math.max(1, Math.abs(v)),
-              m.id + " " + n + " " + path + " " + i + " frame " + f,
+              Math.abs(sampled.values[frame][axis] - value) <
+                0.001 * Math.max(1, Math.abs(value)),
+              model.id +
+                " " +
+                clipIndex +
+                " " +
+                path +
+                " " +
+                i +
+                " frame " +
+                frame,
             ),
           );
         }
@@ -348,14 +375,18 @@ if (process.argv[2]) {
     (group) => Number(group.archive) === 0 && Number(group.pair) === 108,
   );
   assert(drink);
-  const wise = drink.characters.find((c) => c.id === "01-0059-00");
+  const wise = drink.characters.find(
+    (character) => character.id === "01-0059-00",
+  );
   assert.deepEqual(
-    wise!.routes.map((r) => Number(r.logical)),
+    wise!.routes.map((route) => Number(route.logical)),
     [73, 85, 258, 714],
   );
-  const previews = all.flatMap((g) => g.characters.filter((c) => c.preview));
+  const previews = all.flatMap((group) =>
+    group.characters.filter((character) => character.preview),
+  );
   assert.equal(previews.length, 70);
-  assert.ok(previews.every((c) => c.id === "01-0122-00"));
+  assert.ok(previews.every((character) => character.id === "01-0122-00"));
   console.log({
     rigs,
     animated,

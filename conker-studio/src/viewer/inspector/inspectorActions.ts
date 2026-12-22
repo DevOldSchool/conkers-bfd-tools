@@ -24,9 +24,9 @@ import {
   previewPNG,
 } from "./TextureInspector.ts";
 
-function openInspectorTab(v: string) {
-  reviewState.tab = v;
-  if (v === "texture") {
+function openInspectorTab(tab: string) {
+  reviewState.tab = tab;
+  if (tab === "texture") {
     if (viewerState.untextured) viewerState.untextured = false;
     if (viewerState.part >= 0) reviewState.tex = viewerState.part;
     if (reviewState.layer !== "preview")
@@ -36,10 +36,10 @@ function openInspectorTab(v: string) {
     executeViewerCommand("settings");
   else refreshPreview();
 }
-function handleInspectorAction(a: string, v: string, n: number) {
-  switch (a) {
+function handleInspectorAction(action: string, value: string, number: number) {
+  switch (action) {
     case "tab":
-      openInspectorTab(v);
+      openInspectorTab(value);
       break;
     case "emptyParts":
       $("#findPart").value = "";
@@ -51,7 +51,7 @@ function handleInspectorAction(a: string, v: string, n: number) {
       leaveSingle();
       reviewState.marked.clear();
       reviewState.vis = "all";
-      if (a === "showParts") {
+      if (action === "showParts") {
         reviewState.hidden.clear();
         reviewState.findPart = "";
       }
@@ -59,21 +59,21 @@ function handleInspectorAction(a: string, v: string, n: number) {
       break;
     case "markVisible":
       leaveSingle();
-      for (const p of viewerModel().order.filter(partMatches)) {
-        reviewState.marked.add(p.index);
-        reviewState.hidden.delete(p.index);
+      for (const part of viewerModel().order.filter(partMatches)) {
+        reviewState.marked.add(part.index);
+        reviewState.hidden.delete(part.index);
       }
       updateSelection();
       break;
     case "visibility":
       leaveSingle();
-      if (!reviewState.marked.size && v !== "all") return true;
-      reviewState.vis = v;
+      if (!reviewState.marked.size && value !== "all") return true;
+      reviewState.vis = value;
       updateSelection();
       break;
     case "visible":
       if (
-        !reviewState.hidden.has(n) &&
+        !reviewState.hidden.has(number) &&
         reviewState.hidden.size >= viewerModel().parts.length - 1
       ) {
         showNotice("One part must remain visible.");
@@ -83,17 +83,17 @@ function handleInspectorAction(a: string, v: string, n: number) {
         selectModelPart(-1, true);
         reviewState.vis = "all";
       }
-      if (reviewState.hidden.has(n)) reviewState.hidden.delete(n);
+      if (reviewState.hidden.has(number)) reviewState.hidden.delete(number);
       else {
-        reviewState.hidden.add(n);
-        reviewState.marked.delete(n);
+        reviewState.hidden.add(number);
+        reviewState.marked.delete(number);
       }
       updateSelection();
       break;
     case "layer":
-      reviewState.layer = v;
+      reviewState.layer = value;
       viewerState.untextured = false;
-      viewerState.hd = v !== "original";
+      viewerState.hd = value !== "original";
       refreshPreview();
       break;
     case "mapAlpha":
@@ -108,16 +108,16 @@ function handleInspectorAction(a: string, v: string, n: number) {
     case "mapIn":
     case "mapFit":
       reviewState.zoom =
-        a === "mapFit"
+        action === "mapFit"
           ? 1
-          : clamp(reviewState.zoom * (a === "mapOut" ? 0.5 : 2), 1, 8);
+          : clamp(reviewState.zoom * (action === "mapOut" ? 0.5 : 2), 1, 8);
       refreshPreview();
       break;
     case "nextImage":
-      selectTexture(viewerModel().order.find((p) => p.image)!.index);
+      selectTexture(viewerModel().order.find((part) => part.image)!.index);
       break;
     case "hash":
-      copyHash(v);
+      copyHash(value);
       break;
 
     case "browsePNG":
@@ -152,21 +152,21 @@ function handleInspectorAction(a: string, v: string, n: number) {
 }
 
 function bindInspectorEvents() {
-  document.addEventListener("change", (e) => {
-    const t = e.target as HTMLInputElement;
-    if (t.id === "partSelect") {
-      selectTexture(+t.value);
+  document.addEventListener("change", (event) => {
+    const input = event.target as HTMLInputElement;
+    if (input.id === "partSelect") {
+      selectTexture(+input.value);
       $("#partSelect")?.focus({ preventScroll: true });
     }
-    if (t.id === "textureFile" && t.files?.length) {
-      const f = t.files[0];
-      t.value = "";
-      previewPNG(f);
+    if (input.id === "textureFile" && input.files?.length) {
+      const file = input.files[0];
+      input.value = "";
+      previewPNG(file);
     }
-    if (t.dataset.check !== undefined) {
-      const i = +t.dataset.check;
+    if (input.dataset.check !== undefined) {
+      const i = +input.dataset.check;
       leaveSingle();
-      if (t.checked) {
+      if (input.checked) {
         reviewState.marked.add(i);
         reviewState.hidden.delete(i);
       } else reviewState.marked.delete(i);
@@ -174,15 +174,16 @@ function bindInspectorEvents() {
       $('[data-check="' + i + '"]')?.focus({ preventScroll: true });
     }
   });
-  document.addEventListener("input", (e) => {
-    if ((e.target as HTMLElement).id === "findPart")
-      updatePartFilter((e.target as HTMLInputElement).value);
+  document.addEventListener("input", (event) => {
+    if ((event.target as HTMLElement).id === "findPart")
+      updatePartFilter((event.target as HTMLInputElement).value);
   });
   for (const type of ["dragenter", "dragover", "dragleave", "drop"] as const)
-    document.addEventListener(type, (e) => {
-      if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
-      e.preventDefault();
-      const zone = (e.target as HTMLElement).closest(
+    document.addEventListener(type, (event) => {
+      if (!Array.from(event.dataTransfer?.types || []).includes("Files"))
+        return;
+      event.preventDefault();
+      const zone = (event.target as HTMLElement).closest(
           ".dropSection,.mapView,.stage .scene",
         ),
         inDrop = zone && reviewState.tab === "texture" && $(".texturePanel");
@@ -190,7 +191,7 @@ function bindInspectorEvents() {
       if (!block) return;
       if (
         type === "dragleave" &&
-        zone?.contains(e.relatedTarget as Node | null)
+        zone?.contains(event.relatedTarget as Node | null)
       )
         return;
       block.classList.toggle(
@@ -198,7 +199,7 @@ function bindInspectorEvents() {
         !!inDrop && (type === "dragover" || type === "dragenter"),
       );
       if (type === "drop" && inDrop) {
-        const files = e.dataTransfer!.files;
+        const files = event.dataTransfer!.files;
         if (files.length !== 1) {
           fileError("Drop one PNG at a time.");
           return;

@@ -2,8 +2,8 @@ import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 
 export function MissingSelectionDialog() {
-  const c = useStudio(),
-    { entry, direction } = c.missingSelection;
+  const studio = useStudio(),
+    { entry, direction } = studio.missingSelection;
   return (
     <>
       <h4>{entry.id}</h4>
@@ -14,15 +14,15 @@ export function MissingSelectionDialog() {
       {direction && (
         <Button
           onClick={() => {
-            c.navigation.history[direction].pop();
-            c.open(null);
+            studio.navigation.history[direction].pop();
+            studio.open(null);
           }}
         >
           Forget this entry
         </Button>
       )}
-      <Button onClick={() => c.open(null)}>Keep in history</Button>
-      <Button onClick={() => c.open("assets")}>Find another asset</Button>
+      <Button onClick={() => studio.open(null)}>Keep in history</Button>
+      <Button onClick={() => studio.open("assets")}>Find another asset</Button>
     </>
   );
 }

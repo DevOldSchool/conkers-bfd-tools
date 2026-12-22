@@ -9,72 +9,74 @@ import { AudioOverrideEditor } from "./AudioOverrideEditor.tsx";
 import { NativeSubtitleInspector } from "./NativeSubtitleInspector.tsx";
 
 export function AudioInspector() {
-  const c = useStudio(),
-    r = c.cat.get(c.tab.id),
-    a = c.cat.audioSource(r.id),
-    refs = c.cat.refs(r.id),
+  const studio = useStudio(),
+    row = studio.catalog.get(studio.tab.id),
+    audio = studio.catalog.audioSource(row.id),
+    refs = studio.catalog.refs(row.id),
     [query, set] = useState("");
   return (
     <>
       <h4>Source record</h4>
-      <h2>{r.label}</h2>
-      <PropertyRow label="ID">{r.id}</PropertyRow>
-      {a && (
+      <h2>{row.label}</h2>
+      <PropertyRow label="ID">{row.id}</PropertyRow>
+      {audio && (
         <>
-          <PropertyRow label="Format">{a.format}</PropertyRow>
-          {a.rate && (
+          <PropertyRow label="Format">{audio.format}</PropertyRow>
+          {audio.rate && (
             <PropertyRow label="Sample rate">
-              {a.rate} Hz · {a.channels || 1} ch
+              {audio.rate} Hz · {audio.channels || 1} ch
             </PropertyRow>
           )}
           <PropertyRow label="Loop">
-            {a.loop?.join(" / ") || "None indexed"}
+            {audio.loop?.join(" / ") || "None indexed"}
           </PropertyRow>
         </>
       )}
-      {r.kind === "sound" && (
+      {row.kind === "sound" && (
         <p>
           Base effect only. Stored flags can change the sample or suppress
           playback.
         </p>
       )}
-      {a?.kind === "sequence" && refs.outgoing.length > 0 && (
+      {audio?.kind === "sequence" && refs.outgoing.length > 0 && (
         <>
           <h4>Stream triggers</h4>
           <small>
             Sequence times precede listening edits. Use Jump to vocal for
             preview times.
           </small>
-          {refs.outgoing.map((e) => (
-            <AssetLink key={e.event} id={e.to}>
-              {e.to} · {e.role}
+          {refs.outgoing.map((edge) => (
+            <AssetLink key={edge.event} id={edge.to}>
+              {edge.to} · {edge.role}
             </AssetLink>
           ))}
         </>
       )}
-      {a?.kind === "stream" && <NativeSubtitleInspector row={a} />}
-      {a && a.frames > 0 && <AudioOverrideEditor row={r} a={a} />}
-      {a && a.cues?.length > 0 && (
+      {audio?.kind === "stream" && <NativeSubtitleInspector row={audio} />}
+      {audio && audio.frames > 0 && (
+        <AudioOverrideEditor row={row} audio={audio} />
+      )}
+      {audio && audio.cues?.length > 0 && (
         <details>
-          <summary>Embedded cues · {a.cues.length}</summary>
+          <summary>Embedded cues · {audio.cues.length}</summary>
           <p>Post-frame callbacks are separate from script subtitles.</p>
-          {a.cues.map((n) => (
+          {audio.cues.map((cue) => (
             <Button
-              key={n}
+              key={cue}
               onClick={() => {
-                c.stopAudio?.();
-                c.seekAudio?.(n);
+                studio.stopAudio?.();
+                studio.seekAudio?.(cue);
               }}
             >
-              {(n / a.rate).toFixed(3)} s
+              {(cue / audio.rate).toFixed(3)} s
             </Button>
           ))}
         </details>
       )}
-      {a?.kind !== "sequence" &&
-        refs.outgoing.map((e) => (
-          <AssetLink key={e.to} id={e.to}>
-            {e.role} · {e.to}
+      {audio?.kind !== "sequence" &&
+        refs.outgoing.map((edge) => (
+          <AssetLink key={edge.to} id={edge.to}>
+            {edge.role} · {edge.to}
           </AssetLink>
         ))}
       <h4>Scripts & events · Callers</h4>
@@ -83,17 +85,22 @@ export function AudioInspector() {
         value={query}
         placeholder="Filter callers"
         aria-label="Filter callers"
-        onChange={(e) => set(e.target.value)}
+        onChange={(event) => set(event.target.value)}
       />
       <ExpandableList
-        rows={refs.incoming.filter((e) =>
-          (e.from + " " + c.cat.get(e.from).label)
+        rows={refs.incoming.filter((edge) =>
+          (edge.from + " " + studio.catalog.get(edge.from).label)
             .toLowerCase()
             .includes(query.toLowerCase()),
         )}
-        render={(e) => (
-          <AssetLink key={e.from + "." + e.event} id={e.from} time={e.time}>
-            {c.cat.get(e.from).label} · {e.role} · {e.evidence}
+        render={(edge) => (
+          <AssetLink
+            key={edge.from + "." + edge.event}
+            id={edge.from}
+            time={edge.time}
+          >
+            {studio.catalog.get(edge.from).label} · {edge.role} ·{" "}
+            {edge.evidence}
           </AssetLink>
         )}
       />

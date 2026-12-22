@@ -8,9 +8,9 @@ import { spaces } from "../catalog.ts";
 
 export function CommandPaletteDialog() {
   const studio = useStudio();
-  const mac = navigator.platform.startsWith("Mac");
-  const primary = mac ? "⌘ " : "Ctrl+";
-  const alt = mac ? "⌥ " : "Alt+";
+  const isMac = navigator.platform.startsWith("Mac");
+  const primary = isMac ? "⌘ " : "Ctrl+";
+  const altPrefix = isMac ? "⌥ " : "Alt+";
   const [query, setQuery] = useState("");
   type Action = [
     label: string,
@@ -40,7 +40,7 @@ export function CommandPaletteDialog() {
     [
       "Redo project change",
       () => studio.edit("redo"),
-      primary + (mac ? "⇧ Z" : "Shift+Z"),
+      primary + (isMac ? "⇧ Z" : "Shift+Z"),
       undoBlocker("redo"),
     ],
     ["Agent access (MCP)", () => studio.open("mcp")],
@@ -71,7 +71,7 @@ export function CommandPaletteDialog() {
         studio.open(null);
         studio.navigation.navigateHistory("back");
       },
-      alt + "←",
+      altPrefix + "←",
       !studio.navigation.history.back.length ? "No earlier view" : "",
     ],
     [
@@ -80,21 +80,21 @@ export function CommandPaletteDialog() {
         studio.open(null);
         studio.navigation.navigateHistory("forward");
       },
-      alt + "→",
+      altPrefix + "→",
       !studio.navigation.history.forward.length ? "No next view" : "",
     ],
   ];
   const tabs = studio.tabs[studio.space],
-    idx = tabs.indexOf(studio.tab);
-  for (const n of [-1, 1]) {
+    tabIndex = tabs.indexOf(studio.tab);
+  for (const direction of [-1, 1]) {
     actions.push([
-      "Move view " + (n < 0 ? "left" : "right"),
+      "Move view " + (direction < 0 ? "left" : "right"),
       () => {
-        studio.navigation.moveTab(studio.tab.uid, idx + n);
+        studio.navigation.moveTab(studio.tab.uid, tabIndex + direction);
         studio.open(null);
       },
-      alt + (mac ? "⇧ " : "Shift+") + (n < 0 ? "←" : "→"),
-      !tabs[idx + n] ? "At edge" : "",
+      altPrefix + (isMac ? "⇧ " : "Shift+") + (direction < 0 ? "←" : "→"),
+      !tabs[tabIndex + direction] ? "At edge" : "",
     ]);
   }
 

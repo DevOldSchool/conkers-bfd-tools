@@ -38,72 +38,75 @@ import { renderModelResults } from "./ModelLibrary.ts";
 import { modelName, modelTitle } from "./modelLabels.ts";
 
 function toggleFavoriteModel(id: string) {
-  const on = !viewerState.stars.has(id);
+  const isStarred = !viewerState.stars.has(id);
   updateLocalReviews(() => {
-    if (on) {
+    if (isStarred) {
       viewerState.stars.add(id);
     } else {
       viewerState.stars.delete(id);
     }
   });
-  $$('[data-do="star:' + id + '"]').forEach((b) => {
-    b.setAttribute("aria-pressed", String(on));
-    b.title = (on ? "Unstar " : "Star ") + modelTitle(id);
-    b.setAttribute("aria-label", b.title);
-    b.closest(".asset")?.classList.toggle("isFavorite", on);
+  $$('[data-do="star:' + id + '"]').forEach((element) => {
+    element.setAttribute("aria-pressed", String(isStarred));
+    element.title = (isStarred ? "Unstar " : "Star ") + modelTitle(id);
+    element.setAttribute("aria-label", element.title);
+    element.closest(".asset")?.classList.toggle("isFavorite", isStarred);
   });
   if (viewerState.filter === "stars") {
     const row = document.activeElement?.closest(".asset"),
-      prev = row && [...row.parentElement!.children].indexOf(row);
+      previousIndex = row && [...row.parentElement!.children].indexOf(row);
     renderModelResults();
     if (row)
       (
-        $$(".asset .row")[prev!] ||
+        $$(".asset .row")[previousIndex!] ||
         $$(".asset .row").at(-1) ||
         $('[data-do="clearAll"]')
       )?.focus();
   }
-  announce(modelTitle(id) + (on ? " starred" : " removed from starred"));
+  announce(modelTitle(id) + (isStarred ? " starred" : " removed from starred"));
 }
 
-function selectModelPart(n: number, initial = false) {
-  if (n !== -1 && !viewerModel().parts[n]) return;
-  if (n === viewerState.part && n !== -1) n = -1;
-  if (viewerState.part === -1 && n >= 0)
+function selectModelPart(index: number, initial = false) {
+  if (index !== -1 && !viewerModel().parts[index]) return;
+  if (index === viewerState.part && index !== -1) index = -1;
+  if (viewerState.part === -1 && index >= 0)
     viewerState.wholeCam = {
       ...viewerCamera(),
       frame: viewerState.frame,
       clip: viewerState.clip,
     };
   viewerState.hover = -1;
-  viewerState.part = n;
-  if (n >= 0) {
-    reviewState.tex = n;
+  viewerState.part = index;
+  if (index >= 0) {
+    reviewState.tex = index;
     reviewState.zoom = 1;
     if (
       viewerState.sides.includes("preview") &&
-      reviewState.preview?.part !== n
+      reviewState.preview?.part !== index
     )
       viewerState.sides = ["original", "hd"];
     if (
-      !localTexture(viewerModel().parts[n]) &&
+      !localTexture(viewerModel().parts[index]) &&
       reviewState.layer === "preview"
     )
       reviewState.layer = viewerState.hd ? "hd" : "original";
   }
   const canRestore =
-    n < 0 &&
+    index < 0 &&
     viewerState.wholeCam &&
     viewerState.wholeCam.frame === viewerState.frame &&
     viewerState.wholeCam.clip === viewerState.clip;
   viewerState.cam = canRestore
     ? viewerState.wholeCam
-    : makeCamera(viewerModel(), currentGeometry(), n);
+    : makeCamera(viewerModel(), currentGeometry(), index);
   if (!initial) renderViewerLayout();
   announce(
-    n < 0
+    index < 0
       ? "Whole model"
-      : partName() + " isolated, " + viewerModel().parts[n].n + " triangles",
+      : partName() +
+          " isolated, " +
+          viewerModel().parts[index].n +
+          " triangles",
   );
 }
 
@@ -118,27 +121,27 @@ async function selectModel(
   pausePlayback();
   const old = (document.activeElement as HTMLElement | null)?.dataset.do;
   try {
-    const m = await loadModelMesh(id);
+    const model = await loadModelMesh(id);
     if (
       token !== viewerRequests.model ||
       (route && request !== viewerRequests.clip)
     )
       return;
-    const [, , k = 0, f = 6] = preset(id);
+    const [, , clipIndex = 0, frame = 6] = preset(id);
     const slot = route
-      ? m.clips.indexOf(route.key)
-      : Math.min(k, m.rec.clips.length - 1);
-    if (route && (slot < 0 || m.rec.clips[slot] !== route.file))
+      ? model.clips.indexOf(route.key)
+      : Math.min(clipIndex, model.rec.clips.length - 1);
+    if (route && (slot < 0 || model.rec.clips[slot] !== route.file))
       throw Error("Shared route unavailable");
     const sameMotion =
       route &&
       route.file === viewerModel().rec.clips[viewerState.clip?.n ?? -1];
     const [clip] = await Promise.all([
       route
-        ? loadAnimationClip(m, slot)
-        : loadAnimationClip(m, slot).catch(() => null),
-      loadHighResolutionTextures(m),
-      m.originalReady,
+        ? loadAnimationClip(model, slot)
+        : loadAnimationClip(model, slot).catch(() => null),
+      loadHighResolutionTextures(model),
+      model.originalReady,
     ]);
     if (
       token !== viewerRequests.model ||
@@ -147,18 +150,18 @@ async function selectModel(
       return;
     galleryReturn.selection = null;
     viewerState.id = id;
-    viewerState.model = m;
+    viewerState.model = model;
     viewerState.clip = clip;
     viewerState.frame = clip
       ? Math.min(
-          sameMotion ? viewerState.frame : route ? 0 : f,
+          sameMotion ? viewerState.frame : route ? 0 : frame,
           clip.frames - 1,
         )
       : 0;
     viewerState.hover = viewerState.part = -1;
     viewerState.wholeCam = null;
     const range = sameMotion ? reviewState.loop : null;
-    resetInspectorTools(m);
+    resetInspectorTools(model);
     reviewState.loop = range;
     if (sameMotion) {
       const { yaw, pitch, x, y, zoom } = viewerCamera();
@@ -170,9 +173,9 @@ async function selectModel(
       };
       if (viewerState.page === "animation")
         resetInspection(inspectionSnapshot());
-    } else viewerState.cam = makeCamera(m, currentGeometry());
+    } else viewerState.cam = makeCamera(model, currentGeometry());
     if (initial && launchOptions.get("part") === "blade") {
-      const part = m.parts.find((p) => isBlade(id, p));
+      const part = model.parts.find((part) => isBlade(id, part));
       if (part) selectModelPart(part.index, true);
     }
     if (initial && launchOptions.get("mask")) {
@@ -188,11 +191,11 @@ async function selectModel(
     revealChosen();
     if (old?.startsWith("select:"))
       $("#desk .chosen .row")?.focus({ preventScroll: true });
-    if (m.missing) showNotice("Some original images are missing.");
-    announce(modelName(id) + " selected, " + m.parts.length + " parts");
-  } catch (ex) {
+    if (model.missing) showNotice("Some original images are missing.");
+    announce(modelName(id) + " selected, " + model.parts.length + " parts");
+  } catch (error) {
     if (token === viewerRequests.model) {
-      console.warn(String(ex));
+      console.warn(String(error));
       showNotice(
         "Could not read this preview. Try another model or reopen the library.",
       );

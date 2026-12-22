@@ -7,8 +7,8 @@ import type {
 
 const scytheCharacterId = "01-0112-00",
   scythePropId = "09-0113-00";
-const isBlade = (id: string, p: MeshPart) =>
-  (id === scytheCharacterId || id === scythePropId) && p.texture === 1693;
+const isBlade = (id: string, part: MeshPart) =>
+  (id === scytheCharacterId || id === scythePropId) && part.texture === 1693;
 
 const views = [
   ["gallery", "Gallery", "gallery"],
@@ -19,7 +19,7 @@ const views = [
 const launchOptions = new URLSearchParams(globalThis.location?.hash.slice(1));
 
 const viewerState = {
-  page: views.some(([v]) => launchOptions.get("view") === v)
+  page: views.some(([view]) => launchOptions.get("view") === view)
     ? launchOptions.get("view")!
     : "studio",
   theme: launchOptions.get("theme") === "light" ? "light" : "dark",

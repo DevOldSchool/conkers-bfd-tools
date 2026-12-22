@@ -43,8 +43,8 @@ import {
   observeMotionThumbnails,
 } from "./motionThumbnails.ts";
 
-function motionTools(m: ModelRoutes) {
-  const { aliases, category, unique, info } = motionFiltersForModel(m);
+function motionTools(model: ModelRoutes) {
+  const { aliases, category, unique, info } = motionFiltersForModel(model);
   const categories = [
     "All",
     "Named",
@@ -106,53 +106,56 @@ function motionFilmstrip(modal = false) {
 // A qualified number addresses one ID, even when an unrelated pair
 // has that number. Bare numbers still match either field or a note.
 
-function clipCard(m: ModelRoutes, n: number) {
-  const key = clipReviewKey(m, n),
-    on = viewerState.clip?.n === n,
-    fav = reviewState.fav.has(key),
-    name = clipName(m, n),
-    id = defaultClipName(m, n);
+function clipCard(model: ModelRoutes, clipIndex: number) {
+  const key = clipReviewKey(model, clipIndex),
+    isSelected = viewerState.clip?.n === clipIndex,
+    isStarred = reviewState.fav.has(key),
+    name = clipName(model, clipIndex),
+    id = defaultClipName(model, clipIndex);
   const pair =
-      "Pair " + (m.clips[n]?.match(/pair_(\d+)/)?.[1] || padNumber(n, 4)),
-    hint = motionHint(m, n);
+      "Pair " +
+      (model.clips[clipIndex]?.match(/pair_(\d+)/)?.[1] ||
+        padNumber(clipIndex, 4)),
+    hint = motionHint(model, clipIndex);
   const renamed = id !== name;
-  const status = motionStatus(m, n);
-  const aliases = motionFiltersForModel(m).aliases[n];
-  const info = motionFiltersForModel(m).info[n];
+  const status = motionStatus(model, clipIndex);
+  const aliases = motionFiltersForModel(model).aliases[clipIndex];
+  const info = motionFiltersForModel(model).info[clipIndex];
   const related =
     aliases.length > 1
-      ? "Same motion: " + aliases.map((i) => defaultClipName(m, i)).join(", ")
+      ? "Same motion: " +
+        aliases.map((i) => defaultClipName(model, i)).join(", ")
       : "";
   const caption = status
     ? status + " · " + id.replace("Clip ", "")
     : renamed
       ? id
       : hint || pair;
-  return `<div class="filmCard ${on ? "now" : ""} ${fav ? "isFavorite" : ""}" data-clip="${n}">
- <button class="filmPick" data-do="anim:${n}" ${pressedAttribute(on)} ${accessibleLabel([name, status, renamed ? id : "", pair, info?.detail, info?.evidence, related, hint ? "Pose hint · " + hint : ""].filter(Boolean).join(" · "))}>
- <span class="filmThumb" data-tile="${n}"><span class="length"></span>${on ? '<span class="filmCheck">' + viewerIcon("check", 13) + "</span>" : ""}</span>
+  return `<div class="filmCard ${isSelected ? "now" : ""} ${isStarred ? "isFavorite" : ""}" data-clip="${clipIndex}">
+ <button class="filmPick" data-do="anim:${clipIndex}" ${pressedAttribute(isSelected)} ${accessibleLabel([name, status, renamed ? id : "", pair, info?.detail, info?.evidence, related, hint ? "Pose hint · " + hint : ""].filter(Boolean).join(" · "))}>
+ <span class="filmThumb" data-tile="${clipIndex}"><span class="length"></span>${isSelected ? '<span class="filmCheck">' + viewerIcon("check", 13) + "</span>" : ""}</span>
  <span class="filmText"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(caption)}</small></span></button>
- ${viewerButton("clipStar:" + n, "star", (fav ? "Unstar " : "Star ") + name, "star", pressedAttribute(fav))}
+ ${viewerButton("clipStar:" + clipIndex, "star", (isStarred ? "Unstar " : "Star ") + name, "star", pressedAttribute(isStarred))}
  </div>`;
 }
 function mountMotionFilmstrip(scroll = reviewState.scroll) {
   clearMotionThumbnails();
   const root = $(".filmCards");
   if (!root) return;
-  const m = viewerModel(),
-    hits = matchingMotionIndices(m);
-  root.dataset.model = m.id;
+  const model = viewerModel(),
+    hits = matchingMotionIndices(model);
+  root.dataset.model = model.id;
   if ($("#filmN")) $("#filmN").textContent = formatNumber(hits.length);
   if (viewerDialog.open && viewerDialog.classList.contains("motionDialog"))
     $("#dialogTitle").textContent = "Animations · " + formatNumber(hits.length);
   root.innerHTML = hits.length
-    ? hits.map((n) => clipCard(m, n)).join("")
+    ? hits.map((clipIndex) => clipCard(model, clipIndex)).join("")
     : `<div class="empty">${viewerIcon(reviewState.onlyStars ? "star" : "search", 24)}<strong>${reviewState.onlyStars ? "No starred clips here" : "No matching animations"}</strong>${viewerButton("showClips", "", "Show all clips", "soft", "", "Show all clips")}</div>`;
   root.scrollTop = scroll;
   const active = $(".filmCard.now", root) || $(".filmCard", root);
-  for (const b of $$("button", root))
-    if (b.closest(".filmCard"))
-      b.tabIndex = b.closest(".filmCard") === active ? 0 : -1;
+  for (const button of $$("button", root))
+    if (button.closest(".filmCard"))
+      button.tabIndex = button.closest(".filmCard") === active ? 0 : -1;
   if (!scroll && active) active.scrollIntoView({ block: "nearest" });
   observeMotionThumbnails(root);
   announce(hits.length + " matching animations");
@@ -175,8 +178,8 @@ function toggleMotionFilmstrip() {
   }
 }
 
-function handleMotionAction(a: string, n: number) {
-  switch (a) {
+function handleMotionAction(action: string, number: number) {
+  switch (action) {
     case "clips":
       toggleMotionFilmstrip();
       break;
@@ -190,7 +193,7 @@ function handleMotionAction(a: string, n: number) {
       break;
     case "clearClips":
     case "showClips":
-      if (a === "showClips") {
+      if (action === "showClips") {
         const filters = motionFiltersForModel(viewerModel());
         filters.category = "All";
         filters.unique = false;
@@ -205,42 +208,49 @@ function handleMotionAction(a: string, n: number) {
       $("#clipSearch").focus();
       break;
     case "clipStar": {
-      const key = clipReviewKey(viewerModel(), n),
+      const key = clipReviewKey(viewerModel(), number),
         y = $(".filmCards").scrollTop;
-      const yes = !reviewState.fav.has(key);
+      const shouldStar = !reviewState.fav.has(key);
       updateLocalReviews(() => {
-        if (yes) {
+        if (shouldStar) {
           reviewState.fav.add(key);
         } else {
           reviewState.fav.delete(key);
         }
       });
-      const el = $('[data-do="clipStar:' + n + '"]');
-      if (reviewState.onlyStars && !yes) {
+      const element = $('[data-do="clipStar:' + number + '"]');
+      if (reviewState.onlyStars && !shouldStar) {
         mountMotionFilmstrip(y);
         ($(".filmPick") || $("[data-do=showClips]"))?.focus();
       } else {
-        el.setAttribute("aria-pressed", String(yes));
-        el.setAttribute(
+        element.setAttribute("aria-pressed", String(shouldStar));
+        element.setAttribute(
           "aria-label",
-          (el.title = (yes ? "Unstar " : "Star ") + clipName(viewerModel(), n)),
+          (element.title =
+            (shouldStar ? "Unstar " : "Star ") +
+            clipName(viewerModel(), number)),
         );
-        el.closest(".filmCard")!.classList.toggle("isFavorite", yes);
+        element
+          .closest(".filmCard")!
+          .classList.toggle("isFavorite", shouldStar);
       }
-      announce(clipName(viewerModel(), n) + (yes ? " starred" : " unstarred"));
+      announce(
+        clipName(viewerModel(), number) +
+          (shouldStar ? " starred" : " unstarred"),
+      );
       break;
     }
     case "bind":
     case "anim": {
       const modal = viewerDialog.open,
-        choice = a === "bind" ? -1 : n;
+        choice = action === "bind" ? -1 : number;
       if (modal) closeViewerDialog();
       if (choice === (viewerState.clip?.n ?? -1)) {
         if (!modal && choice >= 0) executeViewerCommand("play");
         return true;
       }
-      selectAnimationClip(choice).then((ok) => {
-        if (ok && !modal)
+      selectAnimationClip(choice).then((isSelected) => {
+        if (isSelected && !modal)
           $('[data-do="anim:' + choice + '"]')?.focus({ preventScroll: true });
       });
       break;
@@ -249,7 +259,7 @@ function handleMotionAction(a: string, n: number) {
       showPlaybackLoopDialog();
       break;
     case "fromFrame":
-      ($("#mark" + n) as HTMLInputElement).value = String(
+      ($("#mark" + number) as HTMLInputElement).value = String(
         viewerState.frame + 1,
       );
       $("#mark1").setCustomValidity("");
@@ -263,27 +273,28 @@ function handleMotionAction(a: string, n: number) {
   }
   return true;
 }
-function handleFilmstripKey(e: KeyboardEvent) {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return false;
-  const t = e.target as HTMLInputElement,
-    k = e.key.toLowerCase();
-  if (t.matches("#motionCategory")) return false;
-  if (t.closest(".filmstrip")) {
-    if (k === "escape" && !viewerDialog.open) {
-      e.preventDefault();
+function handleFilmstripKey(event: KeyboardEvent) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
+    return false;
+  const input = event.target as HTMLInputElement,
+    key = event.key.toLowerCase();
+  if (input.matches("#motionCategory")) return false;
+  if (input.closest(".filmstrip")) {
+    if (key === "escape" && !viewerDialog.open) {
+      event.preventDefault();
       if (reviewState.search) executeViewerCommand("clearClips");
       else executeViewerCommand("clips");
       return true;
     }
     const tiles = $$(".filmPick");
-    if (t.id === "clipSearch" && ["arrowdown", "enter"].includes(k)) {
-      e.preventDefault();
-      if (k === "arrowdown") tiles[0]?.focus();
+    if (input.id === "clipSearch" && ["arrowdown", "enter"].includes(key)) {
+      event.preventDefault();
+      if (key === "arrowdown") tiles[0]?.focus();
       else tiles[0]?.click();
       return true;
     }
     if (
-      t.matches(".filmPick,.filmCard .star") &&
+      input.matches(".filmPick,.filmCard .star") &&
       [
         "arrowleft",
         "arrowright",
@@ -291,10 +302,10 @@ function handleFilmstripKey(e: KeyboardEvent) {
         "arrowdown",
         "home",
         "end",
-      ].includes(k)
+      ].includes(key)
     ) {
-      e.preventDefault();
-      const i = tiles.indexOf($(".filmPick", t.closest(".filmCard")!)),
+      event.preventDefault();
+      const i = tiles.indexOf($(".filmPick", input.closest(".filmCard")!)),
         cols = getComputedStyle($(".filmCards")).gridTemplateColumns.split(
           " ",
         ).length;
@@ -305,21 +316,21 @@ function handleFilmstripKey(e: KeyboardEvent) {
         arrowdown: i + cols,
         home: 0,
         end: tiles.length - 1,
-      }[k];
-      if (next! < 0 && k === "arrowup") $("#clipSearch").focus();
+      }[key];
+      if (next! < 0 && key === "arrowup") $("#clipSearch").focus();
       else tiles[clamp(next!, 0, tiles.length - 1)]?.focus();
       return true;
     }
   }
   if (
     !viewerDialog.open &&
-    t.matches(".scene canvas,body") &&
+    input.matches(".scene canvas,body") &&
     viewerState.page !== "gallery" &&
     viewerState.clip &&
-    (k === "[" || k === "]")
+    (key === "[" || key === "]")
   ) {
-    e.preventDefault();
-    markLoopBoundary(k === "[");
+    event.preventDefault();
+    markLoopBoundary(key === "[");
     $(".scene canvas")?.focus();
     return true;
   }
@@ -335,42 +346,43 @@ function bindMotionEvents() {
     else return;
     mountMotionFilmstrip(0);
   });
-  document.addEventListener("input", (e) => {
-    if ((e.target as HTMLElement).id === "clipSearch") {
-      reviewState.search = (e.target as HTMLInputElement).value;
+  document.addEventListener("input", (event) => {
+    if ((event.target as HTMLElement).id === "clipSearch") {
+      reviewState.search = (event.target as HTMLInputElement).value;
       $("[data-do=clearClips]").hidden = !reviewState.search;
       mountMotionFilmstrip(0);
     }
-    if ((e.target as HTMLElement).matches("#mark0,#mark1")) {
+    if ((event.target as HTMLElement).matches("#mark0,#mark1")) {
       $("#mark1").setCustomValidity("");
       updateLoopPreview();
     }
   });
-  document.addEventListener("pointerover", (e) => {
-    const card = (e.target as HTMLElement).closest(".filmCard");
+  document.addEventListener("pointerover", (event) => {
+    const card = (event.target as HTMLElement).closest(".filmCard");
     if (
-      e.pointerType === "mouse" &&
+      event.pointerType === "mouse" &&
       card &&
-      !card.contains(e.relatedTarget as Node | null)
+      !card.contains(event.relatedTarget as Node | null)
     )
       playMotionThumbnail($(".filmThumb", card));
   });
-  document.addEventListener("pointerout", (e) => {
-    const card = (e.target as HTMLElement).closest(".filmCard");
-    if (card && !card.contains(e.relatedTarget as Node | null))
+  document.addEventListener("pointerout", (event) => {
+    const card = (event.target as HTMLElement).closest(".filmCard");
+    if (card && !card.contains(event.relatedTarget as Node | null))
       stopThumbnailPlayback();
   });
-  document.addEventListener("focusin", (e) => {
-    const card = (e.target as HTMLElement).closest(".filmCard");
+  document.addEventListener("focusin", (event) => {
+    const card = (event.target as HTMLElement).closest(".filmCard");
     if (!card) return;
-    for (const b of $$('.filmCard button[tabindex="0"]')) b.tabIndex = -1;
-    for (const b of $$("button", card)) b.tabIndex = 0;
-    if ((e.target as HTMLElement).matches(":focus-visible"))
+    for (const element of $$('.filmCard button[tabindex="0"]'))
+      element.tabIndex = -1;
+    for (const button of $$("button", card)) button.tabIndex = 0;
+    if ((event.target as HTMLElement).matches(":focus-visible"))
       playMotionThumbnail($(".filmThumb", card));
   });
-  document.addEventListener("focusout", (e) => {
-    const card = (e.target as HTMLElement).closest(".filmCard");
-    if (card && !card.contains(e.relatedTarget as Node | null))
+  document.addEventListener("focusout", (event) => {
+    const card = (event.target as HTMLElement).closest(".filmCard");
+    if (card && !card.contains(event.relatedTarget as Node | null))
       stopThumbnailPlayback();
   });
   compactFilmstrip.addEventListener("change", () => {

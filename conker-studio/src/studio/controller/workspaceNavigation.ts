@@ -49,7 +49,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
   }
   async function previewModel(model: string) {
     const targetTab = studio.active[3],
-      record = studio.cat.get("model:" + model);
+      record = studio.catalog.get("model:" + model);
     await navigate({ space: 3 });
     if (studio.tab !== targetTab) return;
     const { center, distance, angle, tilt, surface } = targetTab;
@@ -88,7 +88,9 @@ export function createWorkspaceNavigation(studio: StudioController) {
     const activeTab = studio.active[space];
     let targetTab: Tab | undefined =
       tab ||
-      studio.tabs[space].find((v) => destinationId && v.id === destinationId) ||
+      studio.tabs[space].find(
+        (tab) => destinationId && tab.id === destinationId,
+      ) ||
       activeTab;
     if (duplicate) {
       targetTab = {
@@ -101,7 +103,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       studio.tabs[space].push(targetTab);
     }
     if (restore) {
-      targetTab = studio.tabs[space].find((v) => v.uid === restore.uid);
+      targetTab = studio.tabs[space].find((tab) => tab.uid === restore.uid);
       if (!targetTab) {
         targetTab = { ...restore };
         studio.tabs[space].push(targetTab);
@@ -123,7 +125,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     targetTab.selection = [];
     if (
       row.space === 3 &&
-      studio.cat.records.get(targetTab.id)?.scene !== row.scene
+      studio.catalog.records.get(targetTab.id)?.scene !== row.scene
     )
       Object.assign(targetTab, {
         edit: false,
@@ -136,7 +138,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     if (
       row.space !== previous.space ||
       (row.space === 3 &&
-        row.scene !== studio.cat.records.get(targetTab.id)?.scene)
+        row.scene !== studio.catalog.records.get(targetTab.id)?.scene)
     )
       Object.assign(targetTab, { scroll: 0, listLimit: 70 });
     if (row.space === 1 && previous.space !== row.space)
@@ -155,7 +157,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       model: null,
       focus: null,
     });
-    if (row.scene !== studio.cat.records.get(previous.id)?.scene)
+    if (row.scene !== studio.catalog.records.get(previous.id)?.scene)
       targetTab.query = "";
   }
   async function navigate({
@@ -171,18 +173,22 @@ export function createWorkspaceNavigation(studio: StudioController) {
   }: NavigationRequest = {}) {
     if (studio.panel) return studio.mainNavigate({ id, time, part });
     if (studio.restoring) return;
-    let row = id ? studio.cat.get(id) : null;
+    let row = id ? studio.catalog.get(id) : null;
     if (row?.file || row?.kind === "handler") {
       studio.traceID = row.id;
       studio.open("logic");
       return;
     }
     if (row?.kind === "motion")
-      row = studio.cat.get(studio.cat.refs(row.id).incoming[0].from);
+      row = studio.catalog.get(studio.catalog.refs(row.id).incoming[0].from);
     if (row) space = row.space;
     const destinationId =
       row?.kind === "route" ? "model:" + row.model : row?.id;
-    if (restore && !studio.cat.records.has(restore.id) && restore.space !== 4) {
+    if (
+      restore &&
+      !studio.catalog.records.has(restore.id) &&
+      restore.space !== 4
+    ) {
       showMissingSelection(restore);
       return;
     }
@@ -206,7 +212,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       resetTabForAsset(targetTab, previous, row, destinationId);
     if (
       row?.space === 3 &&
-      row.scene !== studio.cat.records.get(previous.id)?.scene &&
+      row.scene !== studio.catalog.records.get(previous.id)?.scene &&
       previous.space === 3
     ) {
       targetTab.center = null;
@@ -217,7 +223,9 @@ export function createWorkspaceNavigation(studio: StudioController) {
     if (
       nativeEvent &&
       row?.playbacks?.some(
-        (p) => p.lines.length && p.script + "." + p.event === nativeEvent,
+        (playback) =>
+          playback.lines.length &&
+          playback.script + "." + playback.event === nativeEvent,
       )
     )
       targetTab.nativeEvent = nativeEvent;
@@ -250,7 +258,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     // Navigation ignores requests while a model loads. Keep the entry.
     if (!historyStack.length || studio.restoring) return;
     const entry = historyStack.at(-1)!;
-    if (entry.space !== 4 && !studio.cat.records.has(entry.id)) {
+    if (entry.space !== 4 && !studio.catalog.records.has(entry.id)) {
       showMissingSelection(entry, direction);
       return;
     }
@@ -270,7 +278,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
   function reopenClosedTab() {
     const entry = history.closed.at(-1);
     if (!entry || studio.restoring) return;
-    if (entry.space !== 4 && !studio.cat.records.has(entry.id)) {
+    if (entry.space !== 4 && !studio.catalog.records.has(entry.id)) {
       showMissingSelection(entry, "closed");
       return;
     }
