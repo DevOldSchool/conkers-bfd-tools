@@ -154,19 +154,20 @@ export function SelectionTools() {
   return (
     <>
       <div className="control-row">
-        <Button
-          active={!!frozen}
-          icon="Lock"
-          onClick={() =>
-            c.set({
-              locks: frozen
-                ? t.locks?.filter((k) => k !== t.id)
-                : [...(t.locks || []), t.id],
-            })
-          }
-        >
-          {frozen ? "Unlock" : "Lock"}
-        </Button>
+        {t.edit && (
+          <Button
+            icon="Lock"
+            onClick={() =>
+              c.set({
+                locks: frozen
+                  ? t.locks?.filter((k) => k !== t.id)
+                  : [...(t.locks || []), t.id],
+              })
+            }
+          >
+            {frozen ? "Unlock" : "Lock"}
+          </Button>
+        )}
         {list.length > 1 && (
           <Button onClick={() => c.set({ selection: [] })}>
             Clear selection · {list.length}

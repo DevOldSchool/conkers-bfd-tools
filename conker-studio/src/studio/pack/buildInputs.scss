@@ -8,7 +8,12 @@
   }
 
   .build-input {
+    // Notes drop below the name before it becomes too narrow to read.
+    flex-wrap: wrap;
+
     .navigation-link {
+      flex: 1 1 140px;
+      min-width: 140px;
       background: transparent;
     }
 

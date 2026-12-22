@@ -32,9 +32,7 @@ export async function loadAudioBuffer(
 ): Promise<LoadedAudio> {
   if (!row || row.bytes === 0)
     throw Error(
-      row
-        ? "Empty stream slot"
-        : "Unresolved sound • No playable bank reference",
+      row ? "Empty stream slot" : "No sample is linked to this sound",
     );
   if (edit?.wav) {
     const channels = await audioData(row, edit, readViewerBytes);

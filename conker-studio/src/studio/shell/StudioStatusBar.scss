@@ -6,10 +6,35 @@
   color: var(--muted);
   font-size: 12px;
 
-  span:first-child {
+  > span:not(.flexible-spacer) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+
+    // Keep empty live regions in place without spacing around them.
+    &:empty {
+      position: absolute;
+    }
+  }
+
+  .status-error {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+
+    .studio-button {
+      display: block;
+      flex-shrink: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: inherit;
+      font-weight: 650;
+    }
+
+    .studio-button[aria-label] {
+      flex-shrink: 0;
+    }
   }
 
   .studio-button {

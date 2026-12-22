@@ -283,16 +283,27 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.update();
     }
   }
+  function reportSkippedEdit() {
+    studio.note("Change not applied. Studio was still working, so try again.");
+  }
   async function applyProjectEdit(
     label: string,
     changes?: Change[],
     expected = studio.project,
     author = "User",
   ) {
-    if (studio.busy || studio.prompt || studio.closing || studio.readOnly)
+    if (studio.busy || studio.prompt || studio.closing) {
+      reportSkippedEdit();
       return false;
-    if (!(await ensureWritableProject()) || studio.readOnly || studio.busy)
+    }
+
+    if (!(await ensureWritableProject())) return false;
+    // Another edit can start while the first project is being created.
+    if (studio.readOnly || studio.busy) {
+      reportSkippedEdit();
       return false;
+    }
+
     const project = expected || studio.project!;
     studio.busy = true;
     studio.update();

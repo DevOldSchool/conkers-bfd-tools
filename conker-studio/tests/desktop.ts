@@ -650,7 +650,7 @@ try {
   await page.mouse.down({ button: "right" });
   await sceneFrame();
   const locked = await page.evaluate(() => !!document.pointerLockElement);
-  const speedButton = page.getByRole("button", { name: /Right \+ wheel/ });
+  const speedButton = page.getByRole("button", { name: /^Speed · / });
   assert.match(await speedButton.innerText(), /1×/);
   await page.mouse.wheel(0, -200);
   await wait(() => studio.sceneSpeed > 1);

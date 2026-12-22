@@ -233,6 +233,15 @@ for (const action of ["create", "open"]) {
   assert.ok(!app.studio.dirty && !app.files[0].snapshot);
 }
 
+// An edit made while another operation runs is refused with a message.
+{
+  const app = await openEditedProject([]);
+  Object.assign(app.studio, { busy: true });
+  assert.equal(await app.projects.edit("undo"), false);
+  assert.match(app.studio.message, /not applied/);
+  assert.ok(app.studio.dirty);
+}
+
 // Simulates a restart after a crash: the file and its recovery copy remain.
 async function reopenAfterCrash(answers: Answer[], damage?: string) {
   const { files } = await openEditedProject([]);

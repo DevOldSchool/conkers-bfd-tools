@@ -11,7 +11,13 @@ export function useResource<T>(
     Promise.resolve()
       .then(load)
       .then((value) => active && set({ value }))
-      .catch((error) => active && set({ error: String(error) }));
+      .catch(
+        (error) =>
+          active &&
+          set({
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      );
     return () => {
       active = false;
     };

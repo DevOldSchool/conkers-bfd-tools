@@ -164,7 +164,7 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
             {c.space === 3 && <option value="place">Placeable here</option>}
           </select>
           <Button active={stars} onClick={() => setStars(!stars)}>
-            ★ Favourites
+            ★ Starred
           </Button>
           <small>{results.length.toLocaleString()} results</small>
         </div>
@@ -232,7 +232,7 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
                   </span>
                 </AssetLink>
                 <Button
-                  aria-label={"Favourite " + r.id}
+                  aria-label={"Star " + r.id}
                   active={c.favorites.has(r.id)}
                   onClick={() => c.star(r.id)}
                 >

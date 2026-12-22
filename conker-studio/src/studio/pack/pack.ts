@@ -1,6 +1,6 @@
 import type { Asset, Catalog, Project } from "../types.ts";
 import { decode, encode, convertIndexedToRgb } from "fast-png";
-import { unzlibSync, zipSync, unzipSync, strToU8 } from "fflate";
+import { Unzlib, unzlibSync, zipSync, unzipSync, strToU8 } from "fflate";
 import { requireThat } from "../catalog.ts";
 
 type Texture = Pick<Asset, "kind" | "hashes" | "label" | "w" | "h">;
@@ -27,6 +27,7 @@ export function unbase64(s: string) {
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
 }
+const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const crcTable = Uint32Array.from({ length: 256 }, (_, v) => {
   for (let i = 0; i < 8; i++) v = (v >>> 1) ^ (v & 1 ? 0xedb88320 : 0);
   return v;
@@ -70,11 +71,63 @@ function nativePixels(
   }
   return { width, height, data, depth: 8 as const };
 }
+const damagedPng = "This PNG is damaged or incomplete. Export it again.";
+const inflateStep = 64 * 1024;
+// A small file can expand to gigabytes. Studio only needs the pixel chunks, so
+// drop the rest and stop once the image data exceeds what its header allows.
+function boundedPng(bytes: Uint8Array, view: DataView) {
+  const chunks = [bytes.subarray(0, 8)];
+  const [depth, colorType] = [bytes[24], bytes[25]];
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  requireThat(channels, damagedPng);
+  const rowBytes = Math.ceil((view.getUint32(16) * channels * depth) / 8);
+  // Interlaced images have more, shorter rows, but never twice the bytes.
+  const limit = 2 * (rowBytes + 1) * view.getUint32(20);
+  let inflated = 0;
+  const inflate = new Unzlib((chunk) => {
+    inflated += chunk.length;
+    requireThat(inflated <= limit, damagedPng);
+  });
+  for (let at = 8; at + 12 <= bytes.length;) {
+    const length = view.getUint32(at),
+      end = at + 12 + length;
+    requireThat(end <= bytes.length, damagedPng);
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    if (["IHDR", "PLTE", "tRNS", "IDAT", "IEND"].includes(type))
+      chunks.push(bytes.subarray(at, end));
+    if (type === "IDAT")
+      for (let from = at + 8; from < end - 4; from += inflateStep)
+        inflate.push(
+          bytes.subarray(from, Math.min(from + inflateStep, end - 4)),
+        );
+    at = end;
+  }
+
+  const output = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  return output;
+}
+function decodePng(bytes: Uint8Array, view: DataView) {
+  try {
+    return decode(boundedPng(bytes, view), { checkCrc: true });
+  } catch (cause) {
+    throw Object.assign(Error(damagedPng, { cause }), {
+      code: "INVALID_INPUT",
+    });
+  }
+}
 export function pixels(bytes: Uint8Array) {
+  requireThat(bytes.length <= 24 * 1024 * 1024, "Choose a PNG up to 24 MiB");
   requireThat(
-    bytes.length >= 33 && bytes.length <= 24 * 1024 * 1024,
-    "Choose a PNG up to 24 MiB",
+    pngSignature.every((value, i) => bytes[i] === value),
+    "This file is not a PNG. Choose a PNG image.",
   );
+  requireThat(bytes.length >= 33, damagedPng);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const width = view.getUint32(16),
     height = view.getUint32(20);
@@ -90,8 +143,7 @@ export function pixels(bytes: Uint8Array) {
   // inflate in fast-png can truncate the final row even on a successful
   // decode. Use bounded one-shot inflate for this layout.
   const png =
-    nativePixels(bytes, view, width, height) ??
-    decode(bytes, { checkCrc: true });
+    nativePixels(bytes, view, width, height) ?? decodePng(bytes, view);
   requireThat(
     png.width === width &&
       png.height === height &&
@@ -101,6 +153,11 @@ export function pixels(bytes: Uint8Array) {
   const raw =
       "palette" in png && png.palette ? convertIndexedToRgb(png) : png.data,
     n = raw.length / (width * height);
+  // Greyscale and RGB images can mark one color as transparent.
+  const colorKey =
+    "transparency" in png && png.transparency?.length === n
+      ? png.transparency
+      : undefined;
   const rgba = new Uint8Array(width * height * 4);
   let alpha = false;
   for (let i = 0, j = 0; i < raw.length; i += n, j += 4) {
@@ -108,6 +165,8 @@ export function pixels(bytes: Uint8Array) {
     rgba[j + 1] = n >= 3 ? raw[i + 1] : raw[i];
     rgba[j + 2] = n >= 3 ? raw[i + 2] : raw[i];
     rgba[j + 3] = n === 4 || n === 2 ? raw[i + n - 1] : 255;
+    if (colorKey?.every((value, channel) => raw[i + channel] === value))
+      rgba[j + 3] = 0;
     if (rgba[j + 3] < 255) alpha = true;
   }
   return {
@@ -139,7 +198,7 @@ function readTexture(t: Texture, bytes: Uint8Array, hash: string) {
   const p = pixels(bytes);
   requireThat(
     p.width % t.w === 0 && p.width / t.w === p.height / t.h,
-    "Use an equal integer scale of " + t.w + " × " + t.h,
+    `This image is ${p.width} × ${p.height}. Use a whole-number scale of ${t.w} × ${t.h}, such as ${t.w * 2} × ${t.h * 2}`,
   );
   return p;
 }

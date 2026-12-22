@@ -31,7 +31,7 @@ const { reviewState, storeKey } =
 const { viewerState } = await import("../src/viewer/state/viewerState.ts");
 const { loadLocalReviews, updateLocalReviews } =
   await import("../src/viewer/reviews/reviewStorage.ts");
-const { readStoredList, updateStoredList } =
+const { readStoredList, readStoredRecord, updateStoredList } =
   await import("../src/studio/storedList.ts");
 
 const conker = "01-0000-00",
@@ -87,4 +87,19 @@ updateStoredList<string>(key, (ids) => [...ids, "model:a"]);
 store.set(key, JSON.stringify(["model:a", "model:b"]));
 updateStoredList<string>(key, (ids) => ids.filter((id) => id !== "model:a"));
 assert.deepEqual(readStoredList(key), ["model:b"]);
+
+// Damaged settings fall back to defaults and can be written again.
+console.warn = () => {};
+for (const damaged of ["{broken", "null", "7", '"text"']) {
+  store.set(key, damaged);
+  assert.deepEqual(readStoredList(key), []);
+  assert.deepEqual(readStoredRecord(key), {});
+}
+store.set(key, '{"1":{"left":200},"2":null}');
+assert.deepEqual(readStoredRecord(key), { 1: { left: 200 } });
+store.set(key, "{broken");
+assert.deepEqual(
+  updateStoredList<string>(key, (ids) => [...ids, "model:c"]),
+  ["model:c"],
+);
 console.log("Shared review and list storage passed.");

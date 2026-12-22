@@ -8,26 +8,32 @@ export function AnimationEventMarkers() {
     ruler = document.querySelector("#desk .ruler"),
     count = Number(ruler?.querySelector("input")?.max);
   if (!ruler || !r?.events || !count) return null;
-  const stack = new Map();
+  // Events often share a frame. One marker each would cover the timeline.
+  const eventsByTime = new Map<number, typeof r.events>();
+  for (const event of r.events) {
+    const events = eventsByTime.get(event.time) ?? [];
+    eventsByTime.set(event.time, [...events, event]);
+  }
+
   return createPortal(
     <div className="animation-markers">
-      {r.events.map((e) => {
-        const n = stack.get(e.time) || 0;
-        stack.set(e.time, n + 1);
-        const title = "Time " + e.time + " · " + e.meaning + " " + e.arg;
+      {[...eventsByTime].map(([time, events]) => {
+        const title =
+          "Time " +
+          time +
+          " · " +
+          events.map((e) => e.meaning + " " + e.arg).join(", ");
         return (
           <button
             type="button"
-            key={e.index}
+            key={time}
             style={{
-              left:
-                Math.min(100, (e.time / Math.max(1, count - 1)) * 100) + "%",
-              bottom: 13 + n * 9,
+              left: Math.min(100, (time / Math.max(1, count - 1)) * 100) + "%",
             }}
             aria-label={title}
             title={title}
             onClick={() => {
-              modelViewer().seek(e.time);
+              modelViewer().seek(time);
               c.open("events");
             }}
           >

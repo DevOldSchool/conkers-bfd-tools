@@ -42,7 +42,8 @@
 
   @include meta.load-css("../components/Checkbox/Checkbox");
 
-  .warning-message {
+  .warning-message,
+  .error-message {
     color: var(--accent);
   }
 }
@@ -74,6 +75,8 @@
 }
 
 @include meta.load-css("../components/ModalDialog/ModalDialog");
+
+@include meta.load-css("../components/StudioFailure/StudioFailure");
 
 @include meta.load-css("models/AnimationEventMarkers");
 

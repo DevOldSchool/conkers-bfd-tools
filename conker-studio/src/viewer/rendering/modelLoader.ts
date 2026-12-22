@@ -11,6 +11,26 @@ const imageURLs = new FinalizationRegistry<string>((url) =>
   URL.revokeObjectURL(url),
 );
 
+// A failed read can succeed later. Keep it out of the cache so opening the
+// model again retries instead of failing until restart.
+function cacheUntilFailure<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  load: Promise<T>,
+) {
+  cache.set(key, load);
+  load.catch(() => forgetFailure(cache, key, load));
+}
+function forgetFailure<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  load: Promise<T>,
+) {
+  if (cache.get(key) === load) {
+    cache.delete(key);
+  }
+}
+
 function loadViewerTexture(
   key: string,
   lib = modelCatalog,
@@ -20,7 +40,8 @@ function loadViewerTexture(
   if (cache.size >= 256 && !cache.has(key))
     cache.delete(cache.keys().next().value!);
   if (!cache.has(key))
-    cache.set(
+    cacheUntilFailure(
+      cache,
       key,
       (async () => {
         const im = new Image();
@@ -109,58 +130,59 @@ async function loadModelMesh(
 ) {
   if (cache.size >= 64 && !cache.has(id))
     cache.delete(cache.keys().next().value!);
-  if (!cache.has(id))
-    cache.set(
-      id,
-      (async () => {
-        const rec = lib.items[id],
-          m = await readViewerJson(rec.model);
-        validateModel(m);
-        m.id = id;
-        m.rec = rec;
-        m.animations = new Map();
-        // Culling is live ROM metadata, independent of the mesh cache.
-        // Only B is proven back-culling. D and unknown inherit Show.
-        const flags = lib.modelCulling?.[id];
-        let cursor = 0;
-        if (
-          flags?.length ===
-          m.parts.reduce((sum, p) => sum + p.indices.length / 3, 0)
-        ) {
-          for (const p of m.parts) {
-            const end = cursor + p.indices.length / 3;
-            const span = flags.slice(cursor, end);
-            p.cullBack = !span.includes("B")
-              ? false
-              : /^B+$/.test(span)
-                ? true
-                : span;
-            cursor = end;
-          }
+  if (!cache.has(id)) {
+    const load = (async () => {
+      const rec = lib.items[id],
+        m = await readViewerJson(rec.model);
+      validateModel(m);
+      m.id = id;
+      m.rec = rec;
+      m.animations = new Map();
+      // Culling is live ROM metadata, independent of the mesh cache.
+      // Only B is proven back-culling. D and unknown inherit Show.
+      const flags = lib.modelCulling?.[id];
+      let cursor = 0;
+      if (
+        flags?.length ===
+        m.parts.reduce((sum, p) => sum + p.indices.length / 3, 0)
+      ) {
+        for (const p of m.parts) {
+          const end = cursor + p.indices.length / 3;
+          const span = flags.slice(cursor, end);
+          p.cullBack = !span.includes("B")
+            ? false
+            : /^B+$/.test(span)
+              ? true
+              : span;
+          cursor = end;
         }
-        m.tris = 0;
-        m.hdCount = m.parts.filter(
-          (p) => p.image && lib.png["hd/" + p.image],
-        ).length;
-        m.imageCount = m.parts.filter((p) => p.image).length;
-        // Let the selected clip and HD textures load alongside originals.
-        // Gallery thumbnails only need the original textures.
-        m.originalReady = Promise.all(
-          m.parts.map(async (p, i) => {
-            p.index = i;
-            p.n = p.indices.length / 3;
-            m.tris += p.n;
-            p.original = await loadViewerTexture(p.image, lib, textureLookup);
-          }),
-        ).then(() => {
-          m.missing = m.parts.filter((p) => p.image && !p.original).length;
-          m.order = m.parts
-            .slice()
-            .sort((a, b) => partDrawOrder(m, b) - partDrawOrder(m, a));
-        });
-        return m;
-      })(),
-    );
+      }
+      m.tris = 0;
+      m.hdCount = m.parts.filter(
+        (p) => p.image && lib.png["hd/" + p.image],
+      ).length;
+      m.imageCount = m.parts.filter((p) => p.image).length;
+      // Let the selected clip and HD textures load alongside originals.
+      // Gallery thumbnails only need the original textures.
+      m.originalReady = Promise.all(
+        m.parts.map(async (p, i) => {
+          p.index = i;
+          p.n = p.indices.length / 3;
+          m.tris += p.n;
+          p.original = await loadViewerTexture(p.image, lib, textureLookup);
+        }),
+      ).then(() => {
+        m.missing = m.parts.filter((p) => p.image && !p.original).length;
+        m.order = m.parts
+          .slice()
+          .sort((a, b) => partDrawOrder(m, b) - partDrawOrder(m, a));
+      });
+      m.originalReady.catch(() => forgetFailure(cache, id, load));
+      return m;
+    })();
+    cacheUntilFailure(cache, id, load);
+  }
+
   return cache.get(id)!;
 }
 async function loadViewerModel(...args: Parameters<typeof loadModelMesh>) {
@@ -175,16 +197,26 @@ async function loadHighResolutionTextures(
 ) {
   if (!m.hdReady) {
     const version = m.layerVersion;
-    m.hdReady = Promise.all(
+    let hasFailure = false;
+    const ready = Promise.all(
       m.parts.map(async (p) => {
         const pic = p.image
-          ? await loadViewerTexture("hd/" + p.image, lib, cache)
+          ? await loadViewerTexture("hd/" + p.image, lib, cache).catch(
+              (error) => {
+                // The original image is shown instead.
+                console.warn("HD texture unavailable", p.image, error);
+                hasFailure = true;
+                return null;
+              },
+            )
           : null;
         if (m.layerVersion === version) p.hd = pic;
       }),
     ).then(() => {
       m.hdCount = m.parts.filter((p) => p.hd).length;
+      if (hasFailure && m.hdReady === ready) m.hdReady = null;
     });
+    m.hdReady = ready;
   }
   await m.hdReady;
 }

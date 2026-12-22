@@ -11,6 +11,10 @@ import { modelViewer } from "../desktopViewer.ts";
 import { textureId } from "../catalog.ts";
 import { compareGlb } from "./mesh.ts";
 
+// A negative texture number marks a part colored by its vertices.
+const partLabel = (part: Part, index: number) =>
+  `Part ${index + 1} · ${part.texture >= 0 ? "Texture " + part.texture : "Vertex colors"}`;
+
 function UV({ part }: { part: Part }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -133,7 +137,7 @@ function Rig({ mesh }: { mesh: Mesh }) {
         rows={related}
         render={(i) => (
           <AssetLink key={i} id={"model:" + mesh.id} part={i}>
-            Part {i + 1} · Texture {mesh.parts[i].texture}
+            {partLabel(mesh.parts[i], i)}
           </AssetLink>
         )}
       />
@@ -306,7 +310,7 @@ export function MeshInspector() {
           >
             {mesh.parts.map((x, i) => (
               <option key={i} value={i}>
-                Part {i + 1} · Texture {x.texture}
+                {partLabel(x, i)}
               </option>
             ))}
           </select>

@@ -57,6 +57,27 @@ export async function connectViews(c: StudioController) {
     pending = new Map<string, (response: Response) => void>();
   const post = (target: string, message: Message) =>
     invoke<void>("post_view", { target, message });
+  // Resolves with the matching reply, or rejects on its error or a timeout.
+  function request(
+    target: string,
+    createMessage: (token: string) => Message,
+    timeout: number,
+    timeoutMessage: string,
+  ) {
+    const token = crypto.randomUUID();
+    return new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error(timeoutMessage)), timeout);
+      pending.set(token, (reply) => {
+        clearTimeout(timer);
+        if (reply.error) reject(Error(reply.error));
+        else resolve(reply);
+      });
+      post(target, createMessage(token)).catch((error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    }).finally(() => pending.delete(token));
+  }
   let sequence = 0,
     latest = 0;
   function state() {
@@ -98,11 +119,7 @@ export async function connectViews(c: StudioController) {
         return;
       }
       if (m.type === "reply") {
-        const cb = pending.get(m.token);
-        if (cb) {
-          pending.delete(m.token);
-          cb(m);
-        }
+        pending.get(m.token)?.(m);
         return;
       }
       if (m.type === "selection") {
@@ -177,7 +194,8 @@ export async function connectViews(c: StudioController) {
         if (!c.session || c.busy || c.prompt || c.closing || c.readOnly)
           throw Error("Main project unavailable or busy");
         if (m.type === "save") await c.save();
-        else await c.edit(m.label!, m.changes, c.project);
+        else if (!(await c.edit(m.label!, m.changes, c.project)))
+          throw Error("The main window did not apply the change. Try again.");
         await post(from, { type: "reply", token: m.token });
       } catch (e) {
         await post(from, { ...state() });
@@ -191,46 +209,34 @@ export async function connectViews(c: StudioController) {
   c.views = views;
   if (c.secondary) {
     c.relay = (type, label, changes) =>
-      new Promise((resolve, reject) => {
-        const token = crypto.randomUUID();
-        const timer = setTimeout(() => {
-          pending.delete(token);
-          reject(Error("No reply. Check the main window before retrying."));
-        }, 30000);
-        pending.set(token, (m) => {
-          clearTimeout(timer);
-          m.error ? reject(Error(m.error)) : resolve(true);
-        });
-        post("main", {
+      request(
+        "main",
+        (token) => ({
           type,
           label,
           changes,
           token,
           id: c.project?.id,
           revision: c.revision,
-        }).catch(reject);
-      });
+        }),
+        30000,
+        "No reply. Check the main window before retrying.",
+      ).then(() => true);
     c.mainNavigate = ({ id, time, part }) =>
       post("main", { type: "navigate", id, time, part });
     c.claimAudio = () => post("main", { type: "play" }).catch(c.fail);
     await post("main", { type: "join" });
   } else {
     setupAgents(c);
-    c.remoteView = (query) =>
-      new Promise((resolve, reject) => {
-        const token = crypto.randomUUID();
-        const timer = setTimeout(() => {
-          pending.delete(token);
-          reject(Error("View disconnected"));
-        }, 10000);
-        pending.set(token, (m) => {
-          pending.delete(token);
-          clearTimeout(timer);
-          if (m.error) reject(Error(m.error));
-          else resolve(m.value!);
-        });
-        post(query.window, { type: "remote", token, query }).catch(reject);
-      });
+    c.remoteView = async (query) => {
+      const reply = await request(
+        query.window,
+        (token) => ({ type: "remote", token, query }),
+        10000,
+        "View disconnected",
+      );
+      return reply.value!;
+    };
     c.newWindow = async (panel = false) => {
       const view = c.navigation.captureTab();
       delete view.temp;

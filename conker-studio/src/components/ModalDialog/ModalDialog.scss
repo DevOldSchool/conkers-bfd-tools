@@ -28,6 +28,10 @@ dialog.studio-dialog {
   overflow: auto;
   min-height: 0;
 
+  > :is([role="status"], [role="alert"]):empty {
+    position: absolute;
+  }
+
   form {
     display: grid;
     gap: 16px;

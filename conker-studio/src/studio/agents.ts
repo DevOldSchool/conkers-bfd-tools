@@ -220,13 +220,17 @@ export function setupAgents(c: StudioController) {
                 Array.isArray(q.changes) && q.changes.length,
                 "Expected changes",
               );
-              await c.edit(
-                "Agent · " + q.changes.length + " changes",
-                q.changes,
-                c.project,
-                "Agent",
+              requireThat(
+                await c.edit(
+                  "Agent · " + q.changes.length + " changes",
+                  q.changes,
+                  c.project,
+                  "Agent",
+                ),
+                "Editor busy",
+                "BUSY",
               );
-            } else await c.edit(action);
+            } else requireThat(await c.edit(action), "Editor busy", "BUSY");
           }
           result = {
             current: c.project,

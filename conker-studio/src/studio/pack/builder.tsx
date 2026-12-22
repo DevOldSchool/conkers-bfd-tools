@@ -27,13 +27,14 @@ export function BuilderLeft() {
     !Object.hasOwn(Object.prototype, value) &&
     !Object.hasOwn(p?.configs || {}, value);
   async function create() {
+    const tab = c.tab;
     if (
       await c.edit("New configuration · " + value, [
         { target: "config:" + value, value: profile() },
       ])
     ) {
       setName("");
-      c.set({ config: value });
+      c.set({ config: value }, tab);
     }
   }
   return (
@@ -263,7 +264,24 @@ export function Builder() {
             })}
           </>
         )}
-        {!ids.length && (
+        {!p && (
+          <div className="empty-build-inputs">
+            <p>A package needs a project. Create one or open one you have.</p>
+            <div className="control-row">
+              <Button
+                primary
+                icon="Plus"
+                onClick={() => c.switchProject("create")}
+              >
+                Create project
+              </Button>
+              <Button icon="FolderOpen" onClick={() => c.switchProject("open")}>
+                Open project…
+              </Button>
+            </div>
+          </div>
+        )}
+        {p && !ids.length && (
           <div className="empty-build-inputs">
             <p>Stage a texture to start your package.</p>
             <Button icon="Images" onClick={() => c.navigate({ space: 1 })}>

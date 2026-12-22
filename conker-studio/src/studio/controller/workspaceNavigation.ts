@@ -247,7 +247,8 @@ export function createWorkspaceNavigation(studio: StudioController) {
   }
   function navigateHistory(direction: "back" | "forward") {
     const historyStack = direction === "back" ? history.back : history.forward;
-    if (!historyStack.length) return;
+    // Navigation ignores requests while a model loads. Keep the entry.
+    if (!historyStack.length || studio.restoring) return;
     const entry = historyStack.at(-1)!;
     if (entry.space !== 4 && !studio.cat.records.has(entry.id)) {
       showMissingSelection(entry, direction);
@@ -268,7 +269,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
   }
   function reopenClosedTab() {
     const entry = history.closed.at(-1);
-    if (!entry) return;
+    if (!entry || studio.restoring) return;
     if (entry.space !== 4 && !studio.cat.records.has(entry.id)) {
       showMissingSelection(entry, "closed");
       return;
@@ -291,7 +292,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
   }
   function closeTab() {
     const group = studio.tabs[studio.space];
-    if (group.length < 2) return;
+    if (group.length < 2 || studio.restoring) return;
     history.closed.push(captureTab());
     if (history.closed.length > 10) history.closed.shift();
     group.splice(group.indexOf(studio.tab), 1);

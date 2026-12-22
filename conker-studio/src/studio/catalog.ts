@@ -262,7 +262,7 @@ export function createCatalog(
                 },
                 "event " + number,
               );
-            link(rid, sound, "Sound at " + time, "decoded", {
+            link(rid, sound, "Sound at " + Number(time.toFixed(2)), "decoded", {
               time,
               event: event.index,
             });

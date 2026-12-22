@@ -59,6 +59,8 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
     }
   }
   const target = c.edited[row.id] ? row.id : a.id;
+  // Staging the original layer would replace the project's WAV with trim only.
+  const wouldDropWav = layer === "Original" && !!project?.wav;
   async function stage() {
     const source = edit || (await audioEdit(a, null));
     const value = {
@@ -72,12 +74,17 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
     if (timing) value.subtitles = timing;
     else delete value.subtitles;
     if (await c.edit("Audio · " + row.label, [{ target, value }])) {
-      c.set({
-        audioLayer: "Project",
-        audioTemp: null,
-        range: null,
-        timing: undefined,
-      });
+      // Another sound may be open by now. Its unsaved settings are not ours.
+      if (t.id === row.id)
+        c.set(
+          {
+            audioLayer: "Project",
+            audioTemp: null,
+            range: null,
+            timing: undefined,
+          },
+          t,
+        );
       setIn("");
       setOut("");
     }
@@ -204,12 +211,19 @@ export function AudioOverrideEditor({ row, a }: { row: Asset; a: Asset }) {
       {outside && (
         <p className="warning-message">Subtitles extend past this waveform.</p>
       )}
+      {wouldDropWav && (
+        <p className="warning-message">
+          Select Project above to change its imported WAV, or remove the
+          override first.
+        </p>
+      )}
       <Button
         disabled={
           !valid ||
           outside ||
           c.readOnly ||
           c.busy ||
+          wouldDropWav ||
           (layer === "Original" && !!t.audioTemp)
         }
         onClick={stage}

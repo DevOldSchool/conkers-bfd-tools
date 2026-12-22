@@ -1,9 +1,16 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { select, readCatalog, type Sources, type Catalog } from "./catalog";
 import "./sources.scss";
 import { reading, clock } from "./progress";
+// The .z64 byte order. Studio checks other formats after converting them.
+const supportedRomHash = "4cbadd3c4e0729dec46af64ad018050eada4f47a";
+type PickerField = "rom" | "textures" | "library";
+interface PickerError {
+  field: PickerField;
+  message: string;
+}
 type Initial = { sources: Sources; pending?: Promise<Catalog> };
 const app = createRoot(document.getElementById("launch")!);
 function Picker({
@@ -21,17 +28,29 @@ function Picker({
     original: false,
   });
   const [busy, setBusy] = useState(true),
-    [error, setError] = useState(""),
+    [error, setError] = useState<PickerError | null>(null),
     [stage, setStage] = useState("Looking for recomp files…");
   const [fresh, setFresh] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const meter = reading(stage, elapsed);
+  const dialog = useRef<HTMLDialogElement>(null);
+  // A modal dialog keeps focus away from the workspace behind it.
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  // The first launch has nothing to return to, and an import has its own
+  // Cancel button, so Escape only closes the picker while changing sources.
+  function dismiss() {
+    if (change && !busy) finish(null);
+  }
   async function load(pending?: Promise<Catalog>) {
     const begin = performance.now();
     setElapsed(0);
 
     setBusy(true);
-    setError("");
+    setError(null);
     setStage("Checking US ROM…");
     const timer = setInterval(
       () =>
@@ -48,7 +67,7 @@ function Picker({
       result.started = change ? begin : 0;
       finish(result);
     } catch (e) {
-      setError(String(e));
+      setError({ field: "library", message: String(e) });
       setBusy(false);
     } finally {
       clearInterval(timer);
@@ -58,9 +77,12 @@ function Picker({
     try {
       const next = await select(action);
       setChoice(next);
-      setError("");
+      setError(null);
     } catch (e) {
-      setError(String(e));
+      setError({
+        field: action === "rom" ? "rom" : "textures",
+        message: String(e),
+      });
     }
     setBusy(false);
   }
@@ -73,13 +95,30 @@ function Picker({
     if (initial.pending) load(initial.pending);
     else setBusy(false);
   }, []);
+  const errorFor = (field: PickerField) =>
+    error?.field === field && <p role="alert">{error.message}</p>;
+  const missingSource = !choice.rom
+    ? "Choose a US retail ROM to continue."
+    : !(choice.pack || choice.original)
+      ? "Choose an HD pack or Original only to continue."
+      : "";
   return (
-    <section
+    <dialog
       className="sourceShade"
-      role="dialog"
-      aria-modal="true"
+      ref={dialog}
       aria-label="ROM and HD pack"
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        // Browsers can close a dialog on a second Escape without asking.
+        if (e.key === "Escape") {
+          e.preventDefault();
+          dismiss();
+        }
+      }}
+      onCancel={(e) => {
+        e.preventDefault();
+        dismiss();
+      }}
     >
       <article className="sourceCard">
         <small>CONKER STUDIO</small>
@@ -117,10 +156,20 @@ function Picker({
         ) : (
           <>
             <h3>US retail ROM</h3>
-            <p>{choice.rom || "Choose a .z64, .v64 or .n64 file."}</p>
+            <p>
+              {choice.rom ||
+                "Choose an unmodified .z64, .v64 or .n64 file. Other regions and patched ROMs are not supported."}
+            </p>
             <button className="soft" onClick={() => pick("rom")}>
               Choose ROM…
             </button>
+            {errorFor("rom")}
+            {error?.field === "rom" && (
+              <p>
+                The supported .z64 file has SHA-1{" "}
+                <code>{supportedRomHash}</code>
+              </p>
+            )}
             <h3>HD textures · Optional</h3>
             <p>
               {choice.original
@@ -143,6 +192,7 @@ function Picker({
                 Original only
               </button>
             </div>
+            {errorFor("textures")}
             <label className="freshLoad">
               <input
                 type="checkbox"
@@ -157,7 +207,8 @@ function Picker({
                 saved cache stays intact.
               </p>
             )}
-            {error && <p role="alert">{error}</p>}
+            {errorFor("library")}
+            {missingSource && <p id="missingSource">{missingSource}</p>}
             <footer>
               {change && (
                 <button className="soft" onClick={() => finish(null)}>
@@ -166,7 +217,8 @@ function Picker({
               )}
               <button
                 className="primary"
-                disabled={!choice.rom || !(choice.pack || choice.original)}
+                disabled={!!missingSource}
+                aria-describedby={missingSource ? "missingSource" : undefined}
                 onClick={() => load()}
               >
                 Open & remember
@@ -175,7 +227,7 @@ function Picker({
           </>
         )}
       </article>
-    </section>
+    </dialog>
   );
 }
 export async function showPicker(change: boolean, initial?: Initial) {
