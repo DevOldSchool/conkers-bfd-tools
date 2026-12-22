@@ -35,7 +35,7 @@ function coverageTag(id: string) {
         ? "No textures"
         : state === "original"
           ? "Original only"
-          : "HD " + r.hd + " / " + r.linked;
+          : r.hd + " / " + r.linked + " HD";
   return `<span class="coverageTag ${state}" title="${r.hd} of ${r.linked} textured parts in HD">${text}</span>`;
 }
 function showCoverageDialog() {

@@ -10,9 +10,14 @@
     transform: translateX(-50%);
     color: var(--accent);
     font-size: 12px;
-    background: var(--header);
+    background: transparent;
+    bottom: 13px;
     height: 13px;
     width: 13px;
+    // The shared 34px button minimum would hide the timeline below. The Events
+    // dialog lists the same events with full-size controls.
+    min-height: 0;
+    min-width: 0;
     padding: 0;
   }
 }

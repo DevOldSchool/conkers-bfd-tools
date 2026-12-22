@@ -2,11 +2,12 @@ import { pickupRadius } from "./collision.ts";
 import { useStudio } from "../StudioContext.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
+import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { volumeBounds } from "./volumes.ts";
 import { DraftTools, SelectionTools, transformChanges } from "./scene-edit.tsx";
 import { selection, locked } from "./placements.ts";
-import { sceneFields } from "../project.ts";
+import { sceneFields, transformProblem } from "../project.ts";
 
 export function SceneInspector() {
   const c = useStudio(),
@@ -15,18 +16,19 @@ export function SceneInspector() {
     edits = c.edited[r.id] || {},
     fields = sceneFields(r),
     enabled = t.edit && !t.original && !locked(t, t.id) && !c.readOnly;
+  const snapped = (key: string, x: number) =>
+    key !== "scale" && t.snap ? Math.round(x / t.snap) * t.snap : x;
   function apply(
     key: "position" | "rotation" | "scale" | "dimensions",
     i: number,
     x: number,
   ) {
     const next = (edits[key] || r[key]).slice();
-    if (key !== "scale" && t.snap) x = Math.round(x / t.snap) * t.snap;
-    next[i] = x;
+    next[i] = snapped(key, x);
     const changes = transformChanges(c, t, key, next, i);
     if (changes.length)
       return c.edit(
-        "Scenes · " + key + " · " + changes.length + " records",
+        `Scenes · ${key} · ${changes.length} ${changes.length === 1 ? "record" : "records"}`,
         changes,
       );
   }
@@ -159,26 +161,13 @@ export function SceneInspector() {
                       : ""}
                   </span>
                   {enabled && key !== "angles" && fields.includes(key) ? (
-                    <input
-                      key={c.revision}
-                      aria-label={label}
-                      type="number"
+                    <NumberField
+                      key={r.id}
+                      label={label}
                       step={key === "scale" ? 0.1 : t.snap || 1}
-                      defaultValue={n}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") e.currentTarget.blur();
-                      }}
-                      onBlur={(e) => {
-                        const field = e.target,
-                          x = field.valueAsNumber;
-                        c.run(async () => {
-                          try {
-                            await apply(key, i, x);
-                          } finally {
-                            field.value = String(n);
-                          }
-                        });
-                      }}
+                      value={n}
+                      problem={(x) => transformProblem(key, snapped(key, x))}
+                      onCommit={(x) => apply(key, i, x)}
                     />
                   ) : (
                     <b title={String(n)}>{Number(n.toFixed(4))}</b>

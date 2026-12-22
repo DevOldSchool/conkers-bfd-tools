@@ -78,8 +78,8 @@ export function PlacementDialog() {
               expected,
             )
           ) {
-            await c.navigate({ id: target });
-            c.set({ inspector: "Properties", selection: [] });
+            await c.navigate({ id: target, tab: t });
+            c.set({ inspector: "Properties", selection: [] }, t);
           }
         }}
       >

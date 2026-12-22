@@ -42,7 +42,8 @@
 
   @include meta.load-css("../components/Checkbox/Checkbox");
 
-  .warning-message {
+  .warning-message,
+  .error-message {
     color: var(--accent);
   }
 }
@@ -58,6 +59,7 @@
   @include meta.load-css("scenes/SceneObjectTree");
   @include meta.load-css("ui/controlRows");
   @include meta.load-css("../components/PropertyRow/PropertyRow");
+  @include meta.load-css("../components/NumberField/NumberField");
   @include meta.load-css("ui/inspector");
 }
 @include meta.load-css("textures/textures");
@@ -74,6 +76,8 @@
 }
 
 @include meta.load-css("../components/ModalDialog/ModalDialog");
+
+@include meta.load-css("../components/StudioFailure/StudioFailure");
 
 @include meta.load-css("models/AnimationEventMarkers");
 

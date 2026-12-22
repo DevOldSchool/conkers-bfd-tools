@@ -1,6 +1,8 @@
 import { clamp } from "../rendering/cameraProjection.ts";
 import { reviewState } from "../reviews/reviewState.ts";
+import { renderViewerLayout } from "../shell/ViewerLayout.ts";
 import { viewerClip, viewerModel, viewerState } from "../state/viewerState.ts";
+import { viewerIcon } from "../ui/ViewerIcon.ts";
 import {
   $,
   $$,
@@ -11,6 +13,20 @@ import {
 import { jointName } from "./SkeletonInspector.ts";
 import { animationInspection, channelNames } from "./animationInspection.ts";
 import { curveScale, localCurve } from "./skeletonMath.ts";
+
+// The plot would leave too little height for the model in these windows.
+const shortWindow = matchMedia("(max-height: 625px)");
+function isCurvePlotOpen() {
+  return animationInspection.isCurvePlotOpen ?? !shortWindow.matches;
+}
+shortWindow.addEventListener("change", () => {
+  if (viewerState.page === "animation") renderViewerLayout();
+});
+function toggleCurvePlot() {
+  animationInspection.isCurvePlotOpen = !isCurvePlotOpen();
+  renderViewerLayout();
+  $('[data-do="curvePlot"]')?.focus({ preventScroll: true });
+}
 
 function transformCurves() {
   const a = animationInspection;
@@ -54,20 +70,8 @@ function transformCurves() {
       ${axes.length === 1 && axes.includes(i) ? "disabled" : ""}>${name}<span class="axisValue"></span></button>`,
     )
     .join("");
-  return `<section class="curves" aria-label="Local transform curves">
-    <div class="curveControls">
-      <strong title="${label}">${jointName(a.joint)}</strong>
-      <select aria-label="Local transform" title="${label}" id="curvePath">
-        ${Object.entries(channelNames)
-          .map(
-            ([key, name]) =>
-              `<option value="${key}" ${key === a.path ? "selected" : ""}>${name}</option>`,
-          )
-          .join("")}
-      </select>
-      <div class="components" role="group" aria-label="Visible components">${controls}</div>
-    </div>
-    <div class="curveRow">
+  const isOpen = isCurvePlotOpen();
+  const plot = `<div class="curveRow">
       <div class="curveTicks" aria-hidden="true">${scale.ticks.map((v) => "<span>" + v.toFixed(digits) + "</span>").join("")}</div>
       <div class="curvePlot" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="1" aria-valuemax="${values.length}">
         <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 ${end} 100">${paths}</svg>
@@ -85,32 +89,56 @@ function transformCurves() {
         ${viewerButton("loopOut", "", "Set loop end to current frame (])", "", "", "End " + (last + 1))}
         ${viewerButton("allFrames", "reset", "Reset loop to full clip", "", reviewState.loop ? "" : "disabled", "Full")}
       </div>
+    </div>`;
+  return `<section class="curves" aria-label="Local transform curves">
+    <div class="curveControls">
+      <button class="iconButton" data-do="curvePlot" aria-expanded="${isOpen}" ${accessibleLabel(isOpen ? "Hide curve plot" : "Show curve plot")}>${viewerIcon(isOpen ? "down" : "right", 16)}</button>
+      <strong title="${label}">${jointName(a.joint)}</strong>
+      <select aria-label="Local transform" title="${label}" id="curvePath">
+        ${Object.entries(channelNames)
+          .map(
+            ([key, name]) =>
+              `<option value="${key}" ${key === a.path ? "selected" : ""}>${name}</option>`,
+          )
+          .join("")}
+      </select>
+      <div class="components" role="group" aria-label="Visible components">${controls}</div>
     </div>
+    ${isOpen ? plot : ""}
   </section>`;
 }
 
 function updateCurves() {
   const data = animationInspection.curve,
     plot = $(".curvePlot");
-  if (!data || !plot) return;
+  if (!data || !$(".curves")) return;
   const value = data.values[viewerState.frame];
+  if (!plot) {
+    showAxisValues(value);
+    return;
+  }
+
   const head = $(".curveHead", plot);
   head.style.left =
     (100 * viewerState.frame) / Math.max(1, viewerClip().frames - 1) + "%";
   for (const dot of head.children as HTMLCollectionOf<HTMLElement>)
     dot.style.top = data.scale.y(value[+dot.dataset.axis!]) + "%";
-  const results = $$(".components .axisValue");
-  const text = value.map((v, i) => {
-    const n = Math.abs(v) < 0.0005 ? "0.000" : v.toFixed(3);
-    results[i].textContent = n.length <= 7 ? n : v.toPrecision(5);
-    results[i].title = String(v);
-    return "XYZW"[i] + " " + n;
-  });
+  const text = showAxisValues(value);
   plot.setAttribute("aria-valuenow", String(viewerState.frame + 1));
   plot.setAttribute(
     "aria-valuetext",
     "Frame " + (viewerState.frame + 1) + ", " + text.join(", "),
   );
+}
+
+function showAxisValues(value: number[]) {
+  const results = $$(".components .axisValue");
+  return value.map((v, i) => {
+    const n = Math.abs(v) < 0.0005 ? "0.000" : v.toFixed(3);
+    results[i].textContent = n.length <= 7 ? n : v.toPrecision(5);
+    results[i].title = String(v);
+    return "XYZW"[i] + " " + n;
+  });
 }
 
 function updateCurvePanel() {
@@ -125,4 +153,4 @@ function updateCurvePanel() {
   else if (button) $(`[data-do="${button}"]`)?.focus({ preventScroll: true });
 }
 
-export { updateCurvePanel, transformCurves, updateCurves };
+export { toggleCurvePlot, updateCurvePanel, transformCurves, updateCurves };

@@ -73,6 +73,18 @@ try {
               bytes: Array.from(args),
             };
             return true;
+          case "texture_pack_folder":
+            return "/recomp/conker-recomp-data/texture_packs";
+          case "choose_runtime":
+            return {
+              path: "/recomp/ConkersBadFurDayRecompiled",
+              digest: "0".repeat(64),
+              isolated: false,
+              textures: true,
+              inspect: false,
+              skipIntro: false,
+              trace: false,
+            };
           case "project_file": {
             const { action, data, handle = 0 } = args;
             const file = files[handle];
@@ -120,6 +132,14 @@ try {
       .first()
       .click();
   const wait = (fn: () => unknown) => page.waitForFunction(fn);
+  const showLayers = async () => {
+    const isShown = await page
+      .getByLabel("Collision", { exact: true })
+      .isVisible();
+    if (!isShown) {
+      await page.getByText(/^Viewport layers/).click();
+    }
+  };
   const waitForScene = async () =>
     page.evaluate(async () => {
       await studio.sceneReady;
@@ -283,15 +303,18 @@ try {
   );
   for (const workspace of ["Textures", "Audio"]) {
     await click(workspace);
-    const first = page.locator(".asset-library .asset-row").first();
-    await first.waitFor();
-    assert.equal(
-      await first.getAttribute("aria-pressed"),
-      "true",
-      workspace + " should open on the first visible asset",
+    const selected = page.locator(
+      '.asset-library .asset-row[aria-pressed="true"]',
+    );
+    await selected.waitFor();
+    assert(
+      await selected.isVisible(),
+      workspace + " should open on an asset shown in its library",
     );
     console.log(workspace, await page.evaluate(() => studio.row?.label));
   }
+  // The first sound in the US ROM has no sample, so Audio skips it.
+  await page.getByRole("button", { name: "Play range" }).waitFor();
   await click("Models");
   await wait(() => studio.space === 0 && !studio.restoring);
   await nativeMenu("settings");
@@ -544,6 +567,7 @@ try {
           await sceneFrame();
           return scenePixels();
         };
+        await showLayers();
         const pickup = await toggle("Collision", true);
         assert(pickup !== plain);
         const both = await toggle("Stored scene bounds", true);
@@ -650,7 +674,7 @@ try {
   await page.mouse.down({ button: "right" });
   await sceneFrame();
   const locked = await page.evaluate(() => !!document.pointerLockElement);
-  const speedButton = page.getByRole("button", { name: /Right \+ wheel/ });
+  const speedButton = page.getByRole("button", { name: /^Speed · / });
   assert.match(await speedButton.innerText(), /1×/);
   await page.mouse.wheel(0, -200);
   await wait(() => studio.sceneSpeed > 1);
@@ -780,6 +804,7 @@ try {
   await search.fill("");
   await click("Frame");
   await click("Orbit");
+  await showLayers();
   await page.getByLabel("Collision", { exact: true }).uncheck();
   await page.getByLabel("Find scene or placement").fill("03-0003");
   await page.keyboard.press("Tab");
@@ -844,8 +869,21 @@ try {
   await page.getByLabel("Position X", { exact: true }).fill("310");
   await page.keyboard.press("Tab");
   await wait(() => studio.revision === 2 && !studio.busy);
+  const focused = () =>
+    page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  assert.equal(await focused(), "Position Y");
+  const positionY = page.getByLabel("Position Y", { exact: true });
+  await positionY.fill("99999");
+  await page.keyboard.press("Tab");
+  await page
+    .getByText("Enter a whole number from -32,768 to 32,767.")
+    .waitFor();
+  assert.equal(await positionY.inputValue(), "99999");
+  assert.equal(await page.evaluate(() => studio.revision), 2);
+  await positionY.press("Escape");
   await click("Inspect");
   await click("Mod Builder");
+  assert(await page.getByRole("button", { name: "Recomp code" }).isDisabled());
   await nativeMenu("undo");
   await wait(() => studio.revision === 3 && !studio.busy);
   assert.equal(
@@ -874,7 +912,20 @@ try {
   await click("Build package…");
   await wait(() => window.artifact && !studio.job);
   const artifact = await page.evaluate(() => window.artifact);
-  assert.match(artifact.filename, /\.rtz$/);
+  assert.match(artifact.filename, /^zz-.+\.rtz$/);
+  const installSteps = page.getByRole("region", { name: "Put it in the game" });
+  await installSteps
+    .getByText("/recomp/conker-recomp-data/texture_packs")
+    .waitFor();
+  await click("Recomp playtest…");
+  await click("Choose Recomp…");
+  await page.getByText(/This Recomp is too old for playtests/).waitFor();
+  assert(
+    await page
+      .getByRole("button", { name: "Launch isolated test" })
+      .isDisabled(),
+  );
+  await page.keyboard.press("Escape");
   const entries = unzipSync(Uint8Array.from(artifact.bytes)),
     manifest = JSON.parse(new TextDecoder().decode(entries["manifest.json"]));
   assert.equal(manifest.revision, 4);
@@ -899,7 +950,7 @@ try {
   });
   await click("Textures");
   const fallbackRow = page
-    .locator(".asset-library .asset-row")
+    .locator(".asset-library .asset-row:not(.open-asset)")
     .filter({
       has: page.locator(".asset-thumbnail .studio-icon"),
     })
@@ -940,7 +991,7 @@ try {
   const list = page.locator(".asset-library");
   async function checkLibrary() {
     await click(/^Show more/);
-    const rows = list.locator(".asset-row");
+    const rows = list.locator(".asset-row:not(.open-asset)");
     await rows
       .nth(112)
       .evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -1005,7 +1056,7 @@ try {
   }
   await page.getByLabel("Replacement status").selectOption("");
   await page.getByLabel("Texture category").selectOption("Fonts");
-  await list.locator(".asset-row").first().click();
+  await list.locator(".asset-row:not(.open-asset)").first().click();
   await page
     .getByText(/No pack key/)
     .first()

@@ -459,6 +459,7 @@ fn main() {
             windows::recover_views,
             sources::cancel_import,
             sources::sources,
+            sources::texture_pack_folder,
             sources::progress,
             catalog,
             asset,

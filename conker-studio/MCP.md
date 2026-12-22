@@ -74,11 +74,11 @@ Call `project_open` with the source, or use `project_create` with the source and
 
 ## Build and verify
 
-Stage a compatible PNG, then call `build_preview` with the current source, project, revision and `configuration` such as `Release`. Check its input list, keys, version and errors. `build_package` adds a destination `file` such as `review.rtz`. It checks the generated archive before publication. `build_verify` reads an existing file from the input folder and compares the complete build to its revision and configuration. Saving a project and building a package are independent. Only RT64 texture packs are deployable. See the [editor guide](STUDIO.md) for preview support and the optional isolated playtest.
+Stage a compatible PNG, then call `build_preview` with the current source, project, revision and `configuration` such as `Release`. Check its input list, keys, version and errors. `build_package` adds a destination `file` such as `zz-review.rtz`. Recomp loads packs in file name order and the last one wins, so the prefix keeps the mod above an HD pack. It checks the generated archive before publication. `build_verify` reads an existing file from the input folder and compares the complete build to its revision and configuration. Saving a project and building a package are independent. Only RT64 texture packs are deployable. See the [editor guide](STUDIO.md) for preview support and the optional isolated playtest.
 
 ## Attach to a desktop
 
-Open the project in the main window and choose **MCP**. Grant only the required capabilities and copy the private `--connect` argument into the local launcher. Use the same ROM and matching packs. Both the launcher and the desktop must allow a privileged operation. Switching projects, revoking access or quitting ends the grant.
+Open the project in the main window, choose its name in the toolbar, then **Agent access (MCP)…**. The toolbar shows **MCP enabled** while access is on. Grant only the required capabilities and copy the private `--connect` argument into the local launcher. Use the same ROM and matching packs. Both the launcher and the desktop must allow a privileged operation. Switching projects, revoking access or quitting ends the grant.
 
 Call `catalog_open`, then `project_open`. Choose one returned window label for `view_selection`, `view_focus` or `view_capture`. Include the project context. For focus and capture supply the exact `id` and `space` from the requested workspace. Models is 0, Textures 1, Audio 2 and Scenes 3. Captures of visible model and scene viewports include camera and layer information. Keep the window visible until drawing finishes. Attached changes use the same recovery file and undo history as manual edits.
 

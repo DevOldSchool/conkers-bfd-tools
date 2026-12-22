@@ -3,6 +3,7 @@ import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { selection, toggleSelection } from "./placements.ts";
 import { sceneName } from "../catalog.ts";
 import { sceneRecords } from "./sceneRecords.ts";
@@ -28,7 +29,8 @@ export function SceneObjectTree() {
     v.search.includes(t.query.toLowerCase()),
   );
   const rows = all.filter((r) => !r.file),
-    programs = all.filter((r) => r.file);
+    programs = all.filter((r) => r.file),
+    layersShown = Object.keys(layerLabels).filter((k) => t.layers[k]).length;
   return (
     <>
       <h4>Scene library</h4>
@@ -46,20 +48,18 @@ export function SceneObjectTree() {
           </option>
         ))}
       </select>
-      <input
-        type="search"
+      <SearchInput
         aria-label="Find scene or placement"
         placeholder="Filter this scene"
         value={t.query}
         onChange={(e) => c.set({ query: e.target.value })}
       />
-      <details open>
-        <summary>Viewport layers</summary>
+      <details>
+        <summary>Viewport layers · {layersShown} shown</summary>
         {Object.entries(layerLabels).map(([k, v]) => (
           <Checkbox
             className="scene-layer-toggle"
             key={k}
-
             checked={!!t.layers[k]}
             onChange={() =>
               c.set({ layers: { ...t.layers, [k]: !t.layers[k] } })
@@ -68,20 +68,20 @@ export function SceneObjectTree() {
             {v}
           </Checkbox>
         ))}
+        {t.layers.collision && (
+          <small>
+            Green cylinders show pickup checks at placed positions with default
+            player scale.
+          </small>
+        )}
+        {t.layers.surfaces && (
+          <small>
+            Gold wireframes show collision input before runtime filtering and
+            motion.
+          </small>
+        )}
+        <small>Y up · World units · Trigger bounds approximate</small>
       </details>
-      {t.layers.collision && (
-        <small>
-          Green cylinders show pickup checks at placed positions with default
-          player scale.
-        </small>
-      )}
-      {t.layers.surfaces && (
-        <small>
-          Gold wireframes show collision input before runtime filtering and
-          motion.
-        </small>
-      )}
-      <small>Y up · World units · Trigger bounds approximate</small>
       <details>
         <summary>Scripts & events · {programs.length}</summary>
         {programs.map((x) => (

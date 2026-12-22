@@ -77,6 +77,8 @@ function modelInspector() {
   if (reviewState.tab === "parts") return partInspector();
   const m = viewerModel(),
     info = hdInfo(m),
+    // Project previews are drawn on the HD surface, even without a pack.
+    isHdAvailable = info.matched > 0 || !!window.studio?.projectLayer,
     trial =
       reviewState.layer === "preview" &&
       reviewState.preview &&
@@ -94,7 +96,7 @@ function modelInspector() {
      ? "preview"
      : viewerState.untextured
        ? "untextured"
-       : viewerState.hd
+       : viewerState.hd && isHdAvailable
          ? "hd"
          : "original",
    [
@@ -103,6 +105,7 @@ function modelInspector() {
      ["untextured", "Untextured"],
    ],
    "surfaceModes",
+   isHdAvailable ? {} : { hd: "No HD textures for this model" },
  )}</div>
  ${trial ? `<button class="trialActive" data-do="tab:texture">${viewerIcon("image", 16)}Preview on part ${reviewState.preview!.part + 1}${viewerIcon("right", 15)}</button>` : ""}
  ${info.message ? `<p class="fallback">${info.message}</p>` : ""}

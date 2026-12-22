@@ -1,12 +1,27 @@
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { StudioController } from "./controller/StudioController.ts";
 import "./studio.scss";
 import { connectViews } from "./windows.ts";
 import { StudioShell } from "./shell/StudioShell.tsx";
+import {
+  StudioErrorBoundary,
+  StudioFailure,
+} from "../components/StudioFailure/StudioFailure.tsx";
 import { handleStudioKey, handleStudioMenu } from "./shell/studioShortcuts.ts";
 
 export async function mount(data: import("./types.ts").Data) {
   if (!window.modelDesk) return;
+  const container = document.getElementById("suite");
+  if (!container) throw Error("Missing Studio workspace");
+  const root = createRoot(container);
+  try {
+    await startStudio(data, root);
+  } catch (error) {
+    root.render(<StudioFailure error={error} />);
+    throw error;
+  }
+}
+async function startStudio(data: import("./types.ts").Data, root: Root) {
   const c = new StudioController();
   const ready = document.body.dataset.ready
     ? Promise.resolve()
@@ -26,12 +41,18 @@ export async function mount(data: import("./types.ts").Data) {
   window.addEventListener("studio-close", () =>
     c.run(() => c.projects.requestClose()),
   );
-  const container = document.getElementById("suite");
-  if (!container) throw Error("Missing Studio workspace");
-  const root = createRoot(container);
   const dest = Number(new URLSearchParams(location.search).get("workspace"));
   if (dest > 0 && dest < 5) c.navigate({ space: dest });
   await new Promise<void>((ready) =>
-    root.render(<StudioShell c={c} ready={ready} />),
+    root.render(
+      <StudioErrorBoundary
+        onError={(error) => {
+          void window.nativeViewer.report(String(error));
+          ready();
+        }}
+      >
+        <StudioShell c={c} ready={ready} />
+      </StudioErrorBoundary>,
+    ),
   );
 }

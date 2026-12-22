@@ -136,7 +136,7 @@ export function SceneWorkspace() {
           )}
           <span className="flexible-spacer" />
           <Button
-            icon="Lock"
+            icon="Eye"
             active={!t.edit}
             onClick={() => c.set({ edit: false })}
           >
@@ -280,7 +280,7 @@ export function SceneWorkspace() {
           title="Hold right mouse and scroll to change speed · Click to reset"
           onClick={() => setSpeed(c.sceneDefault)}
         >
-          Right + wheel · {+c.sceneSpeed.toFixed(2)}×
+          Speed · {+c.sceneSpeed.toFixed(2)}×
         </Button>
         <span className="flexible-spacer" />
         <Button onClick={bookmark}>Bookmark</Button>

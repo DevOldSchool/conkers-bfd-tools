@@ -1,10 +1,11 @@
 import { useStudio } from "../StudioContext.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
+import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type { StudioController } from "../controller/StudioController.ts";
 import type { Tab, Asset } from "../types.ts";
-import { sceneFields } from "../project.ts";
+import { sceneFields, transformProblem } from "../project.ts";
 import { previewPlacement, selection, locked } from "./placements.ts";
 import { requireThat } from "../catalog.ts";
 
@@ -109,24 +110,15 @@ export function DraftTools({ row, enabled }: { row: Asset; enabled: boolean }) {
               {m[key].map((n, j) => (
                 <label key={j}>
                   Local {key} {"XYZ"[j]}
-                  <input
-                    type="number"
+                  <NumberField
+                    label={`Local ${key} ${"XYZ"[j]}`}
                     disabled={!enabled}
                     step={key === "scale" ? 0.1 : 1}
-                    key={c.revision}
-                    defaultValue={n}
-                    onBlur={(e) => {
-                      const field = e.target,
-                        val = field.valueAsNumber;
-                      if (n !== val)
-                        c.run(async () => {
-                          try {
-                            await editMember(i, key, j, val);
-                          } finally {
-                            field.value = String(n);
-                          }
-                        });
-                    }}
+                    value={n}
+                    problem={(value) => transformProblem(key, value)}
+                    onCommit={(value) =>
+                      value === n ? undefined : editMember(i, key, j, value)
+                    }
                   />
                 </label>
               ))}
@@ -154,19 +146,20 @@ export function SelectionTools() {
   return (
     <>
       <div className="control-row">
-        <Button
-          active={!!frozen}
-          icon="Lock"
-          onClick={() =>
-            c.set({
-              locks: frozen
-                ? t.locks?.filter((k) => k !== t.id)
-                : [...(t.locks || []), t.id],
-            })
-          }
-        >
-          {frozen ? "Unlock" : "Lock"}
-        </Button>
+        {t.edit && (
+          <Button
+            icon="Lock"
+            onClick={() =>
+              c.set({
+                locks: frozen
+                  ? t.locks?.filter((k) => k !== t.id)
+                  : [...(t.locks || []), t.id],
+              })
+            }
+          >
+            {frozen ? "Unlock" : "Lock"}
+          </Button>
+        )}
         {list.length > 1 && (
           <Button onClick={() => c.set({ selection: [] })}>
             Clear selection · {list.length}

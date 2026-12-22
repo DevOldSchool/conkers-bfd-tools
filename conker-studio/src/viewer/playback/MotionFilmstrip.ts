@@ -6,7 +6,7 @@ import {
 } from "../dialogs/ViewerDialog.ts";
 import { clamp } from "../rendering/cameraProjection.ts";
 import { clipReviewKey, reviewState } from "../reviews/reviewState.ts";
-import { saveLocalReviews } from "../reviews/reviewStorage.ts";
+import { updateLocalReviews } from "../reviews/reviewStorage.ts";
 import { renderViewerLayout } from "../shell/ViewerLayout.ts";
 import { executeViewerCommand } from "../shell/viewerCommands.ts";
 import { viewerClip, viewerModel, viewerState } from "../state/viewerState.ts";
@@ -93,7 +93,7 @@ function motionFilmstrip(modal = false) {
   return `<section class="filmstrip" aria-label="Animation browser">
  <div class="filmBar">
  ${modal ? "" : '<h2>Animations <span id="filmN" class="count"></span></h2>'}
- <div class="search">${viewerIcon("search", 16)}<input id="clipSearch" type="search" placeholder="Name, clip or pair" value="${escapeHtml(reviewState.search)}" aria-label="Find animations by name, clip, pair or tag" autocomplete="off">
+ <div class="search">${viewerIcon("search", 16)}<input id="clipSearch" type="search" autocorrect="off" autocapitalize="off" placeholder="Name, clip or pair" value="${escapeHtml(reviewState.search)}" aria-label="Find animations by name, clip, pair or tag" autocomplete="off">
  ${viewerButton("clearClips", "close", "Clear clip search", "", "" + (reviewState.search ? "" : "hidden"))}</div>
  ${motionTools(viewerModel())}
  ${viewerButton("clipStars", "star", "Show starred animations", "star soft", pressedAttribute(reviewState.onlyStars), "Starred")}
@@ -207,11 +207,15 @@ function handleMotionAction(a: string, n: number) {
     case "clipStar": {
       const key = clipReviewKey(viewerModel(), n),
         y = $(".filmCards").scrollTop;
-      if (reviewState.fav.has(key)) reviewState.fav.delete(key);
-      else reviewState.fav.add(key);
-      saveLocalReviews();
-      const yes = reviewState.fav.has(key),
-        el = $('[data-do="clipStar:' + n + '"]');
+      const yes = !reviewState.fav.has(key);
+      updateLocalReviews(() => {
+        if (yes) {
+          reviewState.fav.add(key);
+        } else {
+          reviewState.fav.delete(key);
+        }
+      });
+      const el = $('[data-do="clipStar:' + n + '"]');
       if (reviewState.onlyStars && !yes) {
         mountMotionFilmstrip(y);
         ($(".filmPick") || $("[data-do=showClips]"))?.focus();

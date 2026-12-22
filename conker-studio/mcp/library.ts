@@ -1,6 +1,5 @@
 import type { ViewerModel } from "../src/viewer/viewerTypes.ts";
 import type { Options, Progress } from "./options.ts";
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type {
   Data,
   NativeIndex,
@@ -10,9 +9,9 @@ import type {
 } from "../src/studio/types.ts";
 import { bones, loadClip } from "../src/models/playback.ts";
 import { meshVariant } from "../src/studio/models/mesh.ts";
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { binary } from "./files.ts";
+import { NativeReader, type ReaderCommand } from "./reader.ts";
 import {
   createCatalog,
   requireThat,
@@ -21,18 +20,32 @@ import {
 import { unbase64 } from "../src/studio/pack/pack.ts";
 import { glb } from "../src/models/export.ts";
 
-type Reader = (key: string) => Promise<Uint8Array<ArrayBuffer>>;
+// Identifies the inputs by content, so a restart can tell whether they changed.
+const sourceKey = (data: Data) =>
+  JSON.stringify([
+    data.sourceId,
+    data.packId ?? null,
+    (data.layers || []).map((layer) => layer.id ?? null),
+  ]);
+
+type ReadAsset = (key: string) => Promise<Uint8Array<ArrayBuffer>>;
 export class Library {
   readonly options: Options;
-  private proc?: ChildProcessWithoutNullStreams;
+  private readonly command: ReaderCommand;
+  private reader?: NativeReader;
   private pending?: Promise<Catalog> | null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private sources = "";
+  private closed = false;
   cat: Catalog | null = null;
   warnings: string[] = [];
-  read: Reader = async () => {
-    throw Error("Open a catalogue first");
-  };
-  constructor(options: Options) {
+  // Tests supply a small stand-in for the native reader.
+  constructor(
+    options: Options,
+    command: ReaderCommand = { command: binary, args: [] },
+  ) {
     this.options = options;
+    this.command = command;
   }
   async open(signal?: AbortSignal, progress: Progress = () => {}) {
     if (this.cat) return this.cat;
@@ -40,109 +53,114 @@ export class Library {
     this.pending = this.load(signal, progress);
     try {
       return await this.pending;
-    } catch (e) {
-      this.close();
-      throw e;
     } finally {
       this.pending = null;
     }
   }
+  // Requests run one at a time because replies carry no key.
+  readonly read: ReadAsset = async (key) => {
+    requireThat(this.cat, "Open a catalogue first");
+    requireThat(
+      typeof key === "string" && /^[\w.-]+$|^hd\/[\w.-]+$/.test(key),
+      "Invalid asset key",
+    );
+    const next = this.queue.then(async () =>
+      (await this.liveReader()).request(key),
+    );
+    this.queue = next.catch(() => {});
+    return next;
+  };
   private async load(signal: AbortSignal | undefined, progress: Progress) {
+    const { reader, data, index, warnings } = await this.start(
+      signal,
+      progress,
+    );
+    try {
+      for (const item of data.layers || [])
+        if (item.error) warnings.push(item.error);
+      const sources = sourceKey(data);
+      const cat = createCatalog(
+        data,
+        index,
+        await reader.request("sequence-bank"),
+      );
+      this.warnings = warnings;
+      this.sources = sources;
+      this.cat = cat;
+      progress(100, 100);
+      return cat;
+    } catch (error) {
+      reader.stop();
+      throw error;
+    }
+  }
+  // Restart on the next read, not on the next tool call. Unsaved edits can then
+  // still be saved while the ROM or a pack is out of reach.
+  private async liveReader() {
+    if (this.reader?.alive) return this.reader;
+    const { reader, data } = await this.start(undefined, () => {});
+    if (sourceKey(data) !== this.sources) {
+      // The open project refers to records of the original catalogue.
+      reader.stop();
+      requireThat(
+        false,
+        "The ROM or packs changed. Save, then restart the MCP server.",
+        "SOURCE_MISMATCH",
+      );
+    }
+    return reader;
+  }
+  private async start(signal: AbortSignal | undefined, progress: Progress) {
+    // A cancelled import may still be removing its temporary folder.
+    await this.reader?.closed;
+    signal?.throwIfAborted();
+    requireThat(!this.closed, "The server is closing", "UNAVAILABLE");
     const { rom, pack } = this.options;
     requireThat(
       rom && existsSync(rom),
       "Set --rom to a US retail file",
       "NO_SOURCE",
     );
-    requireThat(existsSync(binary), "Run npm run desktop first", "NO_READER");
-    const args = ["--catalogue", rom];
-    this.warnings = [];
+    const { command } = this.command;
+    requireThat(existsSync(command), "Run npm run desktop first", "NO_READER");
+    const args = [...this.command.args, "--catalogue", rom];
+    const warnings: string[] = [];
     if (pack && existsSync(pack)) args.push(pack);
     else {
       // Keep the primary slot empty so an additional layer stays optional.
       args.push("");
       if (pack)
-        this.warnings.push(
+        warnings.push(
           "Optional pack missing. Falling back to available layers and originals.",
         );
     }
     for (const file of this.options.layer || []) {
       if (existsSync(file)) args.push(file);
-      else this.warnings.push("Optional layer missing");
+      else warnings.push("Optional layer missing");
     }
-    const proc = (this.proc = spawn(binary, args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    }));
-    proc.on("error", () => proc.stdout.destroy());
-    proc.stdin.on("error", () => proc.stdout.destroy());
-    proc.stderr.on("data", (buf) => {
-      for (const m of buf.toString().matchAll(/Progress (\d+)/g))
-        progress(+m[1], 100);
-    });
-    const abort = () => proc.kill();
+    const reader = new NativeReader({ command, args }, (percent) =>
+      progress(percent, 100),
+    );
+    this.reader = reader;
+    const abort = () => reader.stop();
     signal?.addEventListener("abort", abort, { once: true });
-    // Responses are FIFO, binary little-endian length followed by exactly N bytes.
-    const iterator = proc.stdout[Symbol.asyncIterator]();
-    let pending = Buffer.alloc(0);
-    async function take(n: number) {
-      const data = new Uint8Array(n);
-      for (let offset = 0; offset < n;) {
-        if (!pending.length) {
-          const chunk = await iterator.next();
-          requireThat(
-            !chunk.done,
-            "Reader stopped. Check the US image, pack and cache.",
-            "IMPORT_FAILED",
-          );
-          pending = chunk.value;
-        }
-        const len = Math.min(n - offset, pending.length);
-        data.set(pending.subarray(0, len), offset);
-        pending = pending.subarray(len);
-        offset += len;
-      }
-      return data;
-    }
-    async function frame() {
-      const n = new DataView((await take(4)).buffer).getUint32(0, true);
-      requireThat(
-        n > 0 && n <= 128 * 1024 * 1024,
-        "Missing or oversized asset",
-        "NOT_FOUND",
-      );
-      return take(n);
-    }
     try {
       const json = async () =>
-        JSON.parse(new TextDecoder().decode(await frame()));
-      const data: Data = await json(),
-        index: NativeIndex = await json();
+        JSON.parse(new TextDecoder().decode(await reader.frame()));
+      const data: Data = await json();
+      const index: NativeIndex = await json();
       signal?.throwIfAborted();
-      let queue: Promise<unknown> = Promise.resolve();
-      this.read = (key) => {
-        requireThat(
-          typeof key === "string" && /^[\w.-]+$|^hd\/[\w.-]+$/.test(key),
-          "Invalid asset key",
-        );
-        const next = queue.then(() => {
-          proc.stdin.write(key + "\n");
-          return frame();
-        });
-        queue = next.catch(() => {});
-        return next;
-      };
-      for (const item of data.layers || [])
-        if (item.error) this.warnings.push(item.error);
-      this.cat = createCatalog(data, index, await this.read("sequence-bank"));
-      progress(100, 100);
-      return this.cat;
+      return { reader, data, index, warnings };
+    } catch (error) {
+      reader.stop();
+      throw error;
     } finally {
       signal?.removeEventListener("abort", abort);
     }
   }
   close() {
-    this.proc?.kill();
+    this.closed = true;
+    this.reader?.stop();
     this.cat = null;
   }
   async model(id: string) {

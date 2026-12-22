@@ -1,4 +1,9 @@
 import type { DialogName, PromptName } from "../dialogs/dialogTitles.ts";
+import {
+  readStoredList,
+  readStoredRecord,
+  updateStoredList,
+} from "../storedList.ts";
 import type {
   Tab,
   Mesh,
@@ -85,7 +90,24 @@ export interface WindowActionRequest {
   space?: number;
   time?: number;
 }
+// Work whose error message is cleared once the same work succeeds.
+export type RetryableAction =
+  "save" | "edit" | "project" | "import" | "package" | "packs";
 type PromptAnswer = string | boolean;
+export interface AssetCollection {
+  name: string;
+  ids: string[];
+}
+interface WorkspaceSize {
+  left: number;
+  right: number;
+  hideLeft?: boolean;
+  hideRight?: boolean;
+}
+interface PromptDetails {
+  snapshot?: Project;
+  modified?: number;
+}
 function preference(key: string, max: number) {
   const value = Number(localStorage.getItem(key));
   return value >= 0.1 && value <= max ? value : 1;
@@ -168,28 +190,36 @@ export class StudioController {
   issues: string[] = [];
 
   pictures = new Map<string, ProjectPicture>();
-  projectLayer = false;
+  private isProjectLayerOn = false;
   modal: DialogName | null = null;
   busy = false;
   session: Session | null = null;
   pin: string | null = null;
-  prompt: {
-    type: PromptName;
-    snapshot?: Project;
-    resolve: (answer: PromptAnswer) => void;
-  } | null = null;
+  prompt:
+    | ({
+        type: PromptName;
+        resolve: (answer: PromptAnswer) => void;
+      } & PromptDetails)
+    | null = null;
   message = "";
+  isError = false;
+  failedAction: RetryableAction | null = null;
+  private readonly actionsByError = new WeakMap<Error, RetryableAction>();
+  // A dialog shows only what was reported after it opened.
+  isMessageForDialog = false;
   job: { label: string; controller?: AbortController } | null = null;
-  layouts: Record<
-    number,
-    { left: number; right: number; hideLeft?: boolean; hideRight?: boolean }
-  > = JSON.parse(localStorage.getItem("studio-layouts") || "{}");
-  collections: { name: string; ids: string[] }[] = JSON.parse(
-    localStorage.getItem("studio-collections") || "[]",
-  );
-  favorites = new Set<string>(
-    JSON.parse(localStorage.getItem("studio-stars") || "[]"),
-  );
+  layouts = readStoredRecord<WorkspaceSize>("studio-layouts");
+  collections = readStoredList<AssetCollection>("studio-collections");
+  favorites = new Set(readStoredList<string>("studio-stars"));
+  get projectLayer() {
+    return this.isProjectLayerOn;
+  }
+  // The Models inspector offers the HD surface while this layer is on.
+  set projectLayer(isOn: boolean) {
+    if (isOn === this.isProjectLayerOn) return;
+    this.isProjectLayerOn = isOn;
+    modelViewer().refreshInspector();
+  }
   get tab() {
     return this.active[this.space];
   }
@@ -237,7 +267,7 @@ export class StudioController {
       const ids = [
         "model:" + modelViewer().selection().key,
         this.cat.list.find((r) => r.space === 1)?.id,
-        this.cat.list.find((r) => r.space === 2)?.id,
+        this.firstPlayableSound()?.id,
         "scene:1",
         "builder",
       ];
@@ -247,6 +277,13 @@ export class StudioController {
     }
     this.refreshProjectViews();
     this.update();
+  }
+  private firstPlayableSound() {
+    const sounds = this.cat.list.filter((r) => r.space === 2);
+    return (
+      sounds.find((r) => r.kind === "sound" && this.cat.audioSource(r.id)) ??
+      sounds[0]
+    );
   }
   modelKeys(e: KeyboardEvent) {
     return (
@@ -277,13 +314,49 @@ export class StudioController {
         : r?.label || "Missing asset";
   }
   note(msg: string) {
-    this.message = msg;
-    this.update();
+    this.report(msg, false);
+    this.timeout = setTimeout(this.dismissMessage, 5000);
+  }
+  // Errors stay until dismissed, replaced by a later result, or the same
+  // action succeeds.
+  private report(
+    message: string,
+    isError: boolean,
+    failedAction: RetryableAction | null = null,
+  ) {
     clearTimeout(this.timeout);
-    this.timeout = setTimeout(() => {
-      this.message = "";
-      this.update();
-    }, 5000);
+    this.failedAction = failedAction;
+    this.message = message;
+    this.isError = isError;
+    this.isMessageForDialog = true;
+    this.update();
+  }
+  dismissMessage = () => {
+    clearTimeout(this.timeout);
+    this.message = "";
+    this.isError = false;
+    this.failedAction = null;
+    this.update();
+  };
+  // Runs work that the user may retry. A `false` result means nothing was done.
+  async attempt<T>(
+    action: RetryableAction,
+    work: () => T | Promise<T>,
+  ): Promise<T> {
+    try {
+      const result = await work();
+      if (result !== false) this.resolveFailure(action);
+      return result;
+    } catch (e) {
+      // Native commands reject with plain strings.
+      const error = e instanceof Error ? e : Error(String(e));
+      if (!this.actionsByError.has(error))
+        this.actionsByError.set(error, action);
+      throw error;
+    }
+  }
+  resolveFailure(action: RetryableAction) {
+    if (this.failedAction === action) this.dismissMessage();
   }
   fail = (error: unknown) => {
     const e = error as Error;
@@ -293,7 +366,9 @@ export class StudioController {
     }
     const text = e?.message || String(e);
     this.issues.unshift(text);
-    this.note(text);
+    const failedAction =
+      error instanceof Error ? this.actionsByError.get(error) : undefined;
+    this.report(text, true, failedAction);
   };
   run = <T>(fn: () => T) => {
     try {
@@ -302,22 +377,25 @@ export class StudioController {
       this.fail(e);
     }
   };
-  set(values: Partial<Tab>) {
+  // Pass the tab when the work was asynchronous. Another may be active by now.
+  set(values: Partial<Tab>, tab = this.tab) {
     if (
       (["query", "kind", "category", "status"] as const).some(
-        (key) => Object.hasOwn(values, key) && values[key] !== this.tab[key],
+        (key) => Object.hasOwn(values, key) && values[key] !== tab[key],
       )
     )
-      Object.assign(this.tab, { scroll: 0, listLimit: 70 });
-    Object.assign(this.tab, values);
+      Object.assign(tab, { scroll: 0, listLimit: 70 });
+    Object.assign(tab, values);
     this.update();
   }
   open(modal: DialogName | null) {
     this.modal = modal;
+    this.isMessageForDialog = false;
     this.update();
   }
-  ask(type: PromptName, details: { snapshot?: Project } = {}) {
+  ask(type: PromptName, details: PromptDetails = {}) {
     if (this.prompt) return Promise.resolve(false);
+    this.isMessageForDialog = false;
     return new Promise<PromptAnswer>((resolve) => {
       this.prompt = { type, ...details, resolve };
       this.update();
@@ -331,9 +409,12 @@ export class StudioController {
   }
   go = (id: string) => this.run(() => this.navigate({ id }));
   star(id: string) {
-    if (this.favorites.has(id)) this.favorites.delete(id);
-    else this.favorites.add(id);
-    localStorage.setItem("studio-stars", JSON.stringify([...this.favorites]));
+    const isStarred = this.favorites.has(id);
+    this.favorites = new Set(
+      updateStoredList<string>("studio-stars", (ids) =>
+        isStarred ? ids.filter((k) => k !== id) : [...new Set([...ids, id])],
+      ),
+    );
     this.update();
   }
   modelFor = <T extends Mesh>(m: T, preview = false) =>

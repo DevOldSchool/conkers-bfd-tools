@@ -262,7 +262,7 @@ export function createCatalog(
                 },
                 "event " + number,
               );
-            link(rid, sound, "Sound at " + time, "decoded", {
+            link(rid, sound, "Sound at " + Number(time.toFixed(2)), "decoded", {
               time,
               event: event.index,
             });
@@ -633,6 +633,21 @@ export function createCatalog(
     );
     return record;
   }
+  // IDs and hashes hold short terms by chance, so names come first.
+  function namedFirst(matches: Asset[], terms: string[]) {
+    const ranked: [Asset[], Asset[], Asset[]] = [[], [], []];
+    for (const r of matches) {
+      const name = [r.review?.name, r.label].join(" ").toLowerCase();
+      const words = name.split(/[^\p{L}\p{N}]+/u);
+      const rank = terms.every((t) => words.includes(t))
+        ? 0
+        : terms.every((t) => name.includes(t))
+          ? 1
+          : 2;
+      ranked[rank].push(r);
+    }
+    return ranked.flat();
+  }
   function search({
     query = "",
     kind,
@@ -650,7 +665,7 @@ export function createCatalog(
     const all = drafts.size
       ? [...list, ...Array.from(drafts.keys(), get)]
       : list;
-    const results = all.filter(
+    const matches = all.filter(
       (r) =>
         (space == null || r.space === space) &&
         (!kind || r.kind === kind) &&
@@ -664,6 +679,7 @@ export function createCatalog(
                 .includes(t)),
         ),
     );
+    const results = query.trim() ? namedFirst(matches, terms) : matches;
     return {
       total: results.length,
       results: results.slice(offset, offset + limit),

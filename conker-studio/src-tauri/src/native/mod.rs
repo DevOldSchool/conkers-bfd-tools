@@ -1,6 +1,6 @@
 // US display list and bank formats follow the pinned MIT decomp scripts.
 // Only enter the fixed-offset readers after verifying the entire normalized ROM.
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -24,8 +24,9 @@ mod textures;
 use animations::*;
 pub use studio::Studio;
 use textures::*;
-type Progress<'a> = dyn Fn(usize, String) -> Result<()> + Sync + 'a;
+pub type Progress<'a> = dyn Fn(usize, String) -> Result<()> + Sync + 'a;
 const US: &str = "4cbadd3c4e0729dec46af64ad018050eada4f47a";
+const INDEXES: [&str; 3] = ["imageHashes.json", "textures.json", "names.json"];
 fn u32be(b: &[u8], i: usize) -> usize {
     u32::from_be_bytes(b[i..i + 4].try_into().unwrap()) as usize
 }
@@ -92,6 +93,75 @@ struct Mesh<'a> {
 fn save(path: impl AsRef<Path>, value: impl Serialize) -> Result<()> {
     fs::write(path, serde_json::to_vec(&value)?)?;
     Ok(())
+}
+fn has_files(dir: &Path, names: &[&str]) -> bool {
+    names.iter().all(|name| dir.join(name).is_file())
+}
+// Move a finished folder into the cache. `ready` must be inside a temporary
+// folder in the cache, which also disposes of the stale folder set aside here.
+fn publish_folder(ready: &Path, cache: &Path, name: &str, indexes: &[&str]) -> Result<()> {
+    let target = cache.join(name);
+    // The desktop app and MCP reader can import into one cache at once. Without
+    // lock support the check after a failed rename still accepts the winner.
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cache.join("publish.lock"))?;
+    let _ = lock.lock();
+    if has_files(&target, indexes) {
+        return Ok(());
+    }
+    // A system cleaner may have removed only some of the files.
+    if target.symlink_metadata().is_ok() {
+        fs::rename(&target, ready.with_extension("stale"))
+            .context("Could not replace the damaged cache. Close other Studio windows and retry")?;
+    }
+    if let Err(error) = fs::rename(ready, &target) {
+        ensure!(has_files(&target, indexes), error);
+    }
+    Ok(())
+}
+#[test]
+fn publishing_replaces_stale_folders_and_accepts_a_winner() {
+    let cache = tempfile::tempdir().unwrap();
+    let publish = |content: &str| {
+        let temp = tempfile::tempdir_in(cache.path()).unwrap();
+        let ready = temp.path().join("models");
+        fs::create_dir(&ready).unwrap();
+        for name in INDEXES {
+            fs::write(ready.join(name), content).unwrap();
+        }
+        publish_folder(&ready, cache.path(), "rom", &INDEXES)
+    };
+    let target = cache.path().join("rom");
+    let content = || fs::read_to_string(target.join("names.json")).unwrap();
+    publish("first").unwrap();
+    // Another import finished first, so its folder stays.
+    publish("second").unwrap();
+    assert_eq!(content(), "first");
+
+    for name in INDEXES {
+        fs::write(target.join("leftover.png"), []).unwrap();
+        fs::remove_file(target.join(name)).unwrap();
+        publish(name).unwrap();
+        assert_eq!(content(), name);
+        assert!(!target.join("leftover.png").exists());
+    }
+
+    fs::remove_dir_all(&target).unwrap();
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = (0..8).map(|_| scope.spawn(|| publish("race"))).collect();
+        for job in jobs {
+            job.join().unwrap().unwrap();
+        }
+    });
+    assert_eq!(content(), "race");
+    // Only the published folder and the lock remain.
+    assert_eq!(fs::read_dir(cache.path()).unwrap().count(), 2);
+
+    let missing = cache.path().join("missing/models");
+    assert!(publish_folder(&missing, cache.path(), "other", &INDEXES).is_err());
 }
 fn point(data: &[u8], i: usize) -> Point {
     std::array::from_fn(|k| signed(data, i + 2 * k))
@@ -571,7 +641,7 @@ pub fn import(
         || {
             rayon::join(
                 || -> Result<()> {
-                    if !base.join("names.json").is_file() {
+                    if !has_files(&base, &INDEXES) {
                         let dir = tmp.path().join("models");
                         fs::create_dir(&dir)?;
                         decode(
@@ -583,7 +653,7 @@ pub fn import(
                             },
                             progress,
                         )?;
-                        fs::rename(dir, &base)?;
+                        publish_folder(&dir, cache, US, &INDEXES)?;
                     }
                     Ok(())
                 },
@@ -594,9 +664,9 @@ pub fn import(
     );
     models?;
     progress(54, "Preparing texture layers".into())?;
-    let studio = studio?;
+    let (mut studio, mut index) = studio?;
     drop(rom);
-    let hd = pack?
+    let loaded = pack?
         .map(|prepared| {
             pack::load(
                 prepared,
@@ -611,8 +681,14 @@ pub fn import(
             )
         })
         .transpose()?;
+    if let Some(unusable) = loaded.as_ref().map(|p| p.unusable).filter(|n| *n > 0) {
+        index.issues.push(format!(
+            "HD texture pack: {unusable} matching images skipped (missing, damaged or too large)"
+        ));
+    }
+    studio.index = serde_json::to_vec(&index)?;
     progress(98, "Opening models".into())?;
-    Ok((US.into(), hd, studio))
+    Ok((US.into(), loaded.map(|p| p.key), studio))
 }
 #[test]
 #[ignore = "requires a local US ROM and a disposable output folder"]
@@ -633,7 +709,12 @@ fn import_local() {
     .unwrap();
 }
 
-pub fn additional_pack(path: &Path, cache: &Path, hashes: &[u8]) -> Result<String> {
+pub fn additional_pack(
+    path: &Path,
+    cache: &Path,
+    hashes: &[u8],
+    progress: &Progress,
+) -> Result<String> {
     fs::create_dir_all(cache)?;
     let temp = tempfile::tempdir_in(cache)?;
     let base = Output {
@@ -642,11 +723,12 @@ pub fn additional_pack(path: &Path, cache: &Path, hashes: &[u8]) -> Result<Strin
         prefix: "",
     };
     base.write("imageHashes.json", hashes.to_vec())?;
-    pack::load(
+    let loaded = pack::load(
         pack::prepare(path, cache)?,
         &base,
         cache,
         temp.path(),
-        &|_, _| Ok(()),
-    )
+        progress,
+    )?;
+    Ok(loaded.key)
 }

@@ -107,14 +107,27 @@ fn discover(mut saved: Sources, roots: &[PathBuf]) -> Sources {
     saved
 }
 
+// Recomp's normal data folder, used when it runs without a launcher.
+fn recomp_data() -> Option<PathBuf> {
+    Some(dirs::data_local_dir()?.join("ConkersBadFurDayRecompiled/conker-recomp-data"))
+}
+
+// Only shown to the user. Studio never writes to this folder.
+#[tauri::command]
+pub fn texture_pack_folder() -> Result<PathBuf, String> {
+    Ok(recomp_data()
+        .ok_or("Missing data directory")?
+        .join("texture_packs"))
+}
+
 fn defaults(session: &Session) -> Result<Sources, String> {
     let saved = fs::read(session.config()?)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let mut roots = Vec::new();
-    if let Some(dir) = dirs::data_local_dir() {
-        roots.push(dir.join("ConkersBadFurDayRecompiled/conker-recomp-data"))
+    if let Some(dir) = recomp_data() {
+        roots.push(dir)
     }
     if let Ok(dir) = env::current_dir() {
         roots.push(dir.join("conker-recomp-data"))

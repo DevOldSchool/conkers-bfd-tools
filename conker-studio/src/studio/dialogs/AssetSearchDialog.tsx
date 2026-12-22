@@ -4,7 +4,9 @@ import { AssetThumbnail } from "../../components/AssetThumbnail/AssetThumbnail.t
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
-import type { StudioController } from "../controller/StudioController.ts";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
+import type { AssetCollection } from "../controller/StudioController.ts";
+import { updateStoredList } from "../storedList.ts";
 import type { Asset } from "../types.ts";
 import { previewPlacement } from "../scenes/placements.ts";
 import { useState } from "react";
@@ -21,9 +23,8 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
     [name, rename] = useState("");
   const groups = c.collections;
   const group = groups.find((g) => g.name === collection);
-  function save(items: StudioController["collections"]) {
-    localStorage.setItem("studio-collections", JSON.stringify(items));
-    c.collections = items;
+  function save(change: (items: AssetCollection[]) => AssetCollection[]) {
+    c.collections = updateStoredList("studio-collections", change);
     c.update();
   }
   function create() {
@@ -32,23 +33,26 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
       return;
     }
 
-    save([...groups, { name: k, ids: [] }]);
+    save((items) =>
+      items.some((g) => g.name === k)
+        ? items
+        : [...items, { name: k, ids: [] }],
+    );
     setCollection(k);
     rename("");
     only(false);
   }
   function include(id: string) {
-    save(
-      groups.map((x) =>
-        x !== group
-          ? x
-          : {
-              ...x,
-              ids: x.ids.includes(id)
-                ? x.ids.filter((k) => k !== id)
-                : [...x.ids, id],
-            },
-      ),
+    const isMember = group?.ids.includes(id);
+    save((items) =>
+      items.map((x) => {
+        if (x.name !== group?.name) {
+          return x;
+        }
+
+        const others = x.ids.filter((k) => k !== id);
+        return { ...x, ids: isMember ? others : [...others, id] };
+      }),
     );
   }
   const compatible = (r: Asset) =>
@@ -73,8 +77,7 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
     );
   return (
     <>
-      <input
-        type="search"
+      <SearchInput
         aria-label="Search all assets"
         placeholder="Search all assets by name, ID, type or hash"
         value={query}
@@ -161,7 +164,7 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
             {c.space === 3 && <option value="place">Placeable here</option>}
           </select>
           <Button active={stars} onClick={() => setStars(!stars)}>
-            ★ Favourites
+            ★ Starred
           </Button>
           <small>{results.length.toLocaleString()} results</small>
         </div>
@@ -229,7 +232,7 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
                   </span>
                 </AssetLink>
                 <Button
-                  aria-label={"Favourite " + r.id}
+                  aria-label={"Star " + r.id}
                   active={c.favorites.has(r.id)}
                   onClick={() => c.star(r.id)}
                 >

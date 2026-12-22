@@ -11,6 +11,7 @@ import { ZoomControls } from "../../components/ZoomControls/ZoomControls.tsx";
 import type { StudioController } from "../controller/StudioController.ts";
 import type { Asset } from "../types.ts";
 import React, { useEffect, useRef, useState } from "react";
+import { isFocusLost } from "../../components/useRestoredFocus.ts";
 import { pixels, replacement, unbase64, flip } from "../pack/pack.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 
@@ -281,7 +282,8 @@ export function TextureTools() {
   const c = useStudio(),
     r = c.cat.get(c.tab.id),
     t = c.tab,
-    upload = useRef<HTMLInputElement>(null);
+    upload = useRef<HTMLInputElement>(null),
+    importTools = useRef<HTMLDivElement>(null);
   const [orientation, setOrientation] = useState("preview"),
     [hash, setHash] = useState(r.hd || r.hashes[0]),
     [out, setOut] = useState("Original"),
@@ -313,6 +315,33 @@ export function TextureTools() {
         layer: "Compare",
         compare: [override ? "Project" : "Original", "Temporary"],
       });
+  }
+  async function stage() {
+    const temp = t.temp;
+    if (
+      temp &&
+      (await c.edit("Textures · " + r.label, [
+        { target: r.id, value: temp },
+      ])) &&
+      t.temp === temp
+    ) {
+      c.set({ temp: null, layer: "Project", compare: null }, t);
+      focusImport();
+    }
+  }
+  // The preview's own buttons disappear with it.
+  function focusImport() {
+    requestAnimationFrame(() => {
+      if (isFocusLost()) {
+        importTools.current
+          ?.querySelector<HTMLButtonElement>("button:enabled")
+          ?.focus();
+      }
+    });
+  }
+  function chooseKey(next: string) {
+    setHash(next);
+    if (t.temp) c.set({ temp: { ...t.temp, hash: next } });
   }
   async function save() {
     const { source, data } = await layer(c, r, out);
@@ -349,10 +378,9 @@ export function TextureTools() {
               {p.name} · {p.hash}
             </PropertyRow>
           ))}
-          <PropertyRow label="Orientation">Preview · upright</PropertyRow>
           <label>
             RT64 v5 key
-            <select value={hash} onChange={(e) => setHash(e.target.value)}>
+            <select value={hash} onChange={(e) => chooseKey(e.target.value)}>
               {r.hashes.map((h) => (
                 <option key={h}>{h}</option>
               ))}
@@ -382,6 +410,103 @@ export function TextureTools() {
               a sprite does not establish its use in a draw.
             </p>
           )}
+        </>
+      )}
+      {r.hashes.length > 0 && (
+        <>
+          <h4>Replacement</h4>
+          <PropertyRow label="Override">
+            {override
+              ? override.width +
+                " × " +
+                override.height +
+                " · " +
+                (c.session?.saved.edits[r.id]?.sha256 === override.sha256
+                  ? "Saved"
+                  : "Pending")
+              : "No override"}
+          </PropertyRow>
+          <label>
+            PNG input
+            <select
+              value={orientation}
+              onChange={(e) => setOrientation(e.target.value)}
+            >
+              <option value="preview">Preview · upright</option>
+              <option value="pack">RT64 pack · flip vertically</option>
+            </select>
+          </label>
+          <input
+            type="file"
+            hidden
+            accept="image/png"
+            ref={upload}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file)
+                c.run(() => c.attempt("import", () => importFile(file)));
+              e.target.value = "";
+            }}
+          />
+          <div className="control-row" ref={importTools}>
+            <Button
+              primary={!t.temp}
+              icon="FileImage"
+              disabled={!hash}
+              onClick={() => upload.current?.click()}
+            >
+              Import PNG…
+            </Button>
+            <Button
+              disabled={c.readOnly || c.busy}
+              onClick={async () => {
+                if (await c.projects.ensureWritableProject()) c.open("batch");
+              }}
+            >
+              Batch import…
+            </Button>
+          </div>
+          {!hash && <p>No verified RT64 hash</p>}
+          {t.temp && (
+            <>
+              <PropertyRow label="Temporary">
+                {t.temp.width} × {t.temp.height} · {t.temp.hash}
+              </PropertyRow>
+              {original.value !== undefined &&
+                original.value !== t.temp.alpha && (
+                  <p className="warning-message">
+                    Transparency changes · {t.temp.alpha ? "adds" : "removes"}{" "}
+                    alpha
+                  </p>
+                )}
+              <Button primary disabled={c.busy || c.readOnly} onClick={stage}>
+                Stage preview
+              </Button>
+              <Button
+                onClick={() => {
+                  c.set({ temp: null, layer: "Compare", compare: null });
+                  focusImport();
+                }}
+              >
+                Discard preview
+              </Button>
+            </>
+          )}
+          {override && (
+            <Button
+              onClick={() =>
+                c.edit("Textures · Remove " + r.native, [
+                  { target: r.id, value: null },
+                ])
+              }
+            >
+              Remove override
+            </Button>
+          )}
+          <p>
+            Temporary previews stay in this tab. The ROM and source pack stay
+            read-only.
+          </p>
         </>
       )}
       <div className="control-row">
@@ -455,107 +580,6 @@ export function TextureTools() {
               );
             }}
           />
-          <h4>Replacement</h4>
-          <PropertyRow label="Override">
-            {override
-              ? override.width +
-                " × " +
-                override.height +
-                " · " +
-                (c.session?.saved.edits[r.id]?.sha256 === override.sha256
-                  ? "Saved"
-                  : "Pending")
-              : "No override"}
-          </PropertyRow>
-          <label>
-            PNG input
-            <select
-              value={orientation}
-              onChange={(e) => setOrientation(e.target.value)}
-            >
-              <option value="preview">Preview · upright</option>
-              <option value="pack">RT64 pack · flip vertically</option>
-            </select>
-          </label>
-          <input
-            type="file"
-            hidden
-            accept="image/png"
-            ref={upload}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) c.run(() => importFile(file));
-              e.target.value = "";
-            }}
-          />
-          <Button
-            primary={!t.temp}
-            icon="FileImage"
-            disabled={!hash}
-            onClick={() => upload.current?.click()}
-          >
-            Import PNG…
-          </Button>
-          <Button
-            disabled={c.readOnly || c.busy}
-            onClick={async () => {
-              if (await c.projects.ensureWritableProject()) c.open("batch");
-            }}
-          >
-            Batch import…
-          </Button>
-          {!hash && <p>No verified RT64 hash</p>}
-          {t.temp && (
-            <>
-              <PropertyRow label="Temporary">
-                {t.temp.width} × {t.temp.height} · {t.temp.hash}
-              </PropertyRow>
-              {original.value !== undefined &&
-                original.value !== t.temp.alpha && (
-                  <p className="warning-message">
-                    Transparency changes · {t.temp.alpha ? "adds" : "removes"}{" "}
-                    alpha
-                  </p>
-                )}
-              <Button
-                primary
-                disabled={c.busy || c.readOnly}
-                onClick={async () => {
-                  if (
-                    t.temp &&
-                    (await c.edit("Textures · " + r.label, [
-                      { target: r.id, value: t.temp },
-                    ]))
-                  )
-                    c.set({ temp: null, layer: "Project", compare: null });
-                }}
-              >
-                Stage preview
-              </Button>
-              <Button
-                onClick={() =>
-                  c.set({ temp: null, layer: "Compare", compare: null })
-                }
-              >
-                Discard preview
-              </Button>
-            </>
-          )}
-          {override && (
-            <Button
-              onClick={() =>
-                c.edit("Textures · Remove " + r.native, [
-                  { target: r.id, value: null },
-                ])
-              }
-            >
-              Remove override
-            </Button>
-          )}
-          <p>
-            Temporary previews stay in this tab. The ROM and source pack stay
-            read-only.
-          </p>
         </>
       )}
     </>

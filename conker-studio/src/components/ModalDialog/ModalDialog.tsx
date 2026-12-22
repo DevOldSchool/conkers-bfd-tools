@@ -15,9 +15,12 @@ export function ModalDialog({
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
-    dialog
-      .querySelector<HTMLInputElement>('input:not([type="checkbox"])')
-      ?.focus();
+    const field = dialog.querySelector<HTMLInputElement>(
+      'input:not([type="checkbox"])',
+    );
+    field?.focus();
+    // A suggested value, such as a project name, is replaced by typing.
+    field?.select();
     return () => dialog.close();
   }, []);
   return (

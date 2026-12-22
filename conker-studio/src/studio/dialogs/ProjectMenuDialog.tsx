@@ -3,6 +3,18 @@ import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { modelViewer } from "../desktopViewer.ts";
 
+const pathParts = (path: string) => path.split(/[\\/]/).filter(Boolean);
+const fileName = (path: string) =>
+  pathParts(path)
+    .at(-1)
+    ?.replace(/\.cstudio$/, "") ?? path;
+// The nearest folder tells projects with the same name apart. The full path is
+// in the tooltip.
+const folderName = (path: string) => {
+  const folder = pathParts(path).at(-2);
+  return folder ? "In " + folder : "";
+};
+
 export function ProjectMenuDialog() {
   const c = useStudio();
   return (
@@ -49,9 +61,13 @@ export function ProjectMenuDialog() {
         <Button
           className="navigation-link"
           key={p}
+          title={p}
           onClick={() => c.switchProject("loadRecent", i)}
         >
-          {p}
+          <span>
+            {fileName(p)}
+            <small>{folderName(p)}</small>
+          </span>
         </Button>
       ))}
       <h4>Read-only sources</h4>
@@ -67,6 +83,7 @@ export function ProjectMenuDialog() {
       >
         ROM & HD pack…
       </Button>
+      <Button onClick={() => c.open("mcp")}>Agent access (MCP)…</Button>
       <Button onClick={() => c.open("layout")}>Settings</Button>
     </>
   );

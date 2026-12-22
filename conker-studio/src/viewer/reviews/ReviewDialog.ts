@@ -19,7 +19,11 @@ import {
   reviewState,
   validateReviewNote,
 } from "./reviewState.ts";
-import { reviewStorageHint, saveLocalReviews } from "./reviewStorage.ts";
+import {
+  refreshLocalReviews,
+  reviewStorageHint,
+  updateLocalReviews,
+} from "./reviewStorage.ts";
 
 function proofCount() {
   return [...reviewState.labels.values()].filter((l) => l.confirmed && l.name)
@@ -31,6 +35,7 @@ function showLabelDialog(kind: string) {
   const m = viewerModel(),
     n = kind === "clip" ? viewerState.clip?.n : -1;
   if (n == null) return;
+  refreshLocalReviews();
   const key = clipReviewKey(m, n),
     isClip = n >= 0;
   const info = isClip ? motionFiltersForModel(m).info[n] : undefined;
@@ -88,9 +93,13 @@ function saveLabel() {
     description: $("#editDesc").value,
     confirmed: $("#confirmed").checked,
   });
-  if (row) reviewState.labels.set(key, row);
-  else reviewState.labels.delete(key);
-  saveLocalReviews();
+  updateLocalReviews(() => {
+    if (row) {
+      reviewState.labels.set(key, row);
+    } else {
+      reviewState.labels.delete(key);
+    }
+  });
   closeViewerDialog();
   renderViewerLayout();
   showNotice(

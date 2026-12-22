@@ -21,7 +21,7 @@ export function createTexturePacks(studio: StudioController) {
     studio.layerStamp = null;
   }
   async function attachTexturePack() {
-    if (studio.secondary || studio.busy || studio.job) return;
+    if (studio.secondary || studio.busy || studio.job) return false;
     studio.job = { label: "Checking texture pack" };
     studio.update();
     let pack;
@@ -31,16 +31,16 @@ export function createTexturePacks(studio: StudioController) {
       studio.job = null;
       studio.update();
     }
-    if (!pack) return;
+    if (!pack) return false;
     studio.cat.layers.add(pack);
     studio.layerStamp = null;
     if (studio.project?.packs.includes(pack.id)) {
       studio.refreshProjectViews();
       studio.publish?.();
       studio.note("Texture pack linked");
-      return;
+      return true;
     }
-    await setPackOrder(
+    return setPackOrder(
       [pack.id, ...studio.cat.layers.order.filter((id) => id !== pack.id)],
       studio.cat.layers.disabled,
     );
@@ -51,5 +51,9 @@ export function createTexturePacks(studio: StudioController) {
     ]);
   }
 
-  return { relinkTexturePacks, attachTexturePack, setPackOrder };
+  return {
+    relinkTexturePacks,
+    attachTexturePack: () => studio.attempt("packs", attachTexturePack),
+    setPackOrder,
+  };
 }

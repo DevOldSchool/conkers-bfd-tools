@@ -26,7 +26,7 @@ import {
   selectJoint,
   skeletonInspector,
 } from "./SkeletonInspector.ts";
-import { updateCurvePanel } from "./TransformCurves.ts";
+import { toggleCurvePlot, updateCurvePanel } from "./TransformCurves.ts";
 import { animationInspection, resetInspection } from "./animationInspection.ts";
 import { sharedLibrary } from "./sharedMotionIndex.ts";
 import { rigRows } from "./skeletonMath.ts";
@@ -79,6 +79,9 @@ function handleAnimationAction(action: string, v: string, n: number) {
       if (a.hidden.has(n)) a.hidden.delete(n);
       else a.hidden.add(n);
       updateCurvePanel();
+      break;
+    case "curvePlot":
+      toggleCurvePlot();
       break;
     case "loopIn":
     case "loopOut":

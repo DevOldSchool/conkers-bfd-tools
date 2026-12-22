@@ -5,6 +5,7 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type {
   PackageBuild,
+  PlaytestSettings,
   RuntimePick,
 } from "../controller/StudioController.ts";
 import { useState } from "react";
@@ -48,6 +49,14 @@ function Pick({ pick, build }: { pick: RuntimePick; build: PackageBuild }) {
     </section>
   );
 }
+function runtimeProblem(runtime: PlaytestSettings) {
+  if (!runtime.isolated)
+    return "This Recomp is too old for playtests. It cannot keep a test separate from your saves. Choose a version newer than v0.1.3-beta.1.";
+  if (!runtime.textures)
+    return "This Recomp cannot load texture packs. Choose a newer version.";
+  return null;
+}
+
 export function Runtime() {
   const c = useStudio(),
     r = c.runtime,
@@ -66,6 +75,7 @@ export function Runtime() {
     report = current?.report,
     testBuild = c.testBuild;
   const blocked = active || c.job || c.busy;
+  const problem = r && runtimeProblem(r);
   return (
     <>
       <h4>Local runtime · This session</h4>
@@ -76,14 +86,17 @@ export function Runtime() {
       <Button disabled={!!blocked} onClick={() => chooseRuntime(c)}>
         Choose Recomp…
       </Button>
+      {problem && (
+        <p role="alert" className="warning-message">
+          {problem} You can still copy the mod into the game yourself.
+        </p>
+      )}
       {r && (
         <>
           <PropertyRow label="Executable">{r.path}</PropertyRow>
           <PropertyRow label="SHA-256">{r.digest}</PropertyRow>
           <PropertyRow label="Profile isolation">
-            {r.isolated
-              ? "Launcher data directory"
-              : "Unavailable · Launch disabled"}
+            {r.isolated ? "Launcher data directory" : "Not supported"}
           </PropertyRow>
           <PropertyRow label="Texture packs">
             {r.textures ? "RT64" : "Not detected"}
@@ -134,7 +147,7 @@ export function Runtime() {
       ) : (
         <Button
           primary
-          disabled={!!blocked || !verified || !r?.isolated || !r.textures}
+          disabled={!!blocked || !verified || !r || !!problem}
           onClick={() =>
             verified &&
             r &&

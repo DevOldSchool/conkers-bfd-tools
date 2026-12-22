@@ -2,3 +2,21 @@
   padding: 24px;
   gap: 15px;
 }
+
+.install-steps {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  font-size: 13px;
+
+  li + li {
+    margin-top: 8px;
+  }
+
+  code {
+    display: block;
+    margin-top: 4px;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}

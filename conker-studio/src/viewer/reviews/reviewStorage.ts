@@ -1,3 +1,4 @@
+import type { ReviewNote } from "../viewerTypes.ts";
 import { sharedLibraries } from "../animation/sharedMotionIndex.ts";
 import { modelCatalog } from "../state/viewerCatalog.ts";
 import { viewerState } from "../state/viewerState.ts";
@@ -10,13 +11,15 @@ import {
   validateReviewNote,
 } from "./reviewState.ts";
 
+// Keep the in-memory state when another window has not saved anything yet.
 function loadLocalReviews() {
   try {
     const raw = localStorage.getItem(storeKey);
     if (raw == null) return;
     const d = JSON.parse(raw);
     if (!d || d.version !== 2) return;
-    if (Array.isArray(d.labels))
+    if (Array.isArray(d.labels)) {
+      const labels = new Map<string, ReviewNote>();
       for (const item of d.labels) {
         if (
           !Array.isArray(item) ||
@@ -25,8 +28,12 @@ function loadLocalReviews() {
         )
           continue;
         const info = validateReviewNote(item[1]);
-        if (info) reviewState.labels.set(item[0], info);
+        if (info) labels.set(item[0], info);
       }
+
+      reviewState.labels = labels;
+    }
+
     if (Array.isArray(d.fav))
       reviewState.fav = new Set(
         d.fav.filter((v: unknown) => typeof v === "string" && reviewId.test(v)),
@@ -58,9 +65,28 @@ function saveLocalReviews() {
     reviewState.disk = false;
   }
 }
+// Every window keeps its own copy of the reviews but shares one storage entry.
+// Failed writes stay in memory only, so re-reading then would lose them.
+function refreshLocalReviews() {
+  if (reviewState.disk) {
+    loadLocalReviews();
+  }
+}
+// Apply one change to the latest stored reviews. Saving this window's copy
+// directly would erase whatever another window has saved since it was read.
+function updateLocalReviews(change: () => void) {
+  refreshLocalReviews();
+  change();
+  saveLocalReviews();
+}
 const reviewStorageHint = () =>
   reviewState.disk
     ? "Saved in this app. Source files stay unchanged."
     : "Storage is unavailable. Changes last until you close this tab.";
 
-export { loadLocalReviews, saveLocalReviews, reviewStorageHint };
+export {
+  loadLocalReviews,
+  refreshLocalReviews,
+  updateLocalReviews,
+  reviewStorageHint,
+};

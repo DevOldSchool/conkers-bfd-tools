@@ -23,6 +23,34 @@
   }
 }
 
+// Every view action stays on screen. The row below the bar grows to fit.
+@media (max-width: 1150px) {
+  body.studio-active {
+    grid-template-rows: 52px auto minmax(0, 1fr) 30px;
+  }
+
+  .studio-ui .view-toolbar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  // The icon says enough here, and keeps the button on the bar.
+  .studio-ui .workspace-navigation .agent-status {
+    .studio-icon {
+      display: flex;
+    }
+
+    > span:not(.studio-icon) {
+      display: none;
+    }
+  }
+
+  // The name truncates as block text, which would push the icon above it.
+  .studio-ui .workspace-navigation .project-button .studio-icon:only-child {
+    display: none;
+  }
+}
+
 @media (max-width: 880px) {
   .studio-ui {
     .view-toolbar {
@@ -36,7 +64,19 @@
       }
 
       .project-button {
+        flex-shrink: 1;
         max-width: 132px;
+      }
+
+      // Show the arrows alone. The words would push Search off the bar.
+      .history-buttons .studio-button {
+        .studio-icon {
+          display: flex;
+        }
+
+        > span:not(.studio-icon) {
+          display: none;
+        }
       }
     }
   }

@@ -1,10 +1,13 @@
 import { useStudio } from "../StudioContext.ts";
+import { describeTransform } from "./describeTransform.ts";
+import { HistoryButtons } from "./HistoryButtons.tsx";
 import { RecordDetails } from "./RecordDetails.tsx";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
+import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { Asset, Edge, Edit, Change } from "../types.ts";
 import { ProjectReviews } from "./reviews.tsx";
 import { Graph, Program } from "../scenes/programs.tsx";
@@ -64,8 +67,7 @@ export function References({ id }: { id: string }) {
         <Graph key={id} id={id} />
       ) : (
         <>
-          <input
-            type="search"
+          <SearchInput
             placeholder="Filter references"
             aria-label="Filter references"
             value={filter}
@@ -170,7 +172,7 @@ export function Changes() {
             ? "Original / HD"
             : v.png
               ? v.width + " × " + v.height + " · " + v.sha256.slice(0, 12)
-              : JSON.stringify(v);
+              : describeTransform(v) || "Changed";
   }
   return (
     <>
@@ -230,7 +232,7 @@ export function Changes() {
                     ? c.cat.audioSource(id)?.frames + " frames"
                     : r.kind === "texture"
                       ? r.w + " × " + r.h
-                      : JSON.stringify(
+                      : describeTransform(
                           Object.fromEntries(
                             Object.entries(r).filter(([k]) =>
                               Object.hasOwn(now || before, k),
@@ -282,24 +284,10 @@ export function Changes() {
     </>
   );
 }
-export function History() {
-  const c = useStudio();
+function History() {
   return (
     <div className="control-row">
-      {(["undo", "redo"] as const).map((op, i) => {
-        const tx = c.session?.[op].at(-1);
-        return (
-          <Button
-            key={op}
-            icon={i ? "Redo2" : "Undo2"}
-            title={tx?.label || "No history"}
-            disabled={!tx || c.panel || c.busy || c.readOnly}
-            onClick={() => c.edit(op)}
-          >
-            {i ? "Redo" : "Undo"} {tx?.label}
-          </Button>
-        );
-      })}
+      <HistoryButtons showsLabel />
     </div>
   );
 }

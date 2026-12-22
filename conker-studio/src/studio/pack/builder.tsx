@@ -5,13 +5,22 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import type { Project } from "../types.ts";
-import { useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useRef, useState } from "react";
 import { profile } from "../project.ts";
 import { plan, packageName } from "./pack.ts";
 const targets = {
-  rtz: ["RT64 pack", "Texture images · .rtz · v5"],
-  nrm: ["Recomp code", "NRM toolchain unavailable"],
-  scene: ["Scene patch", "No verified loader"],
+  rtz: { label: "RT64 pack", hint: "Texture images · .rtz · v5", ready: true },
+  nrm: {
+    label: "Recomp code",
+    hint: "Not available yet · Needs an NRM toolchain",
+    ready: false,
+  },
+  scene: {
+    label: "Scene patch",
+    hint: "Not available yet · No verified loader",
+    ready: false,
+  },
 };
 
 export function BuilderLeft() {
@@ -27,13 +36,14 @@ export function BuilderLeft() {
     !Object.hasOwn(Object.prototype, value) &&
     !Object.hasOwn(p?.configs || {}, value);
   async function create() {
+    const tab = c.tab;
     if (
       await c.edit("New configuration · " + value, [
         { target: "config:" + value, value: profile() },
       ])
     ) {
       setName("");
-      c.set({ config: value });
+      c.set({ config: value }, tab);
     }
   }
   return (
@@ -86,13 +96,13 @@ export function BuilderLeft() {
             </Button>
           </details>
           <h4>Build target</h4>
-          {Object.entries(targets).map(([target, [label, hint]]) => (
+          {Object.entries(targets).map(([target, { label, hint, ready }]) => (
             <Button
               key={target}
               active={config?.target === target}
               className="navigation-link"
               icon="Box"
-              disabled={blocked}
+              disabled={blocked || !ready}
               onClick={() =>
                 config &&
                 config.target !== target &&
@@ -234,8 +244,7 @@ export function Builder() {
                       : "Scene · No loader";
               return (
                 <div className="control-row build-input" key={id}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={"Include " + id}
                     disabled={locked || (!value?.png && !selected)}
                     checked={selected}
@@ -263,7 +272,24 @@ export function Builder() {
             })}
           </>
         )}
-        {!ids.length && (
+        {!p && (
+          <div className="empty-build-inputs">
+            <p>A package needs a project. Create one or open one you have.</p>
+            <div className="control-row">
+              <Button
+                primary
+                icon="Plus"
+                onClick={() => c.switchProject("create")}
+              >
+                Create project
+              </Button>
+              <Button icon="FolderOpen" onClick={() => c.switchProject("open")}>
+                Open project…
+              </Button>
+            </div>
+          </div>
+        )}
+        {p && !ids.length && (
           <div className="empty-build-inputs">
             <p>Stage a texture to start your package.</p>
             <Button icon="Images" onClick={() => c.navigate({ space: 1 })}>
@@ -286,11 +312,47 @@ export function Builder() {
     </div>
   );
 }
+function InstallSteps() {
+  const [folder, setFolder] = useState("");
+  useEffect(() => {
+    invoke<string>("texture_pack_folder").then(setFolder, () =>
+      setFolder("conker-recomp-data/texture_packs"),
+    );
+  }, []);
+  return (
+    <section aria-label="Put it in the game">
+      <h4>Next: put it in the game</h4>
+      <ol className="install-steps">
+        <li>Close Conker Recomp.</li>
+        <li>
+          Copy your RTZ file into this folder:
+          <code>{folder}</code>
+        </li>
+        <li>
+          Keep <b>zz-</b> at the start of its name. Packs load in name order and
+          the last one wins, so an HD pack can hide a mod without it.
+        </li>
+        <li>Start the game. To remove the mod, delete that copy.</li>
+      </ol>
+      <p>
+        Using RecompLauncher? Its Open Texture Packs Folder button opens the
+        right folder.
+      </p>
+    </section>
+  );
+}
+
 export function BuildTools() {
   const c = useStudio(),
     p = c.project,
     preview = p && plan(c.cat, p, c.tab.config),
-    errors = preview?.errors || ["Create or open a project"];
+    errors = preview?.errors || ["Create or open a project"],
+    isBuilt = c.packages.buildHistory.some(
+      (x) =>
+        x.project === p?.id &&
+        x.configuration === c.tab.config &&
+        x.revision === p.revision,
+    );
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -318,6 +380,7 @@ export function BuildTools() {
       >
         Build package…
       </Button>
+      {isBuilt && <InstallSteps />}
       <input
         type="file"
         aria-label="Existing package"

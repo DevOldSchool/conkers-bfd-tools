@@ -147,7 +147,8 @@ export function TextureImportDialog() {
         multiple
         accept="image/png"
         onChange={(e) => {
-          c.run(() => load(Array.from(e.target.files ?? [])));
+          const files = Array.from(e.target.files ?? []);
+          c.run(() => c.attempt("import", () => load(files)));
           e.target.value = "";
         }}
       />

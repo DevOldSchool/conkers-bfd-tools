@@ -91,6 +91,23 @@ export function sceneFields(
   if (r.kind === "trigger") return ["position", "dimensions"];
   return [];
 }
+type TransformField = keyof import("./types.ts").Transform;
+/** Says which numbers a transform field takes, or null if the value is fine. */
+export function transformProblem(
+  key: TransformField,
+  value: number,
+): string | null {
+  if (key === "scale") {
+    return Number.isFinite(value) && value > 0 && value <= 1000
+      ? null
+      : "Enter a number above 0, up to 1,000.";
+  }
+
+  const min = key === "dimensions" ? 1 : -32768;
+  return Number.isInteger(value) && value >= min && value <= 32767
+    ? null
+    : `Enter a whole number from ${min.toLocaleString("en")} to 32,767.`;
+}
 export function checkFields(r: Asset, value: object) {
   const allowed = sceneFields(r);
   requireThat(
@@ -109,15 +126,10 @@ export function checkFields(r: Asset, value: object) {
       key,
     );
     for (const [i, n] of vector.entries()) {
-      const ok =
-        key === "scale"
-          ? Number.isFinite(n) && n > 0 && n <= 1000
-          : Number.isInteger(n) &&
-            n >= (key === "dimensions" ? 1 : -32768) &&
-            n <= 32767;
+      const problem = transformProblem(key as TransformField, n);
       requireThat(
-        ok,
-        "Out of range " + r.id + " " + key + "[" + i + "]",
+        !problem,
+        `${r.id} ${key} ${"XYZ"[i]} is out of range. ${problem}`,
         "OUT_OF_RANGE",
         key + "." + i,
       );

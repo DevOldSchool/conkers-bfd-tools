@@ -7,6 +7,17 @@
   display: block;
 }
 
+.history-buttons {
+  display: flex;
+  flex: none;
+  gap: 5px;
+
+  .control-row > & {
+    flex: 1;
+    flex-wrap: wrap;
+  }
+}
+
 .project-button .studio-icon {
   display: inline-flex;
   vertical-align: middle;

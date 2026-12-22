@@ -1,4 +1,4 @@
-import type { Change } from "../types.ts";
+import type { Change, Project } from "../types.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { requireThat } from "../catalog.ts";
 import {
@@ -17,9 +17,25 @@ interface OpenedProjectFile extends ProjectFileHandle {
   path: string;
   data: string;
   snapshot?: string;
+  snapshotModified?: number;
 }
+interface ProjectRevisions {
+  saved: Project;
+  current: Project;
+  // Recovery work that is not being opened and must be kept elsewhere.
+  hasUnusedRecovery: boolean;
+  problem?: Error;
+}
+type UnsavedChoice = "cancel" | "continue" | "discard";
 const projectFile = <T = void>(action: string, args: object | null = {}) =>
   invoke<T>("project_file", { action, ...args });
+
+interface ActivatedProject {
+  readOnly: boolean;
+  readOnlyReason?: string | null;
+  // File name of recovery work that was set aside.
+  kept?: string | null;
+}
 
 export function createProjectLifecycle(studio: StudioController) {
   async function ensureWritableProject() {
@@ -47,60 +63,115 @@ export function createProjectLifecycle(studio: StudioController) {
         !(await studio.ask("leave"))
       )
         return;
-      if (!(await confirmUnsavedChanges())) return;
+      const choice = await confirmUnsavedChanges();
+      if (choice === "cancel") return;
       if (studio.grant) await studio.agentSettings(null);
+      if (choice === "discard") await projectFile("discard", studio.disk);
       await invoke("finish_close");
     } finally {
       studio.closing = false;
     }
   }
-  async function confirmUnsavedChanges() {
+  // Discarding is left to the caller. The edits must survive if the user then
+  // cancels the name prompt or file dialog that follows.
+  async function confirmUnsavedChanges(): Promise<UnsavedChoice> {
     if (studio.busy || studio.job) {
       studio.note(
         (studio.job?.label || "Editor busy") +
           " · Wait or cancel before closing.",
       );
-      return false;
+      return "cancel";
     }
-    if (!studio.dirty) return true;
+    if (!studio.dirty) return "continue";
     const choice = await studio.ask("unsaved");
-    if (typeof choice !== "string" || !choice) return false;
-    if (choice === "save") await saveProject();
-    if (choice === "discard") {
-      await projectFile("discard", studio.disk);
-      studio.session = new Session(studio.cat, studio.session!.saved);
-      studio.refreshProjectViews();
-      studio.publish?.();
-      studio.update();
-    }
-    return true;
+    if (choice === "discard") return "discard";
+    if (choice !== "save") return "cancel";
+    await saveProject();
+    return "continue";
   }
-  async function readProjectRevisions(selected: OpenedProjectFile) {
+  async function readProjectRevisions(
+    selected: OpenedProjectFile,
+  ): Promise<ProjectRevisions | null> {
     const saved = await validateProject(studio.cat, JSON.parse(selected.data));
-    let current = saved;
-    if (selected.snapshot) {
-      try {
-        const recovery = JSON.parse(selected.snapshot);
-        requireThat(
-          !recovery.project || recovery.expected === selected.expected,
-          "Recovery refers to a different saved file. Opening saved version.",
-        );
-        const snapshot = await validateProject(
-          studio.cat,
-          recovery.project || recovery,
-        );
-        requireThat(
-          snapshot.id === saved.id && snapshot.revision > saved.revision,
-          "Recovery snapshot does not match the saved revision",
-        );
-        if (await studio.ask("recover", { snapshot })) current = snapshot;
-      } catch (e) {
-        studio.fail(e);
-      }
+    if (!selected.snapshot) {
+      return { saved, current: saved, hasUnusedRecovery: false };
     }
-    return { saved, recovered: current };
+
+    let snapshot: Project;
+    try {
+      snapshot = await readRecovery(selected, saved);
+    } catch (e) {
+      const problem = e instanceof Error ? e : Error(String(e));
+      return { saved, current: saved, hasUnusedRecovery: true, problem };
+    }
+
+    const choice = await studio.ask("recover", {
+      snapshot,
+      modified: selected.snapshotModified,
+    });
+    if (choice === "recover") {
+      return { saved, current: snapshot, hasUnusedRecovery: false };
+    }
+
+    return choice === "saved"
+      ? { saved, current: saved, hasUnusedRecovery: true }
+      : null;
+  }
+  async function readRecovery(selected: OpenedProjectFile, saved: Project) {
+    const recovery = JSON.parse(selected.snapshot!);
+    requireThat(
+      !recovery.project || recovery.expected === selected.expected,
+      "Recovery refers to a different saved file. Opening saved version.",
+    );
+    const snapshot = await validateProject(
+      studio.cat,
+      recovery.project || recovery,
+    );
+    requireThat(
+      snapshot.id === saved.id && snapshot.revision > saved.revision,
+      "Recovery snapshot does not match the saved revision.",
+    );
+    return snapshot;
+  }
+  // The native side sets unused recovery work aside while it holds the lock,
+  // before any edit here can write a new snapshot over it.
+  async function activateProject(
+    disk: ProjectFileHandle,
+    hasUnusedRecovery: boolean,
+    isDiscarding: boolean,
+  ) {
+    if (isDiscarding) await projectFile("discard", studio.disk);
+    try {
+      return await projectFile<ActivatedProject>(
+        hasUnusedRecovery ? "activateSaved" : "activate",
+        disk,
+      );
+    } catch (e) {
+      // The previous project stays open, so its edits need a snapshot again.
+      if (isDiscarding) {
+        await persistProject("snapshot").catch(studio.fail);
+      }
+
+      throw e;
+    }
+  }
+  function reportUnusedRecovery(kept?: string | null, problem?: Error) {
+    const location = kept ? `Unsaved changes kept in “${kept}”` : "";
+    if (problem) {
+      studio.fail(Error([problem.message, location].filter(Boolean).join(" ")));
+    } else if (location) {
+      studio.note(location);
+    }
   }
   async function switchProject(action: string, handle?: number) {
+    const isSwitched = await studio.attempt("project", () =>
+      openOrCloseProject(action, handle),
+    );
+    // Save As, or leaving the project, settles an earlier failed save.
+    if (isSwitched) studio.resolveFailure("save");
+    return isSwitched;
+  }
+  async function openOrCloseProject(action: string, handle?: number) {
     if (studio.test?.running) {
       studio.open("runtime");
       studio.note("Stop the playtest before switching projects.");
@@ -110,10 +181,14 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.note("Use the main window to switch projects");
       return false;
     }
-    if (action !== "copy" && !(await confirmUnsavedChanges())) return false;
+    const choice =
+      action === "copy" ? "continue" : await confirmUnsavedChanges();
+    if (choice === "cancel") return false;
+    const isDiscarding = choice === "discard";
     if (studio.busy || studio.job) return false;
     if (studio.grant) await studio.agentSettings(null);
     if (action === "close") {
+      if (isDiscarding) await projectFile("discard", studio.disk);
       await projectFile("close");
       studio.session = null;
       studio.disk = null;
@@ -145,17 +220,25 @@ export function createProjectLifecycle(studio: StudioController) {
         },
       );
       if (!selected) return false;
-      const { saved, recovered } = await readProjectRevisions(selected);
+      // Reopening the same project would offer back the edits just discarded.
+      if (isDiscarding && selected.path === studio.path) {
+        delete selected.snapshot;
+      }
+
+      const revisions = await readProjectRevisions(selected);
+      if (!revisions) return false;
+      const { saved, hasUnusedRecovery, problem } = revisions;
       const disk = { handle: selected.handle, expected: selected.expected };
-      const { readOnly } = await projectFile<{ readOnly: boolean }>(
-        "activate",
+      const { readOnly, readOnlyReason, kept } = await activateProject(
         disk,
+        hasUnusedRecovery,
+        isDiscarding,
       );
 
       studio.readOnly = readOnly;
       studio.disk = disk;
       studio.path = selected.path;
-      const current = readOnly ? saved : recovered;
+      const current = readOnly ? saved : revisions.current;
       await studio.texturePacks.relinkTexturePacks(current);
       studio.session = new Session(studio.cat, current, saved);
       studio.affected = [];
@@ -168,11 +251,16 @@ export function createProjectLifecycle(studio: StudioController) {
         Object.values(studio.edited).some((v) => v.kind === "mesh");
       if (current !== saved && !readOnly) await persistProject("snapshot");
       studio.publish?.();
-      if (readOnly) studio.note("Read only • Another editor owns this project");
+      if (readOnly)
+        studio.note(
+          "Read only • " +
+            (readOnlyReason ?? "Another editor owns this project"),
+        );
       if (studio.cat.layers.missing.length)
         studio.note(
           "Project pack unavailable • Preview uses the next available layer",
         );
+      reportUnusedRecovery(kept, problem);
       return true;
     } finally {
       studio.busy = false;
@@ -192,21 +280,36 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.session!.saved = studio.project!;
     }
   }
-  async function saveProject() {
+  function saveProject() {
+    return studio.attempt("save", writeProject);
+  }
+  async function writeProject() {
     if (studio.secondary) return studio.relay("save");
-    if (studio.busy) return;
+    if (studio.busy) return false;
     if (!studio.session) return switchProject("create");
     requireThat(!studio.readOnly, "Use Save As for read-only projects");
     studio.busy = true;
     studio.update();
     try {
-      await persistProject("save");
+      await persistProject("save").catch((e: unknown) => {
+        const reason = e instanceof Error ? e.message : String(e);
+        throw Error(`“${studio.project!.name}” wasn’t saved. ${reason}`, {
+          cause: e,
+        });
+      });
       studio.publish?.();
       studio.note("Saved revision " + studio.revision);
+      return true;
     } finally {
       studio.busy = false;
       studio.update();
     }
+  }
+  function reportSkippedEdit() {
+    studio.note("Change not applied. Studio was still working, so try again.");
+  }
+  function editProject(...args: Parameters<typeof applyProjectEdit>) {
+    return studio.attempt("edit", () => applyProjectEdit(...args));
   }
   async function applyProjectEdit(
     label: string,
@@ -214,10 +317,18 @@ export function createProjectLifecycle(studio: StudioController) {
     expected = studio.project,
     author = "User",
   ) {
-    if (studio.busy || studio.prompt || studio.closing || studio.readOnly)
+    if (studio.busy || studio.prompt || studio.closing) {
+      reportSkippedEdit();
       return false;
-    if (!(await ensureWritableProject()) || studio.readOnly || studio.busy)
+    }
+
+    if (!(await ensureWritableProject())) return false;
+    // Another edit can start while the first project is being created.
+    if (studio.readOnly || studio.busy) {
+      reportSkippedEdit();
       return false;
+    }
+
     const project = expected || studio.project!;
     studio.busy = true;
     studio.update();
@@ -284,7 +395,7 @@ export function createProjectLifecycle(studio: StudioController) {
     requestClose,
     switchProject,
     saveProject,
-    edit: applyProjectEdit,
+    edit: editProject,
     showRecentProjects,
   };
 }

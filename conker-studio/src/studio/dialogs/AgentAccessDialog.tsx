@@ -2,7 +2,6 @@ import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { useState } from "react";
-import { coverage } from "../catalog.ts";
 
 export function AgentAccessDialog() {
   const c = useStudio(),
@@ -10,8 +9,9 @@ export function AgentAccessDialog() {
   return (
     <>
       <p>
-        Run the offline stdio server from the app source folder with a local US
-        ROM.
+        The offline MCP server comes with the Conker Studio source code, not the
+        installed app. Download the source, run <code>npm ci</code> in its
+        conker-studio folder, then start the server there with your US ROM.
       </p>
       <code>npm run --silent mcp -- --rom &lt;file&gt;</code>
       <h4>Optional desktop attachment</h4>
@@ -45,7 +45,6 @@ export function AgentAccessDialog() {
           }).map(([key, label]) => (
             <Checkbox
               key={key}
-
               checked={scopes.includes(key)}
               onChange={(checked) =>
                 set(
@@ -65,7 +64,7 @@ export function AgentAccessDialog() {
       {c.agentLog?.map((x, i) => (
         <small key={i}>{x}</small>
       ))}
-      <p>{coverage}</p>
+      {!c.agentLog?.length && <p>No client actions yet</p>}
     </>
   );
 }

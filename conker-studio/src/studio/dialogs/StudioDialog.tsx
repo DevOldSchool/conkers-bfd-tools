@@ -98,7 +98,12 @@ export function StudioDialog() {
       ) : (
         studio.modal && <DialogContent name={studio.modal} />
       )}
-      {studio.message && <p role="status">{studio.message}</p>}
+      <div role="status">
+        {studio.isMessageForDialog && !studio.isError && studio.message}
+      </div>
+      <div role="alert" className="error-message">
+        {studio.isMessageForDialog && studio.isError && studio.message}
+      </div>
     </ModalDialog>
   );
 }
