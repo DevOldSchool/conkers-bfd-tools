@@ -1,6 +1,23 @@
 .workspace-tabs {
+  gap: 4px;
   overflow: auto;
   scrollbar-width: none;
   flex: 0 1 auto;
-  min-width: 100px;
+  min-width: 74px;
+
+  .studio-button {
+    display: block;
+    max-width: 225px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &[draggable="true"] {
+      cursor: grab;
+    }
+  }
+}
+
+.workspace-tab-actions {
+  display: flex;
+  flex: none;
 }

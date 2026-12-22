@@ -29,7 +29,7 @@ The builds are not signed by Microsoft or notarized by Apple, so your system war
 
 On first start choose your ROM, then an HD pack or **Original only**.
 
-An HD texture pack is available separately: see [conkers-bfd-hd-texture-pack](https://github.com/DevOldSchool/conkers-bfd-hd-texture-pack). Download `conkers-hd.rtz` from its latest release and choose it under **ROM & HD pack**. Studio finds it automatically if it is already in the recomp’s `texture_packs` folder.
+An HD texture pack is available separately: see [conkers-bfd-hd-texture-pack](https://github.com/DevOldSchool/conkers-bfd-hd-texture-pack). Download `conkers-hd.rtz` from its latest release and choose it under **File → Open ROM…**. Studio finds it automatically if it is already in the recomp’s `texture_packs` folder.
 
 ## Run locally
 

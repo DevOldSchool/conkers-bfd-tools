@@ -1,0 +1,52 @@
+.studio-message {
+  position: fixed;
+  z-index: 11;
+  // useMessagePosition measures the open view and moves this into its middle.
+  left: var(--message-center, 50%);
+  bottom: var(--message-bottom, 24px);
+  transform: translateX(-50%);
+  max-width: min(560px, var(--message-width, 90vw));
+  width: max-content;
+  pointer-events: none;
+
+  .message-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 5px 8px 5px 14px;
+    border: 1px solid var(--line2);
+    border-radius: 9px;
+    background: var(--raised);
+    box-shadow: 0 8px 28px var(--shade);
+    pointer-events: auto;
+
+    > span:not(.studio-icon) {
+      padding-right: 6px;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .studio-button {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  [role="alert"] {
+    color: var(--accent);
+
+    .message-text {
+      flex-shrink: 1;
+      padding-inline: 2px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+      color: inherit;
+      font-weight: 650;
+    }
+
+    .save-elsewhere {
+      border-color: currentColor;
+    }
+  }
+}

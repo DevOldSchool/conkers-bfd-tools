@@ -1,5 +1,21 @@
 import { sceneAction } from "../scenes/sceneEdit.ts";
+import { modelViewer } from "../desktopViewer.ts";
 import type { StudioController } from "../controller/StudioController.ts";
+
+function togglePanel(
+  studio: StudioController,
+  panel: "hideLeft" | "hideRight",
+) {
+  // The model viewer hides both of its panels together.
+  if (studio.space === 0) return modelViewer().togglePanels();
+  studio.layout[panel] = !studio.layout[panel];
+  studio.update();
+}
+
+async function exportModel(studio: StudioController) {
+  if (studio.space !== 0) await studio.navigate({ space: 0 });
+  modelViewer().export();
+}
 
 export function handleStudioMenu(studio: StudioController, action: string) {
   if (
@@ -30,10 +46,39 @@ export function handleStudioMenu(studio: StudioController, action: string) {
       return studio.save();
     case "save-as":
       return studio.project ? studio.switchProject("copy") : studio.save();
+    case "close-project":
+      return studio.project
+        ? studio.switchProject("close")
+        : studio.note("No project is open");
+    case "open-rom":
+      return modelViewer().library();
+    case "export":
+      return exportModel(studio);
     case "commands":
     case "issues":
     case "assets":
+    case "packs":
+    case "changes":
       return studio.open(action);
+    case "back":
+    case "forward":
+      return studio.navigation.navigateHistory(action);
+    case "new-view":
+      return studio.navigate({ duplicate: true });
+    case "close-view":
+      return studio.navigation.closeTab();
+    case "new-window":
+      return studio.newWindow
+        ? studio.newWindow()
+        : studio.note("Open new windows from the main window");
+    case "toggle-library":
+      return togglePanel(studio, "hideLeft");
+    case "toggle-inspector":
+      return togglePanel(studio, "hideRight");
+    case "theme":
+      return modelViewer().toggleTheme();
+    case "shortcuts":
+      return modelViewer().help();
   }
 }
 export function handleStudioKey(
@@ -75,6 +120,10 @@ export function handleStudioKey(
     if (/^[1-5]$/.test(key))
       action = () => studio.navigate({ space: Number(key) - 1 });
     if (key === "k") action = () => studio.open("assets");
+    if (key === "e" && !event.shiftKey)
+      action = () => handleStudioMenu(studio, "export");
+    if (key === "t" && !event.shiftKey)
+      action = () => handleStudioMenu(studio, "new-view");
     if (key === "o") action = () => studio.switchProject("open");
     if (key === "s")
       action = () =>

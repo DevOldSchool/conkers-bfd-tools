@@ -23,7 +23,7 @@ import {
   views,
 } from "../state/viewerState.ts";
 import { announce } from "../ui/ViewerNotice.ts";
-import { $, $$ } from "../ui/viewerControls.ts";
+import { $, $$, viewerButton } from "../ui/viewerControls.ts";
 import { updateAxes } from "../viewport/CameraControls.ts";
 import { modelStage } from "../viewport/ModelStage.ts";
 import {
@@ -36,9 +36,30 @@ import {
   mountPanels,
   panelLayout,
 } from "./ResizablePanels.ts";
-import { compactNavigation, renderViewerHeader } from "./ViewerHeader.ts";
 import { compactLayout } from "./compactLayout.ts";
+import { switchTheme } from "./theme.ts";
 import { mountWorkspaceTools } from "./workspaceActions.ts";
+
+// Styles for the page and hidden panels hang off the document.
+function applyPageState() {
+  document.body.dataset.view = viewerState.page;
+  document.body.classList.toggle("zen", viewerState.focus);
+}
+
+function toggleTheme() {
+  // The grid takes its colour from the theme.
+  scheduleViewportRender();
+  switchTheme();
+}
+
+function togglePanels() {
+  viewerState.focus = !viewerState.focus;
+  renderViewerLayout();
+}
+
+function compactNavigation() {
+  return `<div class="compactNav">${viewerButton("choose", "gallery", "Choose a model", "soft", "", "Models") + viewerButton("settings", "filter", "Display settings and parts", "soft", "", "Inspector")}</div>`;
+}
 
 function renderViewerLayout() {
   const root = $("#desk");
@@ -61,7 +82,7 @@ function renderViewerLayout() {
     reviewState.scroll = $(".filmCards", root).scrollTop;
   const mapScroll = $(".texturePanel", root)?.scrollTop || 0;
   const focus = (document.activeElement as HTMLElement | null)?.dataset.do;
-  renderViewerHeader();
+  applyPageState();
   root.className = viewerState.page;
   root.innerHTML =
     viewerState.page === "compare"
@@ -147,7 +168,8 @@ function switchViewerPage(page: string) {
   }
   renderViewerLayout();
   if (page === "gallery" || page === "studio") revealChosen();
-  announce(page + " view, " + modelLabel(viewerState.id));
+  const label = views.find(([view]) => view === page)![1];
+  announce(label + " view, " + modelLabel(viewerState.id));
 }
 function revealChosen() {
   const element = $("#desk .chosen");
@@ -160,6 +182,9 @@ function revealChosen() {
 }
 
 export {
+  applyPageState,
+  toggleTheme,
+  togglePanels,
   renderViewerLayout,
   switchViewerPage,
   revealChosen,

@@ -136,36 +136,6 @@
 }
 
 @media (max-width: 825px) {
-  #top {
-    grid-template-columns: auto 1fr auto;
-    padding: 0 10px;
-
-    .brand span {
-      display: none;
-    }
-
-    nav {
-      justify-self: center;
-      gap: 2px;
-
-      button {
-        gap: 6px;
-        padding-inline: 10px;
-        font-size: 13px;
-      }
-    }
-
-    .utilities {
-      gap: 0;
-
-      button {
-        width: 34px;
-        padding: 0;
-        height: 36px;
-      }
-    }
-  }
-
   .browse {
     h2 {
       font-size: 19px;
@@ -253,10 +223,6 @@
 }
 
 @media (max-height: 625px) {
-  :root {
-    --top: 48px;
-  }
-
   body {
     min-height: 465px;
     overflow-y: auto;

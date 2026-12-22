@@ -193,6 +193,8 @@ export function createProjectLifecycle(studio: StudioController) {
     if (action === "close") {
       if (isDiscarding) await projectFile("discard", studio.disk);
       await projectFile("close");
+      // Its button opens the changes of the project that just closed.
+      if (studio.messageLink === "changes") studio.dismissMessage();
       studio.session = null;
       studio.disk = null;
       studio.readOnly = false;
@@ -301,7 +303,7 @@ export function createProjectLifecycle(studio: StudioController) {
         });
       });
       studio.publish?.();
-      studio.note("Saved revision " + studio.revision);
+      studio.note("Saved revision " + studio.revision, "changes");
       return true;
     } finally {
       studio.busy = false;

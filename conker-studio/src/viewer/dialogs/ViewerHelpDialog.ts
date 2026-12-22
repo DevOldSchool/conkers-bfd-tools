@@ -4,6 +4,18 @@ import { openViewerDialog } from "./ViewerDialog.ts";
 function showViewerHelp() {
   const groups: [string, string[][]][] = [
     [
+      "Every workspace",
+      [
+        ["Models to Mod Builder", "⌘ / Ctrl + 1–5"],
+        ["Find asset", "⌘ / Ctrl + K"],
+        ["Command palette", "⌘ / Ctrl + Shift + P"],
+        ["Back or forward", "Alt + ← →"],
+        ["New view", "⌘ / Ctrl + T"],
+        ["Reopen closed view", "⌘ / Ctrl + Shift + T"],
+        ["Undo or redo", "⌘ / Ctrl + Z · Shift + Z"],
+      ],
+    ],
+    [
       "Viewport",
       [
         ["Orbit", "Middle or left drag"],
@@ -77,7 +89,7 @@ function showViewerHelp() {
   ];
   openViewerDialog(
     "Controls and shortcuts",
-    `<p>Drag the axis gizmo to orbit. Click an axis to align the camera. The camera button also has directional controls and a grid opacity slider.</p>${groups.map(([title, rows]) => `<h3>${title}</h3>${rows.map(([keys, description]) => `<div class="helpRow"><span>${keys}</span><kbd>${description}</kbd></div>`).join("")}`).join("")}<div class="actions">${viewerButton("resetPanels", "reset", "Reset panel sizes", "soft", "", "Reset panel sizes")}</div><p>Focus the viewport for surface and animation shortcuts. In Animation, select a joint on the model or in the skeleton. Drag across its local curve to inspect a frame. Choose Shared to find the characters and clip IDs for a motion.</p>`,
+    `<p>Drag the axis gizmo to orbit. Click an axis to align the camera. The camera button also has directional controls and a grid opacity slider.</p>${groups.map(([title, rows]) => `<h3>${title}</h3>${rows.map(([keys, description]) => `<div class="helpRow"><span>${keys}</span><kbd>${description}</kbd></div>`).join("")}`).join("")}<div class="actions">${viewerButton("resetPanels", "reset", "Reset panel sizes", "soft", "", "Reset panel sizes")}</div><p>In Models, focus the viewport for surface and animation shortcuts. In Animation, select a joint on the model or in the skeleton. Drag across its local curve to inspect a frame. Choose Shared to find the characters and clip IDs for a motion.</p>`,
   );
 }
 

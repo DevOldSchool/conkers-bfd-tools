@@ -50,14 +50,7 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
                   Detach
                 </Button>
               )}
-              <Button
-                onClick={() => {
-                  studio.pin = null;
-                  studio.update();
-                }}
-              >
-                Unpin
-              </Button>
+              <Button onClick={() => studio.togglePin()}>Unpin</Button>
             </>
           )}
         </Toolbar>
@@ -85,6 +78,16 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
               {name}
             </Button>
           ))}
+          {/* The pinned record covers this and has its own Unpin. */}
+          {!pinned && !studio.pin && (
+            <Button
+              className="pin-button"
+              icon="Lock"
+              aria-label="Pin"
+              title="Keep this record open beside others"
+              onClick={() => studio.togglePin()}
+            />
+          )}
         </div>
       )}
       {pinned && row && <AssetLink id={row.id} />}

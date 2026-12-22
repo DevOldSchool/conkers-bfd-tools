@@ -1,15 +1,15 @@
 import { useRef } from "react";
-import { Button } from "../Button/Button.tsx";
-import { isFocusLost } from "../useRestoredFocus.ts";
-import { useStudio } from "../../studio/StudioContext.ts";
+import { Button } from "../../components/Button/Button.tsx";
+import { isFocusLost } from "../../components/useRestoredFocus.ts";
+import { useStudio } from "../StudioContext.ts";
 
 const steps = [
   { action: "undo", name: "Undo", icon: "Undo2" },
   { action: "redo", name: "Redo", icon: "Redo2" },
 ] as const;
 
-/** Undo and Redo for the project. `showsLabel` adds the change they affect. */
-export function HistoryButtons({ showsLabel }: { showsLabel?: boolean }) {
+/** Undo and Redo for the project, naming the change they affect. */
+export function HistoryButtons() {
   const studio = useStudio();
   const group = useRef<HTMLSpanElement>(null);
 
@@ -40,7 +40,7 @@ export function HistoryButtons({ showsLabel }: { showsLabel?: boolean }) {
             onClick={() => step(action)}
           >
             <span>
-              {name} {showsLabel && change?.label}
+              {name} {change?.label}
             </span>
           </Button>
         );

@@ -109,7 +109,7 @@ function Picker({
     <dialog
       className="sourceShade"
       ref={dialog}
-      aria-label="ROM and HD pack"
+      aria-label="Open ROM"
       onKeyDown={(event) => {
         event.stopPropagation();
         // Browsers can close a dialog on a second Escape without asking.
@@ -126,7 +126,7 @@ function Picker({
       <article className="sourceCard">
         <small>CONKER STUDIO</small>
         <h1 ref={heading} tabIndex={-1}>
-          {busy ? "Opening library" : "ROM & HD pack"}
+          {busy ? "Opening library" : "Open ROM"}
         </h1>
         {busy ? (
           <>

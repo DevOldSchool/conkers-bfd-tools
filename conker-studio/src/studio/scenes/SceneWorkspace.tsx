@@ -23,6 +23,15 @@ export function SceneWorkspace() {
     showSpeed((revision) => revision + 1);
   }
   const rows = tab.previewModel ? [] : sceneRecords(studio, selected.scene);
+  const hasAnimatedSurface = rows.some(
+    (row) =>
+      row.textureSequence ||
+      row.tileScroll ||
+      row.tileOrbit ||
+      row.spinRate ||
+      row.rippleRadius ||
+      ["0x1511CB44", "0x1511D394"].includes(row.callbacks?.[0]),
+  );
   const groupKey = rows
     .filter((row) => row.kind === "draft")
     .map((row) => row.id)
@@ -114,7 +123,7 @@ export function SceneWorkspace() {
   }
   return (
     <div className="workspace-content">
-      {tab.previewModel ? (
+      {tab.previewModel && (
         <Toolbar>
           <b>
             Preview · {studio.catalog.get("model:" + tab.previewModel).label}
@@ -122,45 +131,6 @@ export function SceneWorkspace() {
           <span className="flexible-spacer" />
           <Button onClick={() => studio.navigation.endModelPreview()}>
             Return to scene
-          </Button>
-        </Toolbar>
-      ) : (
-        <Toolbar>
-          <b>{sceneName(selected.scene)}</b>
-          {rows.some(
-            (row) =>
-              row.textureSequence ||
-              row.tileScroll ||
-              row.tileOrbit ||
-              row.spinRate ||
-              row.rippleRadius ||
-              ["0x1511CB44", "0x1511D394"].includes(row.callbacks?.[0]),
-          ) && (
-            <Button onClick={() => studio.set({ paused: !tab.paused })}>
-              {tab.paused ? "Play animations" : "Pause animations"}
-            </Button>
-          )}
-          <span className="flexible-spacer" />
-          <Button
-            icon="Eye"
-            active={!tab.edit}
-            onClick={() => studio.set({ edit: false })}
-          >
-            Inspect
-          </Button>
-          <Button
-            icon="PencilRuler"
-            active={!!tab.edit}
-            disabled={studio.readOnly}
-            onClick={async () => {
-              if (
-                (await studio.projects.ensureWritableProject()) &&
-                !studio.readOnly
-              )
-                studio.set({ edit: true, original: false });
-            }}
-          >
-            Edit
           </Button>
         </Toolbar>
       )}
@@ -187,6 +157,11 @@ export function SceneWorkspace() {
           onZoomOut={() => renderer.current?.zoom(1.25)}
           onZoomIn={() => renderer.current?.zoom(0.8)}
         />
+        {hasAnimatedSurface && (
+          <Button onClick={() => studio.set({ paused: !tab.paused })}>
+            {tab.paused ? "Play animations" : "Pause animations"}
+          </Button>
+        )}
         <span className="flexible-spacer" />
         {!tab.previewModel && (
           <label

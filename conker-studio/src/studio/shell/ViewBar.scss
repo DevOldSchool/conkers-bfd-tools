@@ -1,0 +1,75 @@
+.studio-ui {
+  .view-bar {
+    grid-row: 1;
+    grid-column: 2;
+    gap: 4px;
+    padding: 0 12px;
+    background: var(--header);
+    // The Related list opens below the bar, so the bar must not clip it.
+    overflow: visible;
+
+    kbd {
+      margin-left: 4px;
+      font: 500 11px var(--sans);
+      color: var(--muted);
+    }
+
+    > .segmented-control {
+      margin-inline: 8px;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--body);
+    }
+
+    > small {
+      margin-left: 8px;
+      white-space: nowrap;
+      color: var(--muted);
+    }
+  }
+
+  :is(.view-bar, .segmented-control, .workspace-tabs) .studio-button {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  :is(.view-bar, .segmented-control, .workspace-tabs)
+    .studio-button[aria-pressed="true"] {
+    background: var(--accentSoft);
+    border-color: var(--accentDim);
+  }
+
+  // The rail already uses the accent to say which workspace is open. Modes and
+  // views inside it stay neutral.
+  .view-bar :is(.segmented-control, .workspace-tabs) .studio-button {
+    min-height: 28px;
+    padding: 3px 12px;
+    color: var(--second);
+
+    &[aria-pressed="true"] {
+      color: var(--ink);
+      background: var(--lift);
+      border-color: var(--line2);
+    }
+  }
+}
+
+@media (max-width: 960px) {
+  .studio-ui .view-bar {
+    padding-inline: 8px;
+
+    // The icon says enough here, and the name stays in the tooltip.
+    > .studio-button > .studio-icon + span {
+      display: none;
+    }
+
+    > .segmented-control {
+      margin-inline: 4px;
+    }
+
+    :is(.segmented-control, .workspace-tabs) .studio-button {
+      padding-inline: 8px;
+    }
+  }
+}

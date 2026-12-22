@@ -1,6 +1,6 @@
 import { useStudio } from "../StudioContext.ts";
 import { describeTransform } from "./describeTransform.ts";
-import { HistoryButtons } from "../../components/HistoryButtons/HistoryButtons.tsx";
+import { HistoryButtons } from "./HistoryButtons.tsx";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
@@ -10,7 +10,7 @@ import { ProjectReviews } from "./ProjectReviews.tsx";
 function History() {
   return (
     <div className="control-row">
-      <HistoryButtons showsLabel />
+      <HistoryButtons />
     </div>
   );
 }
@@ -20,7 +20,7 @@ export function Changes() {
     project = studio.project,
     session = studio.session;
   if (!project || !session)
-    return <p>Browsing the ROM. Stage a change to create a project.</p>;
+    return <p>No project open. Stage a change to create one.</p>;
   const ids = [
     ...new Set([
       ...Object.keys(project.edits),

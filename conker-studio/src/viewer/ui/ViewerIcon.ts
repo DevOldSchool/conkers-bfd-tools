@@ -15,7 +15,6 @@ const iconPaths: Record<string, string> = {
   alpha:
     '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18M3 12h18"/><path fill="currentColor" d="M4 4h8v8H4ZM12 12h8v8h-8Z"/>',
   stack: '<path d="m12 2 10 5-10 5L2 7l10-5ZM2 12l10 5 10-5M2 17l10 5 10-5"/>',
-  logo: '<path fill="currentColor" stroke="none" d="m12 1 9.6 5.4-4.1 2.4L8 3.3zm-6 3.5 9.5 5.4-3.5 2L2.4 6.5zm-4.1 4 9 5.1V23l-9-5.2z"/><path fill="currentColor" opacity=".65" stroke="none" d="m13 13.6 3.7-2.1v4l2-1.1v-4L22 8.5v9.3L13 23Z"/>',
   gallery:
     '<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',
   cube: '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/>',
@@ -26,9 +25,6 @@ const iconPaths: Record<string, string> = {
     '<rect x="2" y="4" width="8" height="16" rx="1.5"/><rect x="14" y="4" width="8" height="16" rx="1.5"/>',
   folder:
     '<path d="M3 17V5a1.6 1.6 0 0 1 1.6-1.6H10l2.5 3h6C20 6.4 21 7 21 9M3 18l2.7-7.5H23l-3 8.2A2 2 0 0 1 18 20H5a2 2 0 0 1-2-2Z"/>',
-  sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.5 4.5l1.8 1.8m11.4 11.4 1.8 1.8m0-15-1.8 1.8M6.3 17.7l-1.8 1.8"/>',
-  moon: '<path d="M21.4 14A9.5 9.5 0 1 1 10 2.6 7.8 7.8 0 0 0 21.4 14Z"/>',
-  key: '<rect x="2" y="5" width="20" height="14" rx="2.4"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.4h8"/>',
   help: '<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3.2 3.2 0 1 1 5 2.6c-1.2.7-2 1.2-2 2.4m0 3h.01"/>',
   search: '<circle cx="10.5" cy="10.5" r="7.1"/><path d="m16 16 5 5"/>',
   star: '<path d="m12 2.2 3 6.3 6.9 1-5 4.9 1.2 6.9-6.1-3.2-6.1 3.2 1.2-6.9-5-4.9 6.9-1z"/>',

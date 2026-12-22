@@ -3,6 +3,6 @@ body.inspector-window #models {
 }
 
 .studio-ui.detached-inspector {
-  grid-row: 1/-1;
+  grid-area: 1/1/-1/-1;
   overflow: auto;
 }

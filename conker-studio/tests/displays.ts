@@ -71,6 +71,7 @@ try {
       async invoke(name, args) {
         if (name === "sources") return { rom: "fixture.z64", original: true };
         if (name === "report") return 0;
+        if (name === "set_title") return;
         if (name === "catalog" || name === "asset")
           return (
             await fetch(name === "asset" ? "/asset/" + args.key : "/catalog")
@@ -157,7 +158,7 @@ try {
   });
   const click = (name: string | RegExp) =>
     page.getByRole("button", { name, exact: true }).first().click();
-  await page.locator(".workspace-navigation").waitFor();
+  await page.locator(".workspace-rail").waitFor();
   const main = control.main;
   const { screenInfo } = await main.send("Emulation.addScreen", {
     left: 800,
@@ -180,7 +181,7 @@ try {
     start = await width();
   await splitter.press("ArrowRight");
   assert.equal(await width(), start + 16);
-  await click("Layout");
+  await page.keyboard.press("Control+Comma");
   await page.getByLabel("Layout name").fill("Return to laptop");
   await click("Save preset");
   await click("Save layout");
@@ -199,6 +200,16 @@ try {
   });
   await inspector.locator(".studio-ui.detached-inspector").waitFor();
   assert.equal(await inspector.evaluate(() => studio.pin), "placement:1:0");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent("studio-menu", { detail: "theme" })),
+    );
+    for (const view of [page, inspector])
+      await view.waitForFunction(
+        (theme) => document.documentElement.dataset.theme === theme,
+        theme,
+      );
+  }
   const coords = async () => {
     const { windowId, bounds } = await control[panel].send(
       "Browser.getWindowForTarget",
@@ -238,7 +249,7 @@ try {
   );
   const lost = await coords();
   assert(lost[0] > 800);
-  await click("Layout");
+  await page.keyboard.press("Control+Comma");
   await click("Return to laptop");
   await page.waitForFunction(() => !studio.modal);
   assert.equal(await width(), start + 16);

@@ -99,6 +99,10 @@ function openStudio(answers: Answer[]) {
           project: JSON.parse(data!),
         });
         return;
+      case "save":
+        file.data = data!;
+        delete file.snapshot;
+        return "saved";
       case "discard":
         delete file.snapshot;
         return;
@@ -118,6 +122,7 @@ function openStudio(answers: Answer[]) {
     tabs: [[], [], [], [], []],
     pictures: new Map(),
     message: "",
+    messageLink: null as string | null,
     texturePacks: { relinkTexturePacks: async () => {} },
     get project() {
       return this.session?.current;
@@ -133,8 +138,13 @@ function openStudio(answers: Answer[]) {
       assert.ok(answers.length, "Unexpected prompt " + type);
       return answers.shift()!;
     },
-    note(message: string) {
+    note(message: string, link: string | null = null) {
       this.message = message;
+      this.messageLink = link;
+    },
+    dismissMessage() {
+      this.message = "";
+      this.messageLink = null;
     },
     fail: (error: unknown) => {
       failures.push(error instanceof Error ? error.message : String(error));
@@ -284,5 +294,13 @@ for (const damage of [
   assert.equal(opened, true);
   assert.deepEqual(app.kept, [damage]);
   assert.match(app.failures[0], /kept\.cstudio/);
+}
+// The saved message offers the project's changes, so it goes with the project.
+{
+  const app = await openEditedProject([]);
+  await app.projects.saveProject();
+  assert.equal(app.studio.messageLink, "changes");
+  assert.equal(await app.projects.switchProject("close"), true);
+  assert.equal(app.studio.message, "");
 }
 console.log("Project switch, discard and recovery passed.");
