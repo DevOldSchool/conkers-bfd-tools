@@ -144,6 +144,8 @@ export interface Tab {
   listLimit: number;
   inspector: string;
   layers: Record<string, boolean>;
+  /** Limits the trigger layer to one native kind. */
+  triggerKind?: number | null;
   zoom: number;
   angle: number;
   tilt: number;

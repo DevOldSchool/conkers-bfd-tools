@@ -4,11 +4,12 @@ import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
-import { volumeBounds } from "./volumes.ts";
+import { triggerKindName, triggerShape, volumeBounds } from "./volumes.ts";
 import { DraftTools } from "./DraftTools.tsx";
 import { SelectionTools } from "./SelectionTools.tsx";
 import { transformChanges } from "./sceneEdit.ts";
 import { selection, locked } from "./placements.ts";
+import { offAtStart } from "./sceneRecords.ts";
 import { sceneFields, transformProblem } from "../project.ts";
 
 export function SceneInspector() {
@@ -66,6 +67,12 @@ export function SceneInspector() {
           or when Hidden placements is enabled.
         </p>
       )}
+      {row.drawEnabled && offAtStart(row) && (
+        <p>
+          Not drawn when the scene starts. The game has to change its state
+          first.
+        </p>
+      )}
       {pickupRadius(row) !== null && (
         <>
           <PropertyRow label="Pickup cylinder">
@@ -83,7 +90,8 @@ export function SceneInspector() {
       )}
       {row.kind === "sphere" && (
         <p>
-          Stored scene bound. Its radius does not establish a gameplay hit test.
+          A character within this radius can turn its head towards a point 50
+          units above the centre. The nearest one ahead wins.
         </p>
       )}
       {row.collisionIncluded !== undefined && (
@@ -159,7 +167,7 @@ export function SceneInspector() {
             ).map((current, axis) => {
               const label =
                 key === "dimensions"
-                  ? ["Width", "Height", "Depth"][axis]
+                  ? triggerShape(row).dimensions[axis]
                   : key[0].toUpperCase() + key.slice(1) + " " + "XYZ"[axis];
               return (
                 <div className="property-row" key={label}>
@@ -189,6 +197,9 @@ export function SceneInspector() {
             })}
           </div>
         ))}
+      {row.kind === "trigger" && (
+        <PropertyRow label="Kind">{triggerKindName(row.type)}</PropertyRow>
+      )}
       {(
         [
           "radius",
@@ -236,8 +247,13 @@ export function SceneInspector() {
       )}
       {row.kind === "trigger" && (
         <p>
-          Wireframe uses stored dimensions and angles. Shape semantics and
-          collision response remain unverified.
+          {triggerShape(row).name}. The wireframe matches the game&apos;s test
+          of a character&apos;s position. Some checks widen it by the
+          character&apos;s radius.
+          {row.shape === 3 &&
+            " Fires when a character crosses from the local −Z side."}
+          {offAtStart(row) &&
+            " Off when the scene starts, until the game enables it."}
         </p>
       )}
       {row.kind === "scene" && (

@@ -22,6 +22,18 @@ import {
 } from "../src/studio/pack/pack.ts";
 import { describeTransform } from "../src/studio/inspector/describeTransform.ts";
 import { wav, decodeWave } from "../src/studio/audio/audio.ts";
+import { placementScale } from "../src/studio/scenes/collision.ts";
+import {
+  createSceneMarker,
+  outlineDistance,
+} from "../src/studio/scenes/sceneGeometry.ts";
+import { offAtStart } from "../src/studio/scenes/sceneRecords.ts";
+import {
+  triggerDimensions,
+  triggerScale,
+  triggerShown,
+  volumeBounds,
+} from "../src/studio/scenes/volumes.ts";
 
 const key = "bank02_entry_0000_pair_0108_anim_0073",
   hash = "0000111122223333";
@@ -730,6 +742,8 @@ import {
   Object3D,
   BufferGeometry,
   Float32BufferAttribute,
+  Ray,
+  Vector3,
 } from "three";
 for (const period of [1, 2]) {
   const sequence = { frames: Array(15), period, bounce: true };
@@ -867,5 +881,105 @@ import { spin, scrollTile } from "../src/studio/scenes/scenery-motion.ts";
   assert.deepEqual(
     [0, 5, 6, 11, 12, 17, 18].map((frame) => sequenceFrame(sequence, frame)),
     [0, 0, 1, 1, 2, 2, 0],
+  );
+}
+// Triggers use half extents and grow upwards. Unused dimensions have no effect.
+{
+  const trigger = (shape: number, angles = [0, 0]) =>
+    fixtureAsset({
+      kind: "trigger",
+      shape,
+      angles,
+      position: [100, 200, 300],
+      dimensions: [10, 50, 20],
+    });
+  const bounds = (row: Asset) => {
+    const volume = volumeBounds(row);
+    assert(volume);
+    return [volume.min, volume.max].map((corner) => corner.map(Math.round));
+  };
+  const cylinder = [
+    [90, 200, 290],
+    [110, 250, 310],
+  ];
+  const sphere = [
+    [90, 190, 290],
+    [110, 210, 310],
+  ];
+  assert.deepEqual(bounds(trigger(0)), cylinder);
+  assert.deepEqual(bounds(trigger(1)), sphere);
+  assert.deepEqual(bounds(trigger(1, [30, 40])), sphere);
+  assert.deepEqual(bounds(trigger(2)), [
+    [90, 200, 280],
+    [110, 250, 320],
+  ]);
+  assert.deepEqual(bounds(trigger(3)), [
+    [90, 200, 300],
+    [110, 250, 300],
+  ]);
+  // Pitch tips the height towards +Z and yaw then turns it towards +X.
+  assert.deepEqual(bounds(trigger(2, [90, 90])), [
+    [100, 180, 290],
+    [150, 220, 310],
+  ]);
+
+  for (const shape of [0, 1, 2, 3]) {
+    const row = trigger(shape);
+    assert.deepEqual(
+      triggerDimensions(row, triggerScale(row)),
+      row.dimensions,
+      "An unchanged marker keeps its stored dimensions",
+    );
+  }
+  assert.deepEqual(triggerDimensions(trigger(0), [10, 50, 30]), [30, 50, 20]);
+  assert.deepEqual(triggerDimensions(trigger(1), [10, 30, 10]), [30, 50, 20]);
+  assert.deepEqual(triggerDimensions(trigger(3), [15, 60, 4]), [15, 60, 20]);
+}
+// Spawn cones stand on the stored position instead of sinking into the floor.
+{
+  const { geometry } = createSceneMarker(fixtureAsset({ kind: "spawn" }));
+  geometry.computeBoundingBox();
+  assert.equal(geometry.boundingBox!.min.y, 0);
+}
+assert.deepEqual(
+  placementScale({ callbacks: ["0x1511DF6C"], scale: [2, 3, 4] }),
+  [2, 2, 2],
+);
+assert.deepEqual(
+  placementScale({ callbacks: [], scale: [2, 3, 4] }),
+  [2, 3, 4],
+);
+assert(offAtStart({ model: "03-0000-00", initialState: 1, disabled: false }));
+assert(!offAtStart({ model: "03-0000-00", initialState: 0, disabled: false }));
+assert(offAtStart({ model: "", initialState: 0, disabled: true }));
+
+// Triggers off at start stay hidden unless asked for or selected.
+{
+  const on = { id: "trigger:1:0", type: 8, disabled: false },
+    off = { ...on, disabled: true },
+    layers = { trigger: true };
+  assert(triggerShown(on, { layers }, []));
+  assert(!triggerShown(off, { layers }, []));
+  assert(triggerShown(off, { layers }, [off.id]));
+  assert(
+    triggerShown(off, { layers: { ...layers, disabledTriggers: true } }, []),
+  );
+  assert(triggerShown(on, { layers, triggerKind: 8 }, []));
+  assert(!triggerShown(on, { layers, triggerKind: 0 }, []));
+  assert(triggerShown(on, { layers, triggerKind: 0 }, [on.id]));
+  assert(!triggerShown(on, { layers: {} }, [on.id]));
+}
+
+// Clicks select a trigger by its outline and pass through its middle.
+{
+  const marker = createSceneMarker(fixtureAsset({ kind: "trigger", shape: 2 }));
+  marker.scale.set(100, 100, 100);
+  marker.updateMatrixWorld(true);
+  const towards = (x: number, y: number) =>
+    new Ray(new Vector3(x, y, 1100), new Vector3(0, 0, -1));
+  assert.equal(outlineDistance(towards(0, 50), marker, 0.01), Infinity);
+  assert.equal(
+    Math.round(outlineDistance(towards(105, 50), marker, 0.01)),
+    1000,
   );
 }

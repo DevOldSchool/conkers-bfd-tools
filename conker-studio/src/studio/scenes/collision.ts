@@ -19,6 +19,12 @@ export function pickupRadius(row: Pick<Asset, "kind" | "callbacks">) {
   }
 }
 
+// 1511DF6C saves the stored X scale, then grows all three axes to it.
+export const placementScale = (row: Pick<Asset, "callbacks" | "scale">) =>
+  row.callbacks?.[0] === "0x1511DF6C"
+    ? [row.scale[0], row.scale[0], row.scale[0]]
+    : row.scale;
+
 export function pickupVolume(radius: number) {
   const geometry = new THREE.CylinderGeometry(radius, radius, radius * 2, 32);
   const color = 0x42ffab;
