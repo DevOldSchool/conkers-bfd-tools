@@ -78,7 +78,7 @@ Stage a compatible PNG, then call `build_preview` with the current source, proje
 
 ## Attach to a desktop
 
-Open the project in the main window, choose its name in the toolbar, then **Agent access (MCP)…**. The toolbar shows **MCP enabled** while access is on. Grant only the required capabilities and copy the private `--connect` argument into the local launcher. Use the same ROM and matching packs. Both the launcher and the desktop must allow a privileged operation. Switching projects, revoking access or quitting ends the grant.
+Open the project in the main window, then choose **Agent access (MCP)…** in **Settings**. The rail shows **Agent on** while access is on. Grant only the required capabilities and copy the private `--connect` argument into the local launcher. Use the same ROM and matching packs. Both the launcher and the desktop must allow a privileged operation. Switching projects, revoking access or quitting ends the grant.
 
 Call `catalog_open`, then `project_open`. Choose one returned window label for `view_selection`, `view_focus` or `view_capture`. Include the project context. For focus and capture supply the exact `id` and `space` from the requested workspace. Models is 0, Textures 1, Audio 2 and Scenes 3. Captures of visible model and scene viewports include camera and layer information. Keep the window visible until drawing finishes. Attached changes use the same recovery file and undo history as manual edits.
 

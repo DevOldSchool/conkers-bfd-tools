@@ -203,6 +203,8 @@ export class StudioController {
     | null = null;
   message = "";
   isError = false;
+  /** A dialog with more about the message, such as the changes just saved. */
+  messageLink: DialogName | null = null;
   failedAction: RetryableAction | null = null;
   private readonly actionsByError = new WeakMap<Error, RetryableAction>();
   // A dialog shows only what was reported after it opened.
@@ -314,9 +316,11 @@ export class StudioController {
         ? row.review?.name || modelViewer().title(row.key)
         : row?.label || "Missing asset";
   }
-  note(message: string) {
+  note(message: string, link: DialogName | null = null) {
+    this.messageLink = link;
     this.report(message, false);
-    this.timeout = setTimeout(this.dismissMessage, 5000);
+    // A message with a button stays long enough to reach it.
+    this.timeout = setTimeout(this.dismissMessage, link ? 12000 : 5000);
   }
   // Errors stay until dismissed, replaced by a later result, or the same
   // action succeeds.
@@ -335,6 +339,7 @@ export class StudioController {
   dismissMessage = () => {
     clearTimeout(this.timeout);
     this.message = "";
+    this.messageLink = null;
     this.isError = false;
     this.failedAction = null;
     this.update();
@@ -369,6 +374,7 @@ export class StudioController {
     this.issues.unshift(text);
     const failedAction =
       error instanceof Error ? this.actionsByError.get(error) : undefined;
+    this.messageLink = null;
     this.report(text, true, failedAction);
   };
   run = <T>(action: () => T) => {
@@ -409,6 +415,11 @@ export class StudioController {
     this.update();
   }
   go = (id: string) => this.run(() => this.navigate({ id }));
+  togglePin() {
+    this.pin = this.pin ? null : (this.selected?.id ?? null);
+    this.pinTab = "Metadata";
+    this.update();
+  }
   star(id: string) {
     const isStarred = this.favorites.has(id);
     this.favorites = new Set(

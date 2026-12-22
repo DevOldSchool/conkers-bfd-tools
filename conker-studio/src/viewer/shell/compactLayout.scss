@@ -44,7 +44,6 @@
 
 @media (max-height: 820px) {
   :root {
-    --top: 55px;
     --gap: 16px;
   }
 
@@ -232,33 +231,9 @@
 }
 
 @media (max-width: 1080px) {
-  :root {
-    --top: 56px;
-  }
-
   .studio:not(.zen .studio) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .utilities {
-    .labeled span,
-    .rule {
-      display: none;
-    }
-
-    .labeled {
-      width: 38px;
-      padding: 0;
-    }
-  }
-
-  #top {
-    padding-inline: 14px;
-
-    nav button {
-      padding-inline: 13px;
-    }
   }
 
   .gallery {

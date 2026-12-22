@@ -5,12 +5,11 @@ import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { sceneAction } from "../scenes/sceneEdit.ts";
 import { useState } from "react";
 import { spaces } from "../catalog.ts";
+import { altKey, primaryKey, shiftKey } from "../shortcutLabels.ts";
+import { handleStudioMenu } from "../shell/studioShortcuts.ts";
 
 export function CommandPaletteDialog() {
   const studio = useStudio();
-  const isMac = navigator.platform.startsWith("Mac");
-  const primary = isMac ? "⌘ " : "Ctrl+";
-  const altPrefix = isMac ? "⌥ " : "Alt+";
   const [query, setQuery] = useState("");
   type Action = [
     label: string,
@@ -22,32 +21,53 @@ export function CommandPaletteDialog() {
     if (studio.readOnly) return "Read only";
     return studio.session?.[step].length ? "" : "Nothing to " + step;
   };
+  // The menu ignores commands while a dialog is open.
+  const menuCommand = (action: string) => () => {
+    studio.open(null);
+    return handleStudioMenu(studio, action);
+  };
   const actions: Action[] = [
     ...spaces.map<Action>((key, i) => [
       key,
       () => studio.navigate({ space: i }),
-      primary + (i + 1),
+      primaryKey + (i + 1),
     ]),
-    ["Assets", () => studio.open("assets"), primary + "K"],
-    ["Open project", () => studio.switchProject("open"), primary + "O"],
-    ["Save", () => studio.save(), primary + "S"],
+    ["Assets", () => studio.open("assets"), primaryKey + "K"],
+    ["New project", menuCommand("new"), primaryKey + "N"],
+    ["Open project", () => studio.switchProject("open"), primaryKey + "O"],
+    ["Recent projects", menuCommand("recent")],
+    ["Save", () => studio.save(), primaryKey + "S"],
+    ["Save as", menuCommand("save-as"), primaryKey + shiftKey + "S"],
+    [
+      "Close project",
+      menuCommand("close-project"),
+      null,
+      studio.project ? "" : "No project open",
+    ],
+    ["Open ROM", menuCommand("open-rom")],
+    ["Texture packs", () => studio.open("packs")],
+    ["Export model", menuCommand("export"), primaryKey + "E"],
     [
       "Undo project change",
       () => studio.edit("undo"),
-      primary + "Z",
+      primaryKey + "Z",
       undoBlocker("undo"),
     ],
     [
       "Redo project change",
       () => studio.edit("redo"),
-      primary + (isMac ? "⇧ Z" : "Shift+Z"),
+      primaryKey + shiftKey + "Z",
       undoBlocker("redo"),
     ],
     ["Agent access (MCP)", () => studio.open("mcp")],
     ["Project changes", () => studio.open("changes")],
-    ["Settings", () => studio.open("layout"), primary + ","],
+    ["Settings", () => studio.open("layout"), primaryKey + ","],
     ["Problems & output", () => studio.open("issues")],
-    ["New view", () => studio.navigate({ duplicate: true })],
+    ["Show or hide library", menuCommand("toggle-library")],
+    ["Show or hide inspector", menuCommand("toggle-inspector")],
+    ["Switch light or dark theme", menuCommand("theme")],
+    ["Keyboard shortcuts", menuCommand("shortcuts")],
+    ["New view", () => studio.navigate({ duplicate: true }), primaryKey + "T"],
     [
       "Close view",
       () => {
@@ -71,7 +91,7 @@ export function CommandPaletteDialog() {
         studio.open(null);
         studio.navigation.navigateHistory("back");
       },
-      altPrefix + "←",
+      altKey + "←",
       !studio.navigation.history.back.length ? "No earlier view" : "",
     ],
     [
@@ -80,7 +100,7 @@ export function CommandPaletteDialog() {
         studio.open(null);
         studio.navigation.navigateHistory("forward");
       },
-      altPrefix + "→",
+      altKey + "→",
       !studio.navigation.history.forward.length ? "No next view" : "",
     ],
   ];
@@ -93,12 +113,13 @@ export function CommandPaletteDialog() {
         studio.navigation.moveTab(studio.tab.uid, tabIndex + direction);
         studio.open(null);
       },
-      altPrefix + (isMac ? "⇧ " : "Shift+") + (direction < 0 ? "←" : "→"),
+      altKey + shiftKey + (direction < 0 ? "←" : "→"),
       !tabs[tabIndex + direction] ? "At edge" : "",
     ]);
   }
 
   if (studio.newWindow) {
+    actions.push(["Open view in new window", () => studio.newWindow()]);
     actions.push([
       "Move view to new window",
       async () => {

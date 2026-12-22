@@ -28,3 +28,11 @@
     flex: 1;
   }
 }
+
+.control-row > .asset-thumbnail {
+  overflow: hidden;
+
+  img {
+    object-fit: contain;
+  }
+}

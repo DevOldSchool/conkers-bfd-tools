@@ -1,6 +1,6 @@
 .inspector-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, 1fr) auto;
   gap: 4px;
 
   .studio-button {
@@ -8,15 +8,20 @@
     padding: 3px 1px;
     min-height: 28px;
   }
+
+  .pin-button {
+    grid-area: 1/4;
+    padding-inline: 8px;
+  }
 }
 
 .pinned-inspector {
   position: fixed;
   z-index: 12;
   width: min(340px, 42vw);
-  top: 100px;
+  top: 56px;
   right: 12px;
-  max-height: calc(100% - 145px);
+  max-height: calc(100% - 68px);
   border-radius: 9px;
   border: 1px solid var(--line2);
   box-shadow: 0 8px 34px #0006;

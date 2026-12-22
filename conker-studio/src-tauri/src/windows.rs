@@ -32,6 +32,20 @@ pub fn request_close(app: &tauri::AppHandle) -> bool {
         .is_ok()
         || dirty
 }
+// Project names come from project files, so keep the title to one short line.
+fn clean_title(title: &str) -> String {
+    title
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(120)
+        .collect()
+}
+#[tauri::command]
+pub fn set_title(window: tauri::Window, title: String) -> Result<(), String> {
+    window
+        .set_title(&clean_title(&title))
+        .map_err(|error| error.to_string())
+}
 #[tauri::command]
 pub fn join_views(window: tauri::Window, views: State<Views>, channel: Channel<Value>) -> String {
     let label = window.label().to_owned();
@@ -175,5 +189,16 @@ pub fn recover_views(window: tauri::Window) -> Result<(), String> {
         Ok(())
     } else {
         Err(errors.join(", "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_title;
+
+    #[test]
+    fn title_stays_on_one_short_line() {
+        assert_eq!(clean_title("Bee\n swap · Edited"), "Bee swap · Edited");
+        assert_eq!(clean_title(&"é".repeat(400)).chars().count(), 120);
     }
 }

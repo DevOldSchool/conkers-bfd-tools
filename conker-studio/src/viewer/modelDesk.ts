@@ -3,6 +3,7 @@ import { chooseViewerSources } from "./catalog/catalogSelection.ts";
 import { modelName } from "./catalog/modelLabels.ts";
 import { selectModel, selectModelPart } from "./catalog/modelSelection.ts";
 import { showModelExportDialog } from "./dialogs/ModelExportDialog.ts";
+import { showViewerHelp } from "./dialogs/ViewerHelpDialog.ts";
 import { refreshInspector } from "./inspector/ModelInspector.ts";
 import { pausePlayback, selectAnimationClip } from "./playback/clipPlayback.ts";
 import { seekFrame } from "./playback/frameNavigation.ts";
@@ -15,7 +16,11 @@ import {
 } from "./rendering/modelLoader.ts";
 import { scheduleViewportRender } from "./rendering/renderViewport.ts";
 import { drawSoftwareMesh } from "./rendering/softwareRenderer.ts";
-import { recallView, viewSnapshot } from "./reviews/SavedViewsDialog.ts";
+import {
+  recallView,
+  showSavedViewsDialog,
+  viewSnapshot,
+} from "./reviews/SavedViewsDialog.ts";
 import { reviewState } from "./reviews/reviewState.ts";
 import {
   finishPanelDrag,
@@ -24,9 +29,14 @@ import {
   resetLayout,
   savePanelSizes,
 } from "./shell/ResizablePanels.ts";
-import { renderViewerLayout, switchViewerPage } from "./shell/ViewerLayout.ts";
+import {
+  renderViewerLayout,
+  switchViewerPage,
+  togglePanels,
+  toggleTheme,
+} from "./shell/ViewerLayout.ts";
 import { modelCache, textureCache } from "./state/viewerCatalog.ts";
-import { viewerState } from "./state/viewerState.ts";
+import { viewerState, views } from "./state/viewerState.ts";
 import { showNotice } from "./ui/ViewerNotice.ts";
 import type { SavedViewerView, ViewerModel } from "./viewerTypes.ts";
 import { makeCamera } from "./viewport/CameraControls.ts";
@@ -77,7 +87,7 @@ function createModelDesk() {
     capture() {
       pausePlayback();
       const pane = document.querySelector("#desk .scene canvas");
-      if (!pane) throw Error("Select Studio, Compare or Animation first");
+      if (!pane) throw Error("Select Model, Compare or Animation first");
       // Re-render and encode in one callback, before WebGL discards its buffer.
       return new Promise<string>((resolve, reject) => {
         const old = window.nativeViewer.draw;
@@ -167,7 +177,12 @@ function createModelDesk() {
     refreshInspector,
     library: () => chooseViewerSources(),
     title: (id: string) => modelName(id),
-    animation: () => switchViewerPage("animation"),
+    pages: views.map(([page, label]) => ({ page, label })),
+    show: (page: string) => switchViewerPage(page),
+    savedViews: () => showSavedViewsDialog(),
+    help: () => showViewerHelp(),
+    toggleTheme,
+    togglePanels,
     export: () => showModelExportDialog(),
     mesh: (id: string) => loadViewerModel(id),
     hd: (model: ViewerModel) => loadHighResolutionTextures(model),

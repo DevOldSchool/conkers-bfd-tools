@@ -473,6 +473,7 @@ fn main() {
             agents::grant_agent,
             agents::agent_reply,
             windows::open_view,
+            windows::set_title,
             windows::join_views,
             windows::post_view,
             windows::recover_views,

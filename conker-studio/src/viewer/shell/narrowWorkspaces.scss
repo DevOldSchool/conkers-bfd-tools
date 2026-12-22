@@ -229,36 +229,6 @@
 }
 
 @media (max-width: 540px) {
-  :root {
-    --top: 52px;
-  }
-
-  #top {
-    grid-template-columns: 1fr auto;
-    padding-inline: 6px;
-
-    nav {
-      justify-self: start;
-      gap: 0;
-
-      button {
-        font-weight: 545;
-        gap: 4px;
-        padding-inline: 9px;
-      }
-    }
-
-    nav button svg,
-    .brand {
-      display: none;
-    }
-
-    nav button[aria-current]::after {
-      left: 6px;
-      right: 6px;
-    }
-  }
-
   .compareTop {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 10px;
@@ -503,10 +473,6 @@
     font-size: 13px;
   }
 
-  .brand > span {
-    display: none;
-  }
-
   body {
     min-height: 630px;
     overflow-y: auto;
@@ -530,18 +496,6 @@
 }
 
 @media (max-width: 375px) {
-  #top {
-    nav button {
-      font-size: 12px;
-      padding-inline: 7px;
-    }
-
-    .utilities button {
-      width: 31px;
-      min-width: 30px;
-    }
-  }
-
   .stageTop .meta > span:last-child {
     display: none;
   }

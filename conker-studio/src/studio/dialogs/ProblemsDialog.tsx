@@ -19,7 +19,7 @@ export function ProblemsDialog() {
         {studio.catalog.list.length}
       </PropertyRow>
       <PropertyRow label="Project revision">
-        {studio.revision ?? "Browsing"}
+        {studio.revision ?? "No project"}
       </PropertyRow>
     </>
   );

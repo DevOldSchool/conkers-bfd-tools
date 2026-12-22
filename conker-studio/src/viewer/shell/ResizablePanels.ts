@@ -550,18 +550,19 @@ function bindPanelEvents() {
     }
   });
   window.addEventListener("blur", () => finishPanelDrag(true));
-  window.addEventListener("resize", () => {
+  // The Studio frame also resizes the viewer, and hides it in other workspaces.
+  new ResizeObserver(() => {
     if (panelLayout.drag) finishPanelDrag(true);
     cancelAnimationFrame(panelLayout.resize);
     panelLayout.resize = requestAnimationFrame(() => {
-      if (viewerState.model) {
+      if (viewerState.model && $("#desk").clientWidth) {
         mountPanels();
         updateRuler();
         scheduleViewportRender();
         drawTextureMap();
       }
     });
-  });
+  }).observe($("#desk"));
 }
 
 export {

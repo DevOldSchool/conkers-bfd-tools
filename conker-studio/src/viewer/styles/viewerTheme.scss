@@ -32,7 +32,6 @@
   --rule: #41464e;
   --left: clamp(260px, 19.5vw, 320px);
   --right: clamp(268px, 20.6vw, 334px);
-  --top: 64px;
   --sans:
     -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
   --mono: "SFMono-Regular", Menlo, Consolas, monospace;
@@ -97,7 +96,7 @@ body {
 
 body {
   display: grid;
-  grid-template-rows: var(--top) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
 }
 

@@ -1,0 +1,4 @@
+// The viewer draws the other playback controls. Place this one before them.
+.event-audio-toggle {
+  order: -1;
+}

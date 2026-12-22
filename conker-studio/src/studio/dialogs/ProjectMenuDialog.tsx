@@ -19,7 +19,7 @@ export function ProjectMenuDialog() {
   const studio = useStudio();
   return (
     <>
-      <h3>{studio.project?.name || "Browsing ROM"}</h3>
+      <h3>{studio.project?.name || "No project open"}</h3>
       {studio.path && studio.project && <p>{studio.path}</p>}
       <div className="control-row">
         <Button icon="Plus" onClick={() => studio.switchProject("create")}>
@@ -85,7 +85,7 @@ export function ProjectMenuDialog() {
           modelViewer().library();
         }}
       >
-        ROM & HD pack…
+        Open ROM…
       </Button>
       <Button onClick={() => studio.open("mcp")}>Agent access (MCP)…</Button>
       <Button onClick={() => studio.open("layout")}>Settings</Button>

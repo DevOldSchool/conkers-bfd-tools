@@ -44,7 +44,7 @@ export function BuilderLeft() {
   return (
     <>
       <h4>Shared project</h4>
-      <h2>{project?.name || "Browsing ROM"}</h2>
+      <h2>{project?.name || "No project open"}</h2>
       <PropertyRow label="Source">US retail</PropertyRow>
       {config && (
         <>

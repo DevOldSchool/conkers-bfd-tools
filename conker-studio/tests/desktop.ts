@@ -61,6 +61,8 @@ try {
         switch (name) {
           case "report":
             return 0;
+          case "set_title":
+            return;
           case "sources":
             return { rom: "fixture.z64", original: true };
           case "catalog":
@@ -156,7 +158,7 @@ try {
     return { ...frame, center, distance };
   };
   await page.goto(origin);
-  await page.locator(".workspace-navigation").waitFor();
+  await page.locator(".workspace-rail").waitFor();
   assert.equal(
     await page.evaluate(() => studio.catalog.list.length),
     catalog.list.length,
@@ -275,21 +277,20 @@ try {
   );
   await page.keyboard.press("Escape");
   await credits.waitFor({ state: "hidden" });
-  // The embedded model tools use Studio's compact row. Keep all four
-  // modes and their actions accessible at the desktop minimum width.
-  const toolbar = page.locator("#top");
-  await toolbar.locator("nav button[aria-current]").waitFor();
-  assert.deepEqual(await toolbar.locator("nav button").allTextContents(), [
+  // One bar holds the four model pages and their actions. It must fit without
+  // scrolling at the desktop minimum width.
+  const viewBar = page.locator(".view-bar");
+  const modes = viewBar.locator(".segmented-control button");
+  assert.deepEqual(await modes.allTextContents(), [
     "Gallery",
-    "Studio",
+    "Model",
     "Animation",
     "Compare",
   ]);
-  assert.equal(await toolbar.locator(".brand").isVisible(), false);
   for (const width of [1500, 760]) {
     await page.setViewportSize({ width, height: 960 });
     assert(
-      await toolbar.evaluate(
+      await viewBar.evaluate(
         (element) =>
           element.scrollWidth <= element.clientWidth &&
           (element as HTMLElement).offsetHeight === 44,
@@ -297,11 +298,25 @@ try {
     );
   }
   await page.setViewportSize({ width: 1500, height: 960 });
-  await toolbar.locator("nav button").first().focus();
+  await modes.first().focus();
   await page.keyboard.press("Tab");
-  assert.equal(
-    await page.evaluate(() => document.activeElement?.getAttribute("data-do")),
-    "view:studio",
+  assert(
+    await modes
+      .nth(1)
+      .evaluate((element) => element === document.activeElement),
+  );
+  // A lone view needs no tabs, and an untroubled session no status.
+  assert.equal(await page.locator(".workspace-tabs").count(), 0);
+  assert.equal(await page.locator(".workspace-rail > button").count(), 0);
+  assert.equal(await page.title(), "Conker Studio");
+  const related = page.getByRole("button", { name: "Related", exact: true });
+  await related.click();
+  assert.equal(await related.getAttribute("aria-expanded"), "true");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  assert.equal(await related.getAttribute("aria-expanded"), "false");
+  assert(
+    await related.evaluate((element) => element === document.activeElement),
   );
   for (const workspace of ["Textures", "Audio"]) {
     await click(workspace);
@@ -359,6 +374,7 @@ try {
     .getByLabel("Search all assets")
     .fill("route:01-0000-00:bank02_entry_0000_pair_0277_anim_0312");
   await page.keyboard.press("Enter");
+  await related.click();
   await click(/^Events ·/);
   await click("Open sound 1598");
   await wait(() => studio.row?.id === "sound:1598");
@@ -642,7 +658,10 @@ try {
       saved,
     );
   }
+  const showsTriggers = () => page.evaluate(() => !!studio.tab.layers.trigger);
+  assert.equal(await showsTriggers(), false, "Triggers start hidden");
   await page.evaluate(() => studio.go("trigger:1:0"));
+  assert(await showsTriggers(), "Opening a trigger shows its layer");
   const angle = page
     .locator(".workspace-inspector .property-row")
     .filter({ hasText: "Angles Y" })
@@ -840,6 +859,7 @@ try {
   for (let i = 0; i < 2; i++) {
     await click("Model · 03-0003-00");
     await wait(() => !studio.restoring && studio.row?.key === "03-0003-00");
+    await related.click();
     await click("Texture");
     await wait(() => studio.space === 1);
     assert.equal(
@@ -892,6 +912,7 @@ try {
   await page.getByLabel("Position X", { exact: true }).fill("310");
   await page.keyboard.press("Tab");
   await wait(() => studio.revision === 2 && !studio.busy);
+  await wait(() => document.title.endsWith(" · Edited"));
   const focused = () =>
     page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
   assert.equal(await focused(), "Position Y");
@@ -932,6 +953,10 @@ try {
     window.rejectSnapshot = false;
     return studio.save();
   });
+  assert.doesNotMatch(await page.title(), /Edited/);
+  await click("View project changes");
+  await page.getByRole("dialog", { name: "Project changes" }).waitFor();
+  await page.keyboard.press("Escape");
   await click("Build package…");
   await wait(() => window.artifact && !studio.job);
   const artifact = await page.evaluate(() => window.artifact);
@@ -970,6 +995,8 @@ try {
   await page.evaluate(() => {
     const readTexture = window.modelDesk.texture;
     window.modelDesk.texture = async (key) => {
+      // Visible rows load in any order. The open texture is not under test.
+      if (key === studio.selected?.image) return readTexture(key);
       window.modelDesk.texture = readTexture;
       throw Error("Unavailable thumbnail for " + key);
     };
@@ -987,7 +1014,7 @@ try {
   await page.getByLabel("Texture category").selectOption("Materials");
 
   const originalTab = await page.evaluate(() => studio.tab.uid);
-  await click("New view");
+  await nativeMenu("new-view");
   const activeTab = page.locator('.workspace-tabs [aria-pressed="true"]');
   assert.notEqual(await page.evaluate(() => studio.tab.uid), originalTab);
   await activeTab.press("Alt+Shift+ArrowLeft");
@@ -1002,6 +1029,7 @@ try {
   );
   await click("Close view");
   assert.equal(await page.evaluate(() => studio.tab.uid), originalTab);
+  assert.equal(await page.locator(".workspace-tabs").count(), 0);
   const zoom = () => page.evaluate(() => studio.tab.zoom);
   const initialZoom = await zoom();
   await page
@@ -1264,7 +1292,7 @@ try {
   await exportDialog.locator("#clipOptions").waitFor();
   await page.keyboard.press("Escape");
   await exportDialog.waitFor({ state: "hidden" });
-  await page.evaluate(() => window.modelDesk.animation());
+  await page.evaluate(() => window.modelDesk.show("animation"));
   async function checkRail(selector: string, button: string, index: number) {
     const rail = page.locator("#desk " + selector),
       rows = rail.locator(button);
@@ -1290,7 +1318,7 @@ try {
   }
   await checkRail(".animationClipList", ".animationResult", 35);
   await checkRail(".jointList", ".jointRow", 20);
-  await page.locator('[data-do="view:studio"]:visible').first().click();
+  await click("Model");
   await checkRail(".catalog .results", ".row", 35);
   assert.equal(loads, 1);
   const warm = Date.now();
@@ -1302,8 +1330,15 @@ try {
   await preferences.getByLabel("Movement speed").press("ArrowLeft");
   await preferences.getByLabel("Mouse sensitivity").press("ArrowRight");
   await page.keyboard.press("Escape");
+  const theme = () =>
+    page.evaluate(() => document.documentElement.dataset.theme);
+  assert.equal(await theme(), "dark");
+  await nativeMenu("theme");
   await page.reload();
-  await page.locator(".workspace-navigation").waitFor();
+  await page.locator(".workspace-rail").waitFor();
+  assert.equal(await theme(), "light", "The theme survives a restart");
+  await nativeMenu("theme");
+  assert.equal(await theme(), "dark");
   assert.deepEqual(
     await page.evaluate(() => [
       studio.sceneDefault,

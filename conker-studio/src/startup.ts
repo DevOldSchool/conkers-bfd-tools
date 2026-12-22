@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { select, readCatalog, type Catalog } from "./sources/catalog";
+import { restoreTheme } from "./viewer/shell/theme.ts";
 const report = (message: unknown) =>
   invoke<number>("report", { message: JSON.stringify(message) });
 window.addEventListener("error", (event) =>
@@ -8,6 +9,7 @@ window.addEventListener("error", (event) =>
 window.addEventListener("unhandledrejection", (event) =>
   report(String(event.reason)),
 );
+restoreTheme();
 
 window.addEventListener("studio-menu", (event) => {
   if (!(event instanceof CustomEvent)) return;

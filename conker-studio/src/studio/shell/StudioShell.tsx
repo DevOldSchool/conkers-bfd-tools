@@ -3,10 +3,13 @@ import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { StudioController } from "../controller/StudioController.ts";
 import { Inspector } from "./Inspector.tsx";
 import { StudioDialog } from "../dialogs/StudioDialog.tsx";
-import { StudioStatusBar } from "./StudioStatusBar.tsx";
-import { StudioNavigation } from "./StudioNavigation.tsx";
+import { StudioMessage } from "./StudioMessage.tsx";
+import { ViewBar } from "./ViewBar.tsx";
+import { WorkspaceRail } from "./WorkspaceRail.tsx";
 import { WorkspaceLayout } from "./WorkspaceLayout.tsx";
 import { AnimationEventMarkers } from "../models/AnimationEventMarkers.tsx";
+import { EventAudioToggle } from "../models/EventAudioToggle.tsx";
+import { useWindowTitle } from "./useWindowTitle.ts";
 
 export function StudioShell({
   studio,
@@ -21,6 +24,7 @@ export function StudioShell({
     ready();
   }, [ready]);
   useSyncExternalStore(studio.subscribe, studio.snapshot);
+  useWindowTitle(studio);
   if (studio.panel)
     return (
       <StudioContext.Provider value={studio}>
@@ -32,7 +36,8 @@ export function StudioShell({
   return (
     <StudioContext.Provider value={studio}>
       <div className="studio-ui studio-frame">
-        <StudioNavigation />
+        <WorkspaceRail />
+        <ViewBar />
         {studio.space !== 0 && <WorkspaceLayout key={studio.tab.uid} />}
         {studio.pin && (
           <aside className="pinned-inspector">
@@ -42,7 +47,8 @@ export function StudioShell({
         {studio.space === 0 && studio.tab.page === "animation" && (
           <AnimationEventMarkers />
         )}
-        <StudioStatusBar />
+        {studio.space === 0 && <EventAudioToggle />}
+        <StudioMessage />
         {(studio.modal || studio.prompt) && (
           <StudioDialog key={studio.prompt?.type || studio.modal} />
         )}

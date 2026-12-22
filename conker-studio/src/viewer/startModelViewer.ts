@@ -2,7 +2,9 @@ import { chooseViewerSources } from "./catalog/catalogSelection.ts";
 import { selectModel } from "./catalog/modelSelection.ts";
 import { createModelDesk } from "./modelDesk.ts";
 import { benchmarkViewer, showLoadTime } from "./rendering/viewerBenchmark.ts";
-import { renderViewerHeader } from "./shell/ViewerHeader.ts";
+import { scheduleViewportRender } from "./rendering/renderViewport.ts";
+import { applyPageState } from "./shell/ViewerLayout.ts";
+import { followTheme } from "./shell/theme.ts";
 import { bindViewerEvents } from "./shell/viewerEvents.ts";
 import { restoreWorkspace } from "./shell/workspaceActions.ts";
 import {
@@ -15,7 +17,7 @@ import { $ } from "./ui/viewerControls.ts";
 import type { ViewerCatalog } from "./viewerTypes.ts";
 
 async function initializeModelLibrary() {
-  renderViewerHeader();
+  applyPageState();
   $("#desk").innerHTML =
     '<div class="preparing">Preparing the model library…</div>';
   await selectModel(
@@ -43,6 +45,7 @@ function startModelViewer(data: ViewerCatalog) {
   setCatalog(data);
   window.modelDesk = createModelDesk();
   bindViewerEvents();
+  followTheme(scheduleViewportRender);
   initializeModelLibrary().then(async () => {
     if (window.suiteReady) await window.suiteReady;
     showLoadTime(initialCatalog);

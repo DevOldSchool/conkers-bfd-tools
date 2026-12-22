@@ -10,11 +10,12 @@ const scytheCharacterId = "01-0112-00",
 const isBlade = (id: string, part: MeshPart) =>
   (id === scytheCharacterId || id === scythePropId) && part.texture === 1693;
 
+// Saved views and launch links store the first name, so it stays as it is.
 const views = [
-  ["gallery", "Gallery", "gallery"],
-  ["studio", "Studio", "cube"],
-  ["animation", "Animation", "film"],
-  ["compare", "Compare", "compare"],
+  ["gallery", "Gallery"],
+  ["studio", "Model"],
+  ["animation", "Animation"],
+  ["compare", "Compare"],
 ];
 const launchOptions = new URLSearchParams(globalThis.location?.hash.slice(1));
 
@@ -22,7 +23,6 @@ const viewerState = {
   page: views.some(([view]) => launchOptions.get("view") === view)
     ? launchOptions.get("view")!
     : "studio",
-  theme: launchOptions.get("theme") === "light" ? "light" : "dark",
   id: scytheCharacterId,
   model: null as ViewerModel | null,
   clip: null as AnimationClip | null,

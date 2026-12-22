@@ -5,7 +5,6 @@ import {
   redrawCatalog,
   renderModelResults,
 } from "../catalog/ModelLibrary.ts";
-import { chooseViewerSources } from "../catalog/catalogSelection.ts";
 import { allModelIds, matchingModelIds } from "../catalog/modelSearch.ts";
 import {
   selectModel,
@@ -17,10 +16,7 @@ import {
   optionInfo,
 } from "../comparison/ModelComparison.ts";
 import { showCameraDialog } from "../dialogs/CameraDialog.ts";
-import {
-  showModelExportDialog,
-  writeExport,
-} from "../dialogs/ModelExportDialog.ts";
+import { writeExport } from "../dialogs/ModelExportDialog.ts";
 import { showSelectionDialog } from "../dialogs/SelectionDialog.ts";
 import {
   closeViewerDialog,
@@ -28,7 +24,6 @@ import {
   openViewerDialog,
   viewerDialog,
 } from "../dialogs/ViewerDialog.ts";
-import { showViewerHelp } from "../dialogs/ViewerHelpDialog.ts";
 import {
   modelInspector,
   refreshInspector,
@@ -43,8 +38,11 @@ import { announce, showNotice } from "../ui/ViewerNotice.ts";
 import { $, $$, formatNumber } from "../ui/viewerControls.ts";
 import { setCamera, setGrid, setLens } from "../viewport/CameraControls.ts";
 import { resetLayout } from "./ResizablePanels.ts";
-import { renderViewerHeader } from "./ViewerHeader.ts";
-import { renderViewerLayout, switchViewerPage } from "./ViewerLayout.ts";
+import {
+  renderViewerLayout,
+  switchViewerPage,
+  togglePanels,
+} from "./ViewerLayout.ts";
 import { compactLayout } from "./compactLayout.ts";
 import { searchChange } from "./viewerEvents.ts";
 import { handleWorkspaceCommand } from "./workspaceActions.ts";
@@ -92,31 +90,14 @@ function executeViewerCommand(command: string) {
       openViewerDialog("Inspector", modelInspector(), "inspectorDialog");
       drawTextureMap();
       break;
-    case "exportModel":
-      showModelExportDialog();
-      break;
     case "writeExport":
       writeExport(value);
       break;
-    case "library":
-      chooseViewerSources();
-      break;
-
     case "close":
       closeViewerDialog();
       break;
-    case "help":
-      showViewerHelp();
-      break;
     case "resetPanels":
       resetLayout();
-      break;
-    case "theme":
-      viewerState.theme = viewerState.theme === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = viewerState.theme;
-      renderViewerHeader();
-      $("[data-do=theme]")?.focus({ preventScroll: true });
-      scheduleViewportRender();
       break;
     case "star":
       toggleFavoriteModel(value);
@@ -280,8 +261,7 @@ function executeViewerCommand(command: string) {
       setLens(!viewerState.perspective);
       break;
     case "focus":
-      viewerState.focus = !viewerState.focus;
-      renderViewerLayout();
+      togglePanels();
       break;
     case "camera":
       showCameraDialog();

@@ -11,12 +11,14 @@
   @include meta.load-css("../components/Icon/Icon");
 }
 
-@include meta.load-css("shell/StudioNavigation");
+@include meta.load-css("shell/ViewBar");
 
 .studio-ui {
   @include meta.load-css("../components/SegmentedControl/SegmentedControl");
   @include meta.load-css("shell/WorkspaceTabs");
-  @include meta.load-css("shell/NavigationButtons");
+  @include meta.load-css("shell/WorkspaceRail");
+  @include meta.load-css("shell/StudioMessage");
+  @include meta.load-css("models/RelatedMenu");
   .flexible-spacer {
     flex: 1;
   }
@@ -61,6 +63,7 @@
   @include meta.load-css("../components/PropertyRow/PropertyRow");
   @include meta.load-css("../components/NumberField/NumberField");
   @include meta.load-css("shell/Inspector");
+  @include meta.load-css("inspector/HistoryButtons");
 }
 @include meta.load-css("textures/ImagePanel");
 @include meta.load-css("textures/Textures");
@@ -82,6 +85,7 @@
 @include meta.load-css("shell/StudioFailure");
 
 @include meta.load-css("models/AnimationEventMarkers");
+@include meta.load-css("models/EventAudioToggle");
 
 @include meta.load-css("ui/responsive");
 
@@ -97,8 +101,6 @@
   @include meta.load-css("dialogs/AssetSearchDialog");
 }
 
-@include meta.load-css("shell/CompactNavigation");
-
 .studio-ui {
   @include meta.load-css("textures/compare");
 }
@@ -110,5 +112,3 @@
 
   @include meta.load-css("scenes/observedBranches");
 }
-
-@include meta.load-css("models/viewerLayout");
