@@ -283,15 +283,18 @@ try {
   );
   for (const workspace of ["Textures", "Audio"]) {
     await click(workspace);
-    const first = page.locator(".asset-library .asset-row").first();
-    await first.waitFor();
-    assert.equal(
-      await first.getAttribute("aria-pressed"),
-      "true",
-      workspace + " should open on the first visible asset",
+    const selected = page.locator(
+      '.asset-library .asset-row[aria-pressed="true"]',
+    );
+    await selected.waitFor();
+    assert(
+      await selected.isVisible(),
+      workspace + " should open on an asset shown in its library",
     );
     console.log(workspace, await page.evaluate(() => studio.row?.label));
   }
+  // The first sound in the US ROM has no sample, so Audio skips it.
+  await page.getByRole("button", { name: "Play range" }).waitFor();
   await click("Models");
   await wait(() => studio.space === 0 && !studio.restoring);
   await nativeMenu("settings");
@@ -899,7 +902,7 @@ try {
   });
   await click("Textures");
   const fallbackRow = page
-    .locator(".asset-library .asset-row")
+    .locator(".asset-library .asset-row:not(.open-asset)")
     .filter({
       has: page.locator(".asset-thumbnail .studio-icon"),
     })
@@ -940,7 +943,7 @@ try {
   const list = page.locator(".asset-library");
   async function checkLibrary() {
     await click(/^Show more/);
-    const rows = list.locator(".asset-row");
+    const rows = list.locator(".asset-row:not(.open-asset)");
     await rows
       .nth(112)
       .evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -1005,7 +1008,7 @@ try {
   }
   await page.getByLabel("Replacement status").selectOption("");
   await page.getByLabel("Texture category").selectOption("Fonts");
-  await list.locator(".asset-row").first().click();
+  await list.locator(".asset-row:not(.open-asset)").first().click();
   await page
     .getByText(/No pack key/)
     .first()

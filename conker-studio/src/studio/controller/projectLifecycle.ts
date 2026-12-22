@@ -32,6 +32,7 @@ const projectFile = <T = void>(action: string, args: object | null = {}) =>
 
 interface ActivatedProject {
   readOnly: boolean;
+  readOnlyReason?: string | null;
   // File name of recovery work that was set aside.
   kept?: string | null;
 }
@@ -220,7 +221,7 @@ export function createProjectLifecycle(studio: StudioController) {
       if (!revisions) return false;
       const { saved, hasUnusedRecovery, problem } = revisions;
       const disk = { handle: selected.handle, expected: selected.expected };
-      const { readOnly, kept } = await activateProject(
+      const { readOnly, readOnlyReason, kept } = await activateProject(
         disk,
         hasUnusedRecovery,
         isDiscarding,
@@ -242,7 +243,11 @@ export function createProjectLifecycle(studio: StudioController) {
         Object.values(studio.edited).some((v) => v.kind === "mesh");
       if (current !== saved && !readOnly) await persistProject("snapshot");
       studio.publish?.();
-      if (readOnly) studio.note("Read only • Another editor owns this project");
+      if (readOnly)
+        studio.note(
+          "Read only • " +
+            (readOnlyReason ?? "Another editor owns this project"),
+        );
       if (studio.cat.layers.missing.length)
         studio.note(
           "Project pack unavailable • Preview uses the next available layer",

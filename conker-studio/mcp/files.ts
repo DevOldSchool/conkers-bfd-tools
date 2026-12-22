@@ -168,8 +168,8 @@ async function protectSources(
     );
   }
 }
-// The native writer reports every failure to take its lock as BUSY, including a
-// folder or lock file it may not write.
+// Name the permission problem before starting the native writer, whose own
+// message covers only the lock file.
 async function requireWritable(project: string) {
   for (const file of [path.dirname(project), project + ".session"])
     await fs.access(file, fs.constants.W_OK).catch((error: unknown) => {

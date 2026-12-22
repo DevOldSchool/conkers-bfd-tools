@@ -30,9 +30,9 @@ export function AssetLibrary() {
     isSelectionHidden =
       selected?.space === c.space &&
       !rows.slice(0, t.listLimit).some((r) => r.id === selected.id);
-  const assetRow = (r: Asset) => (
+  const assetRow = (r: Asset, isPinned = false) => (
     <Button
-      className="asset-row"
+      className={"asset-row" + (isPinned ? " open-asset" : "")}
       key={r.id}
       active={t.id === r.id}
       onClick={() => c.go(r.id)}
@@ -118,7 +118,7 @@ export function AssetLibrary() {
       {isSelectionHidden && (
         <>
           <small>Open now</small>
-          {assetRow(selected)}
+          {assetRow(selected, true)}
           <small>Results</small>
         </>
       )}
@@ -128,7 +128,7 @@ export function AssetLibrary() {
           onChange: (listLimit) => c.set({ listLimit }),
         }}
         rows={rows}
-        render={assetRow}
+        render={(r) => assetRow(r)}
       />
     </>
   );
