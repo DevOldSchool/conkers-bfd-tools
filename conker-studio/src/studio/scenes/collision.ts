@@ -24,6 +24,17 @@ export const placementScale = (row: Pick<Asset, "callbacks" | "scale">) =>
   row.callbacks?.[0] === "0x1511DF6C"
     ? [row.scale[0], row.scale[0], row.scale[0]]
     : row.scale;
+// Turn a dragged scale back into a stored one. Where the game uses only X, any
+// handle resizes the whole model.
+export function draggedScale(
+  row: Pick<Asset, "callbacks" | "scale">,
+  scale: number[],
+) {
+  const before = placementScale(row);
+  if (before === row.scale) return scale;
+  const size = scale.find((value, axis) => value !== before[axis]) ?? before[0];
+  return [size, size, size];
+}
 
 export function pickupVolume(radius: number) {
   const geometry = new THREE.CylinderGeometry(radius, radius, radius * 2, 32);

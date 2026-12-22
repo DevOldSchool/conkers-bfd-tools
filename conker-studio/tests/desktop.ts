@@ -1,5 +1,7 @@
 import type { PosedGeometry, ViewerCanvas } from "../src/viewer/viewerTypes.ts";
 import { pickupRadius } from "../src/studio/scenes/collision.ts";
+import { triggerOrientation } from "../src/studio/scenes/volumes.ts";
+import { PerspectiveCamera, Vector3 } from "three";
 declare const studio: import("../src/studio/controller/StudioController.ts").StudioController;
 import { displayText } from "../src/studio/audio/dialogue.ts";
 // Release-webview integration test. Chromium intercepts all requests locally.
@@ -1366,6 +1368,102 @@ try {
     [1, 1, 1],
   );
   await page.keyboard.press("Escape");
+  // Drag each resize handle and read back the stored numbers it changed.
+  async function dragHandle(id: string, axis: number) {
+    await page.evaluate((id) => studio.go(id), id);
+    await waitForScene();
+    await page.evaluate(() => {
+      const row = studio.row!;
+      studio.set({
+        edit: true,
+        tool: "scale",
+        layers: { [row.kind]: true },
+        center: [...row.position],
+        distance: 1500,
+        angle: 0.7,
+        tilt: 0.5,
+        // Toggling the grid redraws the view with the new camera.
+        grid: !studio.tab.grid,
+      });
+    });
+    await waitForScene();
+    const row = catalog.get(id),
+      box = await page.getByLabel("Scene viewport").boundingBox();
+    assert(box);
+    const pivot = new Vector3(...row.position),
+      camera = new PerspectiveCamera(45, box.width / box.height, 1, 120000);
+    camera.position
+      .setFromSphericalCoords(1500, Math.PI / 2 - 0.5, 0.7)
+      .add(pivot);
+    camera.lookAt(pivot);
+    camera.updateMatrixWorld();
+    const direction = new Vector3().setComponent(axis, 1);
+    if (row.kind === "trigger") direction.applyEuler(triggerOrientation(row));
+    // TransformControls keeps its handles one size on screen.
+    const size = (1500 * 1.9 * Math.tan(Math.PI / 8) * 0.72) / 4;
+    const screen = (reach: number) => {
+      const point = direction
+        .clone()
+        .multiplyScalar(size * reach)
+        .add(pivot)
+        .project(camera);
+      return [
+        box.x + ((point.x + 1) / 2) * box.width,
+        box.y + ((1 - point.y) / 2) * box.height,
+      ] as const;
+    };
+    const revision = await page.evaluate(() => studio.revision);
+    await page.mouse.move(...screen(0.45));
+    await page.mouse.down();
+    await page.mouse.move(...screen(0.7), { steps: 6 });
+    await page.mouse.up();
+    await waitForScene();
+    await wait(() => !studio.busy);
+    const { edited, after } = await page.evaluate((id) => {
+      const { dimensions, scale } = studio.edited[id] || {};
+      return { edited: dimensions || scale, after: studio.revision };
+    }, id);
+    if (after !== revision) {
+      await page.evaluate(() => studio.run(() => studio.edit("undo")));
+      await wait(() => !studio.busy);
+    }
+    return edited;
+  }
+  await page.evaluate(() => studio.go("scene:1"));
+  await click("Edit");
+  await click("Create project");
+  await click("Create");
+  await wait(() => !!studio.project && !studio.busy);
+  // Which stored dimensions the X, Y and Z handles change for each shape.
+  const resized = [
+    [[0], [1], [0]],
+    [[0], [0], [0]],
+    [[0], [1], [2]],
+    [[0], [1], []],
+  ];
+  for (const [shape, axes] of resized.entries()) {
+    const row = catalog.list.find(
+      (row) =>
+        row.kind === "trigger" &&
+        row.scene === 1 &&
+        row.shape === shape &&
+        !row.disabled,
+    );
+    assert(row);
+    for (const [axis, expected] of axes.entries()) {
+      const next: number[] = (await dragHandle(row.id, axis)) || row.dimensions;
+      assert.deepEqual(
+        [0, 1, 2].filter((index) => next[index] > row.dimensions[index]),
+        expected,
+        `${row.id} ${"XYZ"[axis]} handle: ${row.dimensions} to ${next}`,
+      );
+      assert(next.every((value, index) => value >= row.dimensions[index]));
+    }
+  }
+  // The game uses only the X scale of this pickup, so any handle resizes it all.
+  const pickup = await dragHandle("placement:26:0", 1);
+  assert(pickup && pickup[0] > 1.9);
+  assert(pickup.every((value) => value === pickup[0]));
   const restored = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await modeButton("Full mix").waitFor();
