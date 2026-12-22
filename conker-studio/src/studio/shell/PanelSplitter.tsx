@@ -1,4 +1,4 @@
-import { useStudio } from "../../studio/StudioContext.ts";
+import { useStudio } from "../StudioContext.ts";
 import { useRef } from "react";
 
 const minWidth = 185;

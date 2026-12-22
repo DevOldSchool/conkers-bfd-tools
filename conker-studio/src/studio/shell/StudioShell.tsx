@@ -1,7 +1,7 @@
 import { StudioContext } from "../StudioContext.ts";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { StudioController } from "../controller/StudioController.ts";
-import { Inspector } from "../ui/inspect.tsx";
+import { Inspector } from "./Inspector.tsx";
 import { StudioDialog } from "../dialogs/StudioDialog.tsx";
 import { StudioStatusBar } from "./StudioStatusBar.tsx";
 import { StudioNavigation } from "./StudioNavigation.tsx";

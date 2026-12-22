@@ -1,12 +1,13 @@
 import { useStudio } from "../StudioContext.ts";
-import { PanelSplitter } from "../../components/PanelSplitter/PanelSplitter.tsx";
+import { PanelSplitter } from "./PanelSplitter.tsx";
 import React, { useLayoutEffect, useRef } from "react";
-import { Inspector } from "../ui/inspect.tsx";
+import { Inspector } from "./Inspector.tsx";
 import { AudioWorkspace } from "../audio/AudioWorkspace.tsx";
-import { Textures } from "../textures/textures.tsx";
+import { Textures } from "../textures/Textures.tsx";
 import { SceneWorkspace } from "../scenes/SceneWorkspace.tsx";
 import { SceneObjectTree } from "../scenes/SceneObjectTree.tsx";
-import { Builder, BuilderLeft } from "../pack/builder.tsx";
+import { Builder } from "../pack/Builder.tsx";
+import { BuilderLeft } from "../pack/BuilderLeft.tsx";
 import { AssetLibrary } from "./AssetLibrary.tsx";
 
 export function WorkspaceLayout() {

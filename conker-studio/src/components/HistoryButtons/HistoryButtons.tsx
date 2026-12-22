@@ -1,7 +1,7 @@
 import { useRef } from "react";
-import { Button } from "../../components/Button/Button.tsx";
-import { isFocusLost } from "../../components/useRestoredFocus.ts";
-import { useStudio } from "../StudioContext.ts";
+import { Button } from "../Button/Button.tsx";
+import { isFocusLost } from "../useRestoredFocus.ts";
+import { useStudio } from "../../studio/StudioContext.ts";
 
 const steps = [
   { action: "undo", name: "Undo", icon: "Undo2" },

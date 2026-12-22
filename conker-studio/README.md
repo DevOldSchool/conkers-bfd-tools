@@ -181,7 +181,7 @@ python tests/parity.py /path/to/models-v1 "$TEST_CACHE" "$ARCHIVE_KEY"
 | `src/startup.ts`, `src/sources/` | Desktop startup, source selection and progress |
 | `src/models/` | GPU rendering, animation names, playback and exports |
 | `src/viewer/` | Model viewer components, rendering, playback and viewer state |
-| `src/components/` | Shared React controls and their SCSS, one folder per component |
+| `src/components/` | Generic React controls and components used by several features, one folder each with its SCSS |
 | `src/studio/` | React shell, catalog, controller, project state and workspace features |
 | `mcp/` | Local stdio server, file permissions and native reader client |
 | `src-tauri/` | Native Rust app and offline decoder |
@@ -197,7 +197,7 @@ Keep component SCSS next to the component and register it in cascade order in `s
 
 Keep workspace-specific behavior in its feature folder. For example, `ZoomControls` provides the labelled buttons while Textures and Scenes decide the zoom step. `StudioContext.ts` supplies the controller to controls that need Studio actions. The classic viewer retains its own UI.
 
-The desktop entry point in `src/studio/shell.tsx` mounts `shell/StudioShell.tsx`. Put navigation, status and workspace layout in `shell/`. Keep feature components and their matching SCSS together in the feature folder.
+The desktop entry point in `src/studio/shell.tsx` mounts `shell/StudioShell.tsx`. Put navigation, status, workspace layout and the inspector frame in `shell/`. The shared inspector tabs, such as References and Changes, live in `inspector/`. Keep feature components and their matching SCSS together in the feature folder.
 
 - `scenes/SceneWorkspace.tsx` owns the renderer lifetime. `sceneRenderer.ts` manages Three.js resources and disposes the listeners registered by `sceneCameraControls.ts` when the viewport closes.
 - `audio/AudioWorkspace.tsx` presents the selected recording. `useAudioPlayback.ts` owns playback and seeking. The player and event previews share the audio context in `audioBuffers.ts`.
