@@ -38,7 +38,7 @@ import {
 } from "../reviews/SavedViewsDialog.ts";
 import { clipReviewKey, reviewState } from "../reviews/reviewState.ts";
 import {
-  saveLocalReviews,
+  updateLocalReviews,
   loadLocalReviews,
 } from "../reviews/reviewStorage.ts";
 import { modelCatalog } from "../state/viewerCatalog.ts";
@@ -95,8 +95,7 @@ function handleWorkspaceCommand(a: string, v: string, n: number) {
         viewerModel(),
         $("#reviewLabel").dataset.kind === "clip" ? viewerClip().n : -1,
       );
-      reviewState.labels.delete(key);
-      saveLocalReviews();
+      updateLocalReviews(() => reviewState.labels.delete(key));
       closeViewerDialog();
       renderViewerLayout();
       showNotice("Local edits cleared.");
@@ -130,11 +129,20 @@ function handleWorkspaceCommand(a: string, v: string, n: number) {
       );
       break;
     }
-    case "removeView":
-      reviewState.saved.splice(n, 1);
-      saveLocalReviews();
+    case "removeView": {
+      // Another window can change the order, so find the chosen view itself.
+      const chosen = JSON.stringify(reviewState.saved[n]);
+      updateLocalReviews(() => {
+        const index = reviewState.saved.findIndex(
+          (view) => JSON.stringify(view) === chosen,
+        );
+        if (index >= 0) {
+          reviewState.saved.splice(index, 1);
+        }
+      });
       showSavedViewsDialog();
       break;
+    }
     case "missing":
       galleryReturn.selection = null;
       reviewState.tab = "parts";

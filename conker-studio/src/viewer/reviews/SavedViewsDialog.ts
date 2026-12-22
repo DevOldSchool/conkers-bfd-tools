@@ -44,7 +44,11 @@ import type { RenderOptions, SavedViewerView } from "../viewerTypes.ts";
 import { makeCamera, preset, setCamera } from "../viewport/CameraControls.ts";
 import { geometryOf } from "../viewport/visibleGeometry.ts";
 import { clean, isId, reviewState } from "./reviewState.ts";
-import { reviewStorageHint, saveLocalReviews } from "./reviewStorage.ts";
+import {
+  refreshLocalReviews,
+  reviewStorageHint,
+  updateLocalReviews,
+} from "./reviewStorage.ts";
 
 function viewSnapshot(name: string): SavedViewerView {
   const {
@@ -183,6 +187,7 @@ function isValidSavedView(v: SavedViewerView) {
 }
 function showSavedViewsDialog() {
   pausePlayback();
+  refreshLocalReviews();
   const label =
     modelTitle(viewerState.id) +
     (viewerState.part >= 0
@@ -255,6 +260,7 @@ function savedRow(
   return `<div class="savedRow"><button class="restoreView" data-do="${cmd}" ${available ? "" : "disabled"}><span class="thumb" ${available ? 'data-thumb="' + id + '"' : ""}>${!available ? viewerIcon("folder") : ""}</span><span><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span>${extra ? "" : viewerIcon("right", 15)}</button>${extra}</div>`;
 }
 function saveCurrentView() {
+  refreshLocalReviews();
   const input = $("#viewTitle"),
     name = input.value.trim();
   if (!name || reviewState.saved.length >= 200) {
@@ -264,8 +270,7 @@ function saveCurrentView() {
     input.reportValidity();
     return;
   }
-  reviewState.saved.unshift(viewSnapshot(name));
-  saveLocalReviews();
+  updateLocalReviews(() => reviewState.saved.unshift(viewSnapshot(name)));
   closeViewerDialog();
   showNotice(
     reviewState.disk

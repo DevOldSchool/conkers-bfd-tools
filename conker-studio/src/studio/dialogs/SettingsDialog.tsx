@@ -5,6 +5,7 @@ import type { StudioController } from "../controller/StudioController.ts";
 import { useState } from "react";
 import { spaces } from "../catalog.ts";
 import { modelViewer } from "../desktopViewer.ts";
+import { readStoredList, updateStoredList } from "../storedList.ts";
 
 function LayoutPresets() {
   const c = useStudio(),
@@ -14,18 +15,15 @@ function LayoutPresets() {
     layout: StudioController["layout"];
     models?: ReturnType<ReturnType<typeof modelViewer>["panelSizes"]>;
   };
-  const [options, update] = useState<Preset[]>(() =>
-    JSON.parse(localStorage.getItem(key) || "[]"),
-  );
+  const [options, update] = useState<Preset[]>(() => readStoredList(key));
   const [name, setName] = useState("");
-  function save(next: Preset[]) {
-    localStorage.setItem(key, JSON.stringify(next));
-    update(next);
+  function save(change: (presets: Preset[]) => Preset[]) {
+    update(updateStoredList(key, change));
   }
   function create() {
     const title = name.trim();
-    save([
-      ...options,
+    save((presets) => [
+      ...presets.filter((v) => v.title !== title),
       {
         title,
         layout: { ...c.layout },
@@ -67,7 +65,9 @@ function LayoutPresets() {
           <Button
             icon="X"
             aria-label={"Remove layout " + v.title}
-            onClick={() => save(options.filter((x) => x !== v))}
+            onClick={() =>
+              save((presets) => presets.filter((x) => x.title !== v.title))
+            }
           />
         </div>
       ))}

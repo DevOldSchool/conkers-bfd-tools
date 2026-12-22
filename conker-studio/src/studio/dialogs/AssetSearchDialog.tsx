@@ -4,7 +4,8 @@ import { AssetThumbnail } from "../../components/AssetThumbnail/AssetThumbnail.t
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
-import type { StudioController } from "../controller/StudioController.ts";
+import type { AssetCollection } from "../controller/StudioController.ts";
+import { updateStoredList } from "../storedList.ts";
 import type { Asset } from "../types.ts";
 import { previewPlacement } from "../scenes/placements.ts";
 import { useState } from "react";
@@ -21,9 +22,8 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
     [name, rename] = useState("");
   const groups = c.collections;
   const group = groups.find((g) => g.name === collection);
-  function save(items: StudioController["collections"]) {
-    localStorage.setItem("studio-collections", JSON.stringify(items));
-    c.collections = items;
+  function save(change: (items: AssetCollection[]) => AssetCollection[]) {
+    c.collections = updateStoredList("studio-collections", change);
     c.update();
   }
   function create() {
@@ -32,23 +32,26 @@ export function AssetSearchDialog({ placing = false }: { placing?: boolean }) {
       return;
     }
 
-    save([...groups, { name: k, ids: [] }]);
+    save((items) =>
+      items.some((g) => g.name === k)
+        ? items
+        : [...items, { name: k, ids: [] }],
+    );
     setCollection(k);
     rename("");
     only(false);
   }
   function include(id: string) {
-    save(
-      groups.map((x) =>
-        x !== group
-          ? x
-          : {
-              ...x,
-              ids: x.ids.includes(id)
-                ? x.ids.filter((k) => k !== id)
-                : [...x.ids, id],
-            },
-      ),
+    const isMember = group?.ids.includes(id);
+    save((items) =>
+      items.map((x) => {
+        if (x.name !== group?.name) {
+          return x;
+        }
+
+        const others = x.ids.filter((k) => k !== id);
+        return { ...x, ids: isMember ? others : [...others, id] };
+      }),
     );
   }
   const compatible = (r: Asset) =>

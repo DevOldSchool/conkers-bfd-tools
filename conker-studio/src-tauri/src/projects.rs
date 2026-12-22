@@ -5,6 +5,8 @@ use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 
+const MAX_KEPT_COPIES: u32 = 999;
+
 #[derive(Default)]
 pub struct Projects {
     paths: Mutex<Vec<PathBuf>>,
@@ -89,6 +91,49 @@ fn check(data: &[u8]) -> Result<()> {
         "Unsupported project"
     );
     Ok(())
+}
+fn modified_ms(path: &Path) -> Option<u64> {
+    let modified = path.metadata().ok()?.modified().ok()?;
+    let age = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(age.as_millis()).ok()
+}
+// Recovery work that is not opened becomes a project of its own, so the next
+// snapshot cannot replace it. Unreadable work is kept byte for byte.
+fn set_aside(path: &Path, recovery: &Path) -> Result<Option<String>> {
+    if !recovery.try_exists()? {
+        return Ok(None);
+    }
+    let raw = read(recovery)?;
+    let (label, extension, data) = match recovered_project(&raw) {
+        Some((revision, project)) => (format!("unsaved revision {revision}"), "cstudio", project),
+        None => ("damaged recovery".to_string(), "bak", raw),
+    };
+    let stem = path.file_stem().context("Choose a file")?.to_string_lossy();
+    for copy in 1..=MAX_KEPT_COPIES {
+        let suffix = if copy == 1 {
+            String::new()
+        } else {
+            format!(" {copy}")
+        };
+        let name = format!("{stem} ({label}){suffix}.{extension}");
+        let target = path.with_file_name(&name);
+        if target.is_symlink() || target.try_exists()? {
+            continue;
+        }
+        atomic(&target, &data, false)?;
+        fs::remove_file(recovery)?;
+        return Ok(Some(name));
+    }
+    anyhow::bail!("Too many kept recovery files. Move some to another folder.")
+}
+fn recovered_project(raw: &[u8]) -> Option<(u64, Vec<u8>)> {
+    let mut value: Value = serde_json::from_slice(raw).ok()?;
+    if value.get("project").is_some() {
+        value = value["project"].take();
+    }
+    let project = serde_json::to_vec(&value).ok()?;
+    check(&project).ok()?;
+    Some((value["revision"].as_u64()?, project))
 }
 // Both writers take the same OS lock. A crash closes the descriptor, so the
 // next process can recover without guessing whether a lock file is stale.
@@ -220,10 +265,11 @@ fn run_project_action(
             atomic(&path, bytes, true)?;
         }
         let bytes = read(&path)?;
-        let snapshot = if recovery.try_exists()? {
-            Some(String::from_utf8_lossy(&read(&recovery)?).into_owned())
+        let (snapshot, modified) = if recovery.try_exists()? {
+            let text = String::from_utf8_lossy(&read(&recovery)?).into_owned();
+            (Some(text), modified_ms(&recovery))
         } else {
-            None
+            (None, None)
         };
         let expected = fingerprint(&bytes);
         let data = String::from_utf8(bytes)?;
@@ -235,10 +281,11 @@ fn run_project_action(
             "data": data,
             "expected": expected,
             "snapshot": snapshot,
+            "snapshotModified": modified,
         }));
     }
     let mut active = state.active.lock().unwrap();
-    if action == "activate" {
+    if matches!(action, "activate" | "activateSaved") {
         let changed = active.as_ref().map(|s| &s.0) != Some(&path);
         let session = if changed {
             lock(&path.with_extension("cstudio.session")).ok()
@@ -249,6 +296,18 @@ fn run_project_action(
             expected == Some(&fingerprint(&read(&path)?)),
             "File changed. Reopen it."
         );
+        let writable = if changed {
+            session.is_some()
+        } else {
+            active.as_ref().is_some_and(|(_, lock)| lock.is_some())
+        };
+        // Only the lock owner may move recovery work. Do it before the switch
+        // so a failure leaves the current project active.
+        let kept = if action == "activateSaved" && writable {
+            set_aside(&path, &recovery)?
+        } else {
+            None
+        };
         if changed {
             *active = Some((path.clone(), session));
         }
@@ -256,7 +315,7 @@ fn run_project_action(
         state
             .dirty
             .store(false, std::sync::atomic::Ordering::Release);
-        return Ok(json!({"readOnly":active.as_ref().unwrap().1.is_none()}));
+        return Ok(json!({"readOnly": !writable, "kept": kept}));
     }
     ensure!(
         active
@@ -329,6 +388,37 @@ mod tests {
         assert_eq!(read(&p).unwrap(), b"original");
         atomic(&p, b"saved", false).unwrap();
         assert_eq!(read(&p).unwrap(), b"saved");
+    }
+
+    #[test]
+    fn unused_recovery_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("My mod.cstudio");
+        let recovery = p.with_extension("cstudio.recovery");
+        let saved = br#"{"format":1,"id":"fixture","source":"a","revision":1}"#;
+        let edited = json!({"format":1,"id":"fixture","source":"a","revision":4});
+        let wrapper = serde_json::to_vec(&json!({"expected":"x","project":edited})).unwrap();
+        atomic(&p, saved, true).unwrap();
+        assert_eq!(set_aside(&p, &recovery).unwrap(), None);
+
+        // A second copy of the same revision must not replace the first.
+        for name in [
+            "My mod (unsaved revision 4).cstudio",
+            "My mod (unsaved revision 4) 2.cstudio",
+        ] {
+            atomic(&recovery, &wrapper, false).unwrap();
+            assert_eq!(set_aside(&p, &recovery).unwrap().as_deref(), Some(name));
+            assert!(!recovery.exists());
+            let kept = read(&dir.path().join(name)).unwrap();
+            check(&kept).unwrap();
+            assert_eq!(serde_json::from_slice::<Value>(&kept).unwrap(), edited);
+        }
+
+        atomic(&recovery, b"{broken", false).unwrap();
+        let name = set_aside(&p, &recovery).unwrap().unwrap();
+        assert_eq!(name, "My mod (damaged recovery).bak");
+        assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"{broken");
+        assert_eq!(read(&p).unwrap(), saved);
     }
 
     #[test]

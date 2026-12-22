@@ -1,4 +1,5 @@
 import type { DialogName, PromptName } from "../dialogs/dialogTitles.ts";
+import { readStoredList, updateStoredList } from "../storedList.ts";
 import type {
   Tab,
   Mesh,
@@ -86,6 +87,14 @@ export interface WindowActionRequest {
   time?: number;
 }
 type PromptAnswer = string | boolean;
+export interface AssetCollection {
+  name: string;
+  ids: string[];
+}
+interface PromptDetails {
+  snapshot?: Project;
+  modified?: number;
+}
 function preference(key: string, max: number) {
   const value = Number(localStorage.getItem(key));
   return value >= 0.1 && value <= max ? value : 1;
@@ -173,23 +182,20 @@ export class StudioController {
   busy = false;
   session: Session | null = null;
   pin: string | null = null;
-  prompt: {
-    type: PromptName;
-    snapshot?: Project;
-    resolve: (answer: PromptAnswer) => void;
-  } | null = null;
+  prompt:
+    | ({
+        type: PromptName;
+        resolve: (answer: PromptAnswer) => void;
+      } & PromptDetails)
+    | null = null;
   message = "";
   job: { label: string; controller?: AbortController } | null = null;
   layouts: Record<
     number,
     { left: number; right: number; hideLeft?: boolean; hideRight?: boolean }
   > = JSON.parse(localStorage.getItem("studio-layouts") || "{}");
-  collections: { name: string; ids: string[] }[] = JSON.parse(
-    localStorage.getItem("studio-collections") || "[]",
-  );
-  favorites = new Set<string>(
-    JSON.parse(localStorage.getItem("studio-stars") || "[]"),
-  );
+  collections = readStoredList<AssetCollection>("studio-collections");
+  favorites = new Set(readStoredList<string>("studio-stars"));
   get tab() {
     return this.active[this.space];
   }
@@ -316,7 +322,7 @@ export class StudioController {
     this.modal = modal;
     this.update();
   }
-  ask(type: PromptName, details: { snapshot?: Project } = {}) {
+  ask(type: PromptName, details: PromptDetails = {}) {
     if (this.prompt) return Promise.resolve(false);
     return new Promise<PromptAnswer>((resolve) => {
       this.prompt = { type, ...details, resolve };
@@ -331,9 +337,12 @@ export class StudioController {
   }
   go = (id: string) => this.run(() => this.navigate({ id }));
   star(id: string) {
-    if (this.favorites.has(id)) this.favorites.delete(id);
-    else this.favorites.add(id);
-    localStorage.setItem("studio-stars", JSON.stringify([...this.favorites]));
+    const isStarred = this.favorites.has(id);
+    this.favorites = new Set(
+      updateStoredList<string>("studio-stars", (ids) =>
+        isStarred ? ids.filter((k) => k !== id) : [...new Set([...ids, id])],
+      ),
+    );
     this.update();
   }
   modelFor = <T extends Mesh>(m: T, preview = false) =>

@@ -2,6 +2,11 @@ import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { useState, type ReactElement } from "react";
 
+const recoveryTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 export function ProjectPrompt() {
   const studio = useStudio(),
     prompt = studio.prompt,
@@ -61,15 +66,22 @@ export function ProjectPrompt() {
       content = (
         <>
           <p>
-            Recovery revision {prompt.snapshot?.revision} is available. The last
-            saved version is unchanged.
+            {prompt.snapshot?.name} has unsaved changes
+            {prompt.modified
+              ? " from " + recoveryTime.format(prompt.modified)
+              : ""}
+            . The last saved version is unchanged.
           </p>
-          <Button primary onClick={() => studio.answer(true)}>
-            Recover snapshot
+          <Button primary onClick={() => studio.answer("recover")}>
+            Recover unsaved changes
           </Button>
-          <Button onClick={() => studio.answer(false)}>
+          <Button onClick={() => studio.answer("saved")}>
             Open saved version
           </Button>
+          <p>
+            If you open the saved version, the unsaved changes are kept in a
+            separate file beside the project.
+          </p>
         </>
       );
       break;
@@ -98,9 +110,7 @@ export function ProjectPrompt() {
         </p>
       )}
       {content}
-      {prompt.type !== "recover" && (
-        <Button onClick={() => studio.answer(false)}>Cancel</Button>
-      )}
+      <Button onClick={() => studio.answer(false)}>Cancel</Button>
     </>
   );
 }

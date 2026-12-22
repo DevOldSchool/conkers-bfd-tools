@@ -12,7 +12,7 @@ import {
   loadModelMesh,
 } from "../rendering/modelLoader.ts";
 import { reviewState } from "../reviews/reviewState.ts";
-import { saveLocalReviews } from "../reviews/reviewStorage.ts";
+import { updateLocalReviews } from "../reviews/reviewStorage.ts";
 import { renderViewerLayout, revealChosen } from "../shell/ViewerLayout.ts";
 import { resetInspectorTools } from "../shell/workspaceActions.ts";
 import { modelCatalog } from "../state/viewerCatalog.ts";
@@ -38,10 +38,14 @@ import { renderModelResults } from "./ModelLibrary.ts";
 import { modelName, modelTitle } from "./modelLabels.ts";
 
 function toggleFavoriteModel(id: string) {
-  if (viewerState.stars.has(id)) viewerState.stars.delete(id);
-  else viewerState.stars.add(id);
-  const on = viewerState.stars.has(id);
-  saveLocalReviews();
+  const on = !viewerState.stars.has(id);
+  updateLocalReviews(() => {
+    if (on) {
+      viewerState.stars.add(id);
+    } else {
+      viewerState.stars.delete(id);
+    }
+  });
   $$('[data-do="star:' + id + '"]').forEach((b) => {
     b.setAttribute("aria-pressed", String(on));
     b.title = (on ? "Unstar " : "Star ") + modelTitle(id);
