@@ -19,7 +19,7 @@ You may modify Studio for your own use, replace or relink mpg123 and reverse
 engineer Studio to debug those modifications. No warranty is provided.
 Download the matching Studio and mpg123 source, including build scripts and
 relinking instructions in conker-studio/MPG123.md, from this release:
-https://github.com/DevOldSchool/conkers-bfd-tools/releases/download/v0.1.0/Conker-Studio-0.1.0-source.tar.gz
+https://github.com/DevOldSchool/conkers-bfd-tools/releases/download/v0.2.0/Conker-Studio-0.2.0-source.tar.gz
 
 Wrapper and build scripts:
 https://github.com/eshaz/wasm-audio-decoders/tree/8f2428c1cd96b54dab74836c8471ff75fe35cbee
