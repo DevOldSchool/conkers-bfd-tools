@@ -62,11 +62,56 @@ export async function atomic(
       "Output verification failed",
       "IO_ERROR",
     );
+    if (overwrite) await copyMode(file, temp);
     signal.throwIfAborted();
     if (overwrite) await fs.rename(temp, file);
-    else await fs.link(temp, file);
+    else await publishNew(temp, file);
   } finally {
     await fs.unlink(temp).catch(() => {});
+  }
+}
+// The temporary file is private. Replacing a file must not change who can
+// read it.
+async function copyMode(from: string, to: string) {
+  const target = await statOrNull(from);
+  if (!target) return;
+  const mode = Number(target.mode) & 0o777;
+  const { mode: current } = await fs.stat(to);
+  // Some file systems have fixed modes and reject every change.
+  if ((current & 0o777) !== mode) await fs.chmod(to, mode);
+}
+// A hard link publishes complete content and never replaces a file. exFAT has
+// no hard links, so there reserve the name first and then replace only that
+// reservation.
+async function publishNew(temp: string, file: string) {
+  try {
+    try {
+      return await fs.link(temp, file);
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") throw error;
+    }
+    await (await fs.open(file, "wx", 0o600)).close();
+  } catch (error) {
+    requireThat(errorCode(error) !== "EEXIST", nameTaken, "EXISTS");
+    throw error;
+  }
+  try {
+    await fs.rename(temp, file);
+  } catch (error) {
+    await fs.unlink(file).catch(() => {});
+    throw error;
+  }
+}
+const nameTaken = "Choose a new name or explicitly allow overwrite";
+const errorCode = (error: unknown) =>
+  error instanceof Error && "code" in error ? error.code : undefined;
+// Inode numbers can exceed the safe integer range on Windows.
+async function statOrNull(file: string) {
+  try {
+    return await fs.stat(file, { bigint: true });
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return null;
+    throw error;
   }
 }
 export async function output(
@@ -82,12 +127,7 @@ export async function output(
     if (e.code === "ENOENT") return null;
     throw e;
   });
-  if (target)
-    requireThat(
-      target.isFile() && overwrite,
-      "Choose a new name or explicitly allow overwrite",
-      "EXISTS",
-    );
+  if (target) requireThat(target.isFile() && overwrite, nameTaken, "EXISTS");
   await protectSources(options, file, options.project);
   await atomic(file, bytes, overwrite, signal);
   return { file: name, bytes: bytes.length, sha256: hash(bytes) };
@@ -103,6 +143,10 @@ async function protectSources(
     await fs.realpath(path.dirname(file)),
     path.basename(file),
   );
+  // The same file can have several names: another letter case on a
+  // case-insensitive disk, or a hard link.
+  const target = await statOrNull(dest);
+  const canonical = target ? await fs.realpath(dest) : dest;
   for (const input of [
     options.rom,
     options.pack,
@@ -113,13 +157,28 @@ async function protectSources(
       if (e.code === "ENOENT") return null;
       throw e;
     });
-    if (source)
-      requireThat(
-        source !== dest && !dest.startsWith(source + path.sep),
-        "Choose a destination outside the source files and texture packs",
-        "DENIED",
-      );
+    if (!source) continue;
+    const { dev, ino } = await fs.stat(source, { bigint: true });
+    requireThat(
+      source !== canonical &&
+        !canonical.startsWith(source + path.sep) &&
+        !(target && target.dev === dev && target.ino === ino),
+      "Choose a destination outside the source files and texture packs",
+      "DENIED",
+    );
   }
+}
+// The native writer reports every failure to take its lock as BUSY, including a
+// folder or lock file it may not write.
+async function requireWritable(project: string) {
+  for (const file of [path.dirname(project), project + ".session"])
+    await fs.access(file, fs.constants.W_OK).catch((error: unknown) => {
+      requireThat(
+        errorCode(error) === "ENOENT",
+        "The project folder is not writable. Check its permissions.",
+        "IO_ERROR",
+      );
+    });
 }
 export async function save(
   options: Options,
@@ -139,6 +198,7 @@ export async function save(
     Buffer.byteLength(data) <= 128 * 1024 * 1024,
     "Project too large",
   );
+  await requireWritable(pathname);
   // Once the native writer starts publishing there is no cancellation point.
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
