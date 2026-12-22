@@ -74,7 +74,7 @@ Call `project_open` with the source, or use `project_create` with the source and
 
 ## Build and verify
 
-Stage a compatible PNG, then call `build_preview` with the current source, project, revision and `configuration` such as `Release`. Check its input list, keys, version and errors. `build_package` adds a destination `file` such as `review.rtz`. It checks the generated archive before publication. `build_verify` reads an existing file from the input folder and compares the complete build to its revision and configuration. Saving a project and building a package are independent. Only RT64 texture packs are deployable. See the [editor guide](STUDIO.md) for preview support and the optional isolated playtest.
+Stage a compatible PNG, then call `build_preview` with the current source, project, revision and `configuration` such as `Release`. Check its input list, keys, version and errors. `build_package` adds a destination `file` such as `zz-review.rtz`. Recomp loads packs in file name order and the last one wins, so the prefix keeps the mod above an HD pack. It checks the generated archive before publication. `build_verify` reads an existing file from the input folder and compares the complete build to its revision and configuration. Saving a project and building a package are independent. Only RT64 texture packs are deployable. See the [editor guide](STUDIO.md) for preview support and the optional isolated playtest.
 
 ## Attach to a desktop
 

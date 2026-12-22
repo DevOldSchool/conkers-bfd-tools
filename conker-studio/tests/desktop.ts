@@ -73,6 +73,18 @@ try {
               bytes: Array.from(args),
             };
             return true;
+          case "texture_pack_folder":
+            return "/recomp/conker-recomp-data/texture_packs";
+          case "choose_runtime":
+            return {
+              path: "/recomp/ConkersBadFurDayRecompiled",
+              digest: "0".repeat(64),
+              isolated: false,
+              textures: true,
+              inspect: false,
+              skipIntro: false,
+              trace: false,
+            };
           case "project_file": {
             const { action, data, handle = 0 } = args;
             const file = files[handle];
@@ -900,7 +912,20 @@ try {
   await click("Build package…");
   await wait(() => window.artifact && !studio.job);
   const artifact = await page.evaluate(() => window.artifact);
-  assert.match(artifact.filename, /\.rtz$/);
+  assert.match(artifact.filename, /^zz-.+\.rtz$/);
+  const installSteps = page.getByRole("region", { name: "Put it in the game" });
+  await installSteps
+    .getByText("/recomp/conker-recomp-data/texture_packs")
+    .waitFor();
+  await click("Recomp playtest…");
+  await click("Choose Recomp…");
+  await page.getByText(/This Recomp is too old for playtests/).waitFor();
+  assert(
+    await page
+      .getByRole("button", { name: "Launch isolated test" })
+      .isDisabled(),
+  );
+  await page.keyboard.press("Escape");
   const entries = unzipSync(Uint8Array.from(artifact.bytes)),
     manifest = JSON.parse(new TextDecoder().decode(entries["manifest.json"]));
   assert.equal(manifest.revision, 4);

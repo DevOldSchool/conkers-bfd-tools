@@ -12,6 +12,7 @@ import {
   Session,
 } from "../src/studio/project.ts";
 import {
+  packageName,
   pixels,
   flip,
   plan,
@@ -175,6 +176,11 @@ await assert.rejects(validateProject(cat, { ...copy, format: 2 }), {
 copy.edits[id].sha256 = "wrong";
 await assert.rejects(validateProject(cat, copy));
 const build = await buildPack(cat, s.current, "Release");
+assert.match(packageName(s.current, "Release"), /^zz-.+-Release-1\.0\.0\.rtz$/);
+// Recomp gives priority to the last file name, so a mod must follow the HD pack.
+assert(packageName(s.current, "Release") > "conkers-hd.rtz");
+const longName = { ...s.current, name: "a".repeat(200) };
+assert(packageName(longName, "Release").length <= 128);
 const threaded = await import("../mcp/pack.ts");
 const threadedResult = await threaded.buildPack(cat, s.current, "Release");
 assert.deepEqual(threadedResult, build);

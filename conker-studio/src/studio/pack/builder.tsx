@@ -5,7 +5,8 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import type { Project } from "../types.ts";
-import { useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useRef, useState } from "react";
 import { profile } from "../project.ts";
 import { plan, packageName } from "./pack.ts";
 const targets = {
@@ -311,11 +312,47 @@ export function Builder() {
     </div>
   );
 }
+function InstallSteps() {
+  const [folder, setFolder] = useState("");
+  useEffect(() => {
+    invoke<string>("texture_pack_folder").then(setFolder, () =>
+      setFolder("conker-recomp-data/texture_packs"),
+    );
+  }, []);
+  return (
+    <section aria-label="Put it in the game">
+      <h4>Next: put it in the game</h4>
+      <ol className="install-steps">
+        <li>Close Conker Recomp.</li>
+        <li>
+          Copy your RTZ file into this folder:
+          <code>{folder}</code>
+        </li>
+        <li>
+          Keep <b>zz-</b> at the start of its name. Packs load in name order and
+          the last one wins, so an HD pack can hide a mod without it.
+        </li>
+        <li>Start the game. To remove the mod, delete that copy.</li>
+      </ol>
+      <p>
+        Using RecompLauncher? Its Open Texture Packs Folder button opens the
+        right folder.
+      </p>
+    </section>
+  );
+}
+
 export function BuildTools() {
   const c = useStudio(),
     p = c.project,
     preview = p && plan(c.cat, p, c.tab.config),
-    errors = preview?.errors || ["Create or open a project"];
+    errors = preview?.errors || ["Create or open a project"],
+    isBuilt = c.packages.buildHistory.some(
+      (x) =>
+        x.project === p?.id &&
+        x.configuration === c.tab.config &&
+        x.revision === p.revision,
+    );
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -343,6 +380,7 @@ export function BuildTools() {
       >
         Build package…
       </Button>
+      {isBuilt && <InstallSteps />}
       <input
         type="file"
         aria-label="Existing package"

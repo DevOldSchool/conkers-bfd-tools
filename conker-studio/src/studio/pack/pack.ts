@@ -424,17 +424,20 @@ export function packTools(render: typeof renderPack) {
 }
 // The direct path is the reference used for byte parity in unit tests.
 export const { buildPack, verifyPack } = packTools(renderPack);
+// Recomp loads packs in byte order of their file names and the last one wins.
+// The prefix keeps a mod above packs such as conkers-hd.rtz.
 export function packageName(project: Project, config: string) {
   const stem =
     project.name
       .replace(/[^\w.-]+/g, "-")
       .replace(/^[.-]+|[.-]+$/g, "")
       .slice(0, 50) || "Project";
+  const prefix = "zz-";
   const suffix =
     "-" +
     config.replace(/ /g, "-") +
     "-" +
     project.configs[config].version.replace(/[^\w.-]/g, "-") +
     ".rtz";
-  return stem.slice(0, 128 - suffix.length) + suffix;
+  return prefix + stem.slice(0, 128 - prefix.length - suffix.length) + suffix;
 }
