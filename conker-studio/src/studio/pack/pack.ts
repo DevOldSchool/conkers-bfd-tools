@@ -2,6 +2,7 @@ import type { Asset, Catalog, Project } from "../types.ts";
 import { decode, encode, convertIndexedToRgb } from "fast-png";
 import { Unzlib, unzlibSync, zipSync, unzipSync, strToU8 } from "fflate";
 import { requireThat } from "../catalog.ts";
+import { overrideKeys } from "../textures/textureKeys.ts";
 
 type Texture = Pick<Asset, "kind" | "hashes" | "label" | "w" | "h">;
 type Progress = (progress: number, total: number) => void;
@@ -192,10 +193,14 @@ function flipImage(image: ReturnType<typeof pixels>) {
     );
   return encode({ ...image, data });
 }
-function readTexture(texture: Texture, bytes: Uint8Array, hash: string) {
+function readTexture(texture: Texture, bytes: Uint8Array, hashes: string[]) {
   requireThat(texture?.kind === "texture", "Select a texture");
   requireThat(
-    /^[a-f0-9]{16}$/.test(hash) && texture.hashes.includes(hash),
+    hashes.length > 0 &&
+      new Set(hashes).size === hashes.length &&
+      hashes.every(
+        (hash) => /^[a-f0-9]{16}$/.test(hash) && texture.hashes.includes(hash),
+      ),
     "Choose a verified RT64 hash for " + texture.label,
   );
   const image = pixels(bytes);
@@ -209,25 +214,27 @@ function readTexture(texture: Texture, bytes: Uint8Array, hash: string) {
 export function validateTexture(
   texture: Texture,
   bytes: Uint8Array,
-  hash: string,
+  hashes: string[],
 ) {
-  const { width, height, alpha } = readTexture(texture, bytes, hash);
+  const { width, height, alpha } = readTexture(texture, bytes, hashes);
   return { width, height, alpha };
 }
 export async function replacement(
   texture: Texture & { hd?: string },
   input: Uint8Array,
   orientation = "preview",
-  hash = texture.hd || texture.hashes[0],
+  hashes = [texture.hd || texture.hashes[0]],
 ) {
   requireThat(
     ["pack", "preview"].includes(orientation),
     "Choose pack or preview orientation",
   );
   const bytes = orientation === "pack" ? flip(input) : input;
-  const details = validateTexture(texture, bytes, hash);
+  const details = validateTexture(texture, bytes, hashes);
+  const [hash, ...otherHashes] = hashes;
   return {
     hash,
+    ...(otherHashes.length ? { otherHashes } : {}),
     orientation,
     ...details,
     sha256: await digest(bytes),
@@ -290,22 +297,19 @@ export function plan(catalog: Catalog, project: Project, name: string) {
       errors.push("No RT64 loader for " + id);
       continue;
     }
-    if (targets.has(value.hash))
-      errors.push(
-        "Duplicate RT64 target " +
-          value.hash +
-          " in " +
-          targets.get(value.hash) +
-          " and " +
-          id,
-      );
-    targets.set(value.hash, id);
-    files.push({
-      id,
-      path: value.hash + ".png",
-      hash: value.hash,
-      sha256: value.sha256,
-    });
+    for (const hash of overrideKeys(value)) {
+      if (targets.has(hash))
+        errors.push(
+          "Duplicate RT64 target " +
+            hash +
+            " in " +
+            targets.get(hash) +
+            " and " +
+            id,
+        );
+      targets.set(hash, id);
+      files.push({ id, path: hash + ".png", hash, sha256: value.sha256 });
+    }
   }
   if (!files.length) errors.push("Select at least one staged texture");
   const resolved = [...seen].map((key) => ({
@@ -360,7 +364,7 @@ export async function renderPack(
     signal?.throwIfAborted();
     const item = images[textures.length],
       bytes = unbase64(item.png);
-    const image = readTexture(item, bytes, file.hash);
+    const image = readTexture(item, bytes, [file.hash]);
     requireThat(
       (await digest(bytes)) === file.sha256,
       "Replacement changed",

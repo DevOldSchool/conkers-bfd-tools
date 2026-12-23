@@ -20,3 +20,23 @@ select {
   font-weight: 450;
   color: var(--ink);
 }
+
+.dialog-body input[type="range"],
+.adjustment-field input[type="range"] {
+  // The viewer removes the native track from every range input.
+  &::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 3px;
+    background: var(--edge);
+  }
+
+  &::-webkit-slider-thumb {
+    margin-top: -6px;
+  }
+
+  &::-moz-range-track {
+    height: 4px;
+    border-radius: 3px;
+    background: var(--edge);
+  }
+}

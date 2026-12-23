@@ -65,7 +65,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       },
       previewModel: record.key,
       edit: false,
-      surface: studio.project ? "Project" : "HD",
+      surface: studio.project || studio.previewPictures.size ? "Project" : "HD",
       center: null,
       distance: null,
       angle: 0.35,
@@ -78,7 +78,11 @@ export function createWorkspaceNavigation(studio: StudioController) {
       previewModel: null,
       previewCamera: null,
     });
-    if (!studio.project && targetTab.surface === "Project")
+    if (
+      !studio.project &&
+      !studio.previewPictures.size &&
+      targetTab.surface === "Project"
+    )
       targetTab.surface = "Original";
     studio.update();
   }
@@ -123,7 +127,12 @@ export function createWorkspaceNavigation(studio: StudioController) {
     destinationId: string,
   ) {
     targetTab.compare = null;
-    if (targetTab.layer === "Temporary") targetTab.layer = "Compare";
+    if (
+      targetTab.layer === "Temporary" ||
+      (targetTab.layer === "Edit" &&
+        !studio.textureDrafts.drafts.has(destinationId))
+    )
+      targetTab.layer = "Compare";
     targetTab.selection = [];
     if (
       row.space === 3 &&

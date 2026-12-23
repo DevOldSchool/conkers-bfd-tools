@@ -5,22 +5,36 @@ const gap = 12;
 // edge. Those controls belong to the viewer or change with the workspace.
 const viewSelector =
   "#desk .stage, #desk .comparison, #desk .browse, .workspace-content, .package-builder";
-const controlsSelector = ".dock, .scene-viewport + .studio-toolbar";
+export const viewControls = ".dock, .scene-viewport + .studio-toolbar";
+const messageControls = viewControls + ", .model-paint-tools, .pixel-readout";
 
-const findVisible = (root: ParentNode, selector: string) =>
-  [...root.querySelectorAll<HTMLElement>(selector)].find(
+const findVisible = (selector: string) =>
+  [...document.querySelectorAll<HTMLElement>(selector)].filter(
     (element) => element.offsetWidth > 0,
   );
 
-export function useMessagePosition() {
+/** Places an element above the lowest controls of the open view. */
+export function useMessagePosition(controls = messageControls) {
   const container = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    let observed: HTMLElement | null = null;
+    const observer = new ResizeObserver(place);
     function place() {
-      const view = findVisible(document, viewSelector);
+      const [view] = findVisible(viewSelector);
       if (!view || !container.current) return;
+      // The viewer replaces its view when it draws its layout again.
+      if (view !== observed) {
+        observer.disconnect();
+        observer.observe(view);
+        observed = view;
+      }
       const bounds = view.getBoundingClientRect();
-      const controls = findVisible(view, controlsSelector);
-      const edge = controls?.getBoundingClientRect().top ?? bounds.bottom;
+      const edge = Math.min(
+        bounds.bottom,
+        ...findVisible(controls).map(
+          (element) => element.getBoundingClientRect().top,
+        ),
+      );
       const { style } = container.current;
       style.setProperty(
         "--message-center",
@@ -31,7 +45,10 @@ export function useMessagePosition() {
     }
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
   });
   return container;
 }

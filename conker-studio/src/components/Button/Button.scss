@@ -2,7 +2,7 @@
   flex-shrink: 0;
   white-space: nowrap;
 
-  &:enabled:hover {
+  &:enabled:not([aria-disabled="true"]):hover {
     background: var(--hover);
     border-color: var(--edge);
     color: var(--ink);
@@ -25,7 +25,8 @@
     color: #231100;
   }
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled="true"] {
     opacity: 0.55;
   }
 }

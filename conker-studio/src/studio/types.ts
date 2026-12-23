@@ -71,6 +71,8 @@ export interface TextureEdit {
   png: string;
   sha256: string;
   hash: string;
+  /** More RT64 keys that draw the same image. Absent when there are none. */
+  otherHashes?: string[];
   orientation: string;
   width: number;
   height: number;

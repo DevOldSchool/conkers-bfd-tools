@@ -22,6 +22,12 @@
       background: var(--body);
     }
 
+    > .unstaged-edits {
+      margin-right: 6px;
+      border-color: var(--accentDim);
+      color: var(--accent);
+    }
+
     > small {
       margin-left: 8px;
       white-space: nowrap;

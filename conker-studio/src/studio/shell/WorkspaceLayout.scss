@@ -28,3 +28,14 @@
   grid-column: 5;
   grid-row: 1;
 }
+
+// Shown only while it has keyboard focus.
+.asset-library .skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

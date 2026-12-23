@@ -4,9 +4,18 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type { Asset } from "../types.ts";
 import { useState, useRef } from "react";
-import { pixels, replacement } from "../pack/pack.ts";
+import { pixels, replacement, unbase64 } from "../pack/pack.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
-
+import { AssetThumbnail } from "../../components/AssetThumbnail/AssetThumbnail.tsx";
+import { editableImage } from "../textures/adjustTexture.ts";
+import { pngSize, shrink, type PixelImage } from "../textures/pixelEdits.ts";
+import {
+  PixelThumbnail,
+  thumbnailPixels,
+} from "../textures/PixelThumbnail.tsx";
+import { layer } from "../textures/textureLayer.ts";
+import { TextureKeySelect } from "../textures/TextureKeySelect.tsx";
+import { defaultKeys, overrideKeys } from "../textures/textureKeys.ts";
 import { isSelected } from "./importSelection.ts";
 
 type ImageRow = {
@@ -18,7 +27,13 @@ type ImageRow = {
   checked?: boolean;
   issue?: string;
   alpha?: boolean;
+  /** Small copies of the texture in use and of the file. */
+  samples?: { current: PixelImage; candidate: PixelImage };
 };
+type Keys = Parameters<typeof overrideKeys>[0];
+const sharesKey = (a: Keys, b: Keys) =>
+  overrideKeys(a).some((key) => overrideKeys(b).includes(key));
+
 export function TextureImportDialog() {
   const studio = useStudio(),
     file = useRef<HTMLInputElement>(null),
@@ -41,36 +56,54 @@ export function TextureImportDialog() {
         "texture-" + row.native === key,
     );
   };
-  async function inspect(file: File, key: string, hash?: string) {
-    const choices = find(key);
+  async function inspect(file: File, key: string, hashes?: string[]) {
+    let choices = find(key);
+    // Textures can share a number. The shape of the image often tells them
+    // apart.
+    if (choices.length > 1) {
+      const size = pngSize(
+        new Uint8Array(await file.slice(0, 24).arrayBuffer()),
+      );
+      const fitting = choices.filter(
+        ({ w, h }) => size && w * size.height === h * size.width,
+      );
+      if (fitting.length) choices = fitting;
+    }
     const entry: ImageRow = { file, key, choices };
     if (choices.length !== 1)
       return {
         ...entry,
         issue: choices.length
-          ? "Ambiguous key. Choose one material."
-          : "Enter a material ID or RT64 key.",
+          ? `${choices.length} textures match. Choose the one to replace.`
+          : "No texture matches. Enter a texture number, material ID or RT64 key.",
       };
     const row = (entry.row = choices[0]);
     try {
       if (file.size > 24 * 1024 * 1024) throw Error("PNG exceeds 24 MiB");
-      const matchedHash =
-        hash ||
-        row.hashes.find((candidate) => candidate === key.toLowerCase()) ||
-        row.hd ||
-        row.hashes[0];
+      // A file named after a key replaces that key only.
+      const named = row.hashes.find(
+        (candidate) => candidate === key.toLowerCase(),
+      );
+      const matchedHashes =
+        hashes ?? (named ? [named] : defaultKeys(row, studio.edited));
       const value = await replacement(
         row,
         new Uint8Array(await file.arrayBuffer()),
         orientation,
-        matchedHash,
+        matchedHashes,
       );
       const original = pixels(await readViewerBytes(row.image));
+      const sample = (bytes: Uint8Array) =>
+        shrink(editableImage(bytes, 1), thumbnailPixels);
       return {
         ...entry,
         value,
         checked: true,
         alpha: value.alpha !== original.alpha,
+        samples: {
+          current: sample((await layer(studio, row, "Project")).data),
+          candidate: sample(unbase64(value.png)),
+        },
       };
     } catch (error) {
       return {
@@ -97,12 +130,23 @@ export function TextureImportDialog() {
       working(false);
     }
   }
+  function usedBy(row: Asset) {
+    const names = new Set(
+      studio.catalog
+        .refs(row.id)
+        .incoming.filter((edge) => edge.part != null)
+        .map((edge) => studio.catalog.get(edge.from).label + " · " + edge.role),
+    );
+    const [first, ...others] = names;
+    if (!first) return "No known model";
+    return others.length ? `${first} and ${others.length} more` : first;
+  }
   const patch = (rowIndex: number, row: ImageRow) =>
     set((old) => old.map((item, index) => (rowIndex === index ? row : item)));
-  async function target(index: number, key: string, hash?: string) {
+  async function target(index: number, key: string, hashes?: string[]) {
     working(true);
     try {
-      patch(index, await inspect(rows[index].file, key, hash));
+      patch(index, await inspect(rows[index].file, key, hashes));
     } finally {
       working(false);
     }
@@ -113,12 +157,12 @@ export function TextureImportDialog() {
       selected.some(
         (other) =>
           other !== item &&
-          (other.row.id === item.row.id ||
-            other.value.hash === item.value.hash),
+          (other.row.id === item.row.id || sharesKey(other.value, item.value)),
       ) ||
       Object.entries(studio.edited).some(
         ([id, edit]) =>
-          edit.hash === item.value.hash &&
+          !!edit.hash &&
+          sharesKey(edit, item.value) &&
           id !== item.row.id &&
           !selected.some((match) => match.row.id === id),
       ),
@@ -185,56 +229,62 @@ export function TextureImportDialog() {
             />
           </label>
           {entry.choices.length > 1 && (
-            <select
-              aria-label={"Material " + (i + 1)}
-              defaultValue=""
-              onChange={(event) =>
-                studio.run(() => target(i, event.target.value))
-              }
+            <div
+              className="material-choices"
+              role="group"
+              aria-label={"Textures matching " + entry.key}
             >
-              <option disabled value="">
-                Select a material
-              </option>
               {entry.choices.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.id}
-                </option>
+                <Button
+                  key={row.id}
+                  disabled={busy}
+                  aria-label={`Replace ${row.label}, ${row.w} × ${row.h} ${row.format}`}
+                  title={row.id}
+                  onClick={() => target(i, row.id)}
+                >
+                  <AssetThumbnail image={row.image} />
+                  <span>
+                    {row.label}
+                    <small>
+                      {row.w} × {row.h} · {row.format}
+                    </small>
+                    <small>{usedBy(row)}</small>
+                  </span>
+                </Button>
               ))}
-            </select>
+            </div>
           )}
           {entry.row && (
             <>
+              {entry.samples && (
+                <div className="import-comparison">
+                  <figure>
+                    <PixelThumbnail image={entry.samples.current} />
+                    <figcaption>Now</figcaption>
+                  </figure>
+                  <span aria-hidden="true">→</span>
+                  <figure>
+                    <PixelThumbnail image={entry.samples.candidate} />
+                    <figcaption>New</figcaption>
+                  </figure>
+                </div>
+              )}
               <PropertyRow label={entry.row.label}>
                 {entry.row.w} × {entry.row.h} · {entry.row.format}
               </PropertyRow>
-              <small>
-                {studio.catalog
-                  .refs(entry.row.id)
-                  .incoming.filter((edge) => edge.part != null)
-                  .map(
-                    (edge) =>
-                      studio.catalog.get(edge.from).label + " · " + edge.role,
-                  )
-                  .join(", ")}
-              </small>
+              <small>{usedBy(entry.row)}</small>
             </>
           )}
           {entry.value && entry.row && (
             <>
-              <label>
-                Pack key
-                <select
-                  disabled={busy}
-                  value={entry.value.hash}
-                  onChange={(event) =>
-                    studio.run(() => target(i, entry.key, event.target.value))
-                  }
-                >
-                  {entry.row.hashes.map((hash) => (
-                    <option key={hash}>{hash}</option>
-                  ))}
-                </select>
-              </label>
+              <TextureKeySelect
+                row={entry.row}
+                disabled={busy}
+                value={overrideKeys(entry.value)}
+                onChange={(hashes) =>
+                  studio.run(() => target(i, entry.key, hashes))
+                }
+              />
               <PropertyRow label="Candidate">
                 {entry.value.width} × {entry.value.height} ·{" "}
                 {entry.value.alpha ? "RGBA" : "Opaque"}

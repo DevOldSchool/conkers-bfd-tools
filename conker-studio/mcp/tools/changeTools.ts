@@ -3,17 +3,27 @@ import {
   maxCaptionBytes,
 } from "../../src/studio/audio/subtitles.ts";
 import { compareGlb } from "../../src/studio/models/mesh.ts";
-import type { Change } from "../../src/studio/types.ts";
+import type { Asset, Change } from "../../src/studio/types.ts";
 
 import { z } from "zod";
+import { request } from "../attach.ts";
 import { scoped, existing } from "../files.ts";
 import { requireThat } from "../../src/studio/catalog.ts";
 import { replacement } from "../../src/studio/pack/pack.ts";
+import { adjustedReplacement } from "../../src/studio/textures/adjustTexture.ts";
+import {
+  freeKeys,
+  overrideKeys,
+} from "../../src/studio/textures/textureKeys.ts";
+import { neutralAdjustments } from "../../src/studio/textures/pixelEdits.ts";
 import { audioEdit } from "../../src/studio/audio/audio-edits.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
-import { text, index, revision, orientation } from "../toolSchemas.ts";
+import { text, index, revision, layer, orientation } from "../toolSchemas.ts";
 import { describeRecord } from "../assetDetails.ts";
 
+const percentage = z.number().min(-100).max(100).default(0),
+  channel = z.number().int().min(0).max(255),
+  color = z.tuple([channel, channel, channel]);
 const change = z.discriminatedUnion("op", [
   z.object({ op: z.literal("mesh"), target: text, file: text }),
   z.object({
@@ -36,6 +46,34 @@ const change = z.discriminatedUnion("op", [
     file: text,
     orientation,
     hash: text.optional(),
+    allKeys: z.boolean().default(false),
+  }),
+  z.object({
+    op: z.literal("adjust"),
+    target: text,
+    layer,
+    scale: z.union([z.literal(1), z.literal(2), z.literal(4)]).default(1),
+    hash: text.optional(),
+    allKeys: z.boolean().default(false),
+    region: z
+      .object({
+        x: index,
+        y: index,
+        width: index.min(1),
+        height: index.min(1),
+      })
+      .optional(),
+    hue: z.number().min(-180).max(180).default(0),
+    saturation: percentage,
+    brightness: percentage,
+    contrast: percentage,
+    tint: color.default([...neutralAdjustments.tint]),
+    tintAmount: z.number().min(0).max(100).default(0),
+    alphaThreshold: channel.default(0),
+    replaceColor: z
+      .object({ from: color, to: color, tolerance: channel.default(0) })
+      .nullable()
+      .default(null),
   }),
   z.object({
     op: z.literal("transform"),
@@ -69,6 +107,25 @@ export function registerChangeTools({
         const project = projects.requireRevision(input);
         await projects.assertFileUnchanged();
         const changes: Change[] = [];
+        // Duplicate textures share keys, and each key can have one replacement.
+        const taken = new Set<string>();
+        function chooseKeys(
+          row: Asset,
+          { hash, allKeys }: { hash?: string; allKeys: boolean },
+        ) {
+          requireThat(
+            !hash || !allKeys,
+            "Choose hash or allKeys",
+            "INVALID_INPUT",
+            "allKeys",
+          );
+          if (hash) return [hash];
+          const usual = [row.hd || row.hashes[0]];
+          if (!allKeys) return usual;
+          const free = freeKeys(row, project.edits, taken);
+          for (const key of free) taken.add(key);
+          return free.length ? free : usual;
+        }
         for (const item of input.changes) {
           signal.throwIfAborted();
           const { op: operation } = item;
@@ -132,8 +189,26 @@ export function registerChangeTools({
               catalog.get(id),
               data,
               item.orientation,
-              item.hash,
+              chooseKeys(catalog.get(id), item),
             );
+          } else if (operation === "adjust") {
+            const row = catalog.get(id);
+            requireThat(row.kind === "texture", "Expected texture");
+            const override = project.edits[id];
+            const { bytes } = await library.textureLayer(
+              row,
+              item.layer,
+              override,
+            );
+            const keepsKeys = override?.hash && !item.hash && !item.allKeys;
+            value = await adjustedReplacement(row, bytes, {
+              settings: item,
+              scale: item.scale,
+              region: item.region,
+              hashes: keepsKeys
+                ? overrideKeys(override)
+                : chooseKeys(row, item),
+            });
           } else if (operation === "transform") {
             requireThat(
               ["placement", "trigger", "scenery"].includes(
@@ -145,6 +220,14 @@ export function registerChangeTools({
           } else catalog.get(id);
           changes.push({ target: id, value });
         }
+        // Studio keeps showing the user's version of these, and asks before it
+        // replaces the agent's.
+        const { unstagedTextures: open = [] } = options.connect
+          ? await request(options.connect, {
+              source: input.source,
+              action: "observe",
+            })
+          : {};
         const transaction = await projects.activeSession.preview(
           project.id,
           project.revision,
@@ -169,6 +252,11 @@ export function registerChangeTools({
                 : [],
           })),
           files: [],
+          ...(options.connect && {
+            unstagedTextures: open.filter((id) =>
+              changes.some(({ target }) => target === id),
+            ),
+          }),
         };
       },
     ),

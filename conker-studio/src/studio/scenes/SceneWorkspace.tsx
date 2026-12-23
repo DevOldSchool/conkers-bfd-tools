@@ -81,7 +81,7 @@ export function SceneWorkspace() {
       .then(() => current.refresh())
       .catch(studio.fail);
   }, [
-    studio.pictures,
+    studio.previewPictures,
     studio.layerStamp,
     studio.catalog,
     tab.surface,
@@ -187,7 +187,9 @@ export function SceneWorkspace() {
         >
           <option>Original</option>
           <option>HD</option>
-          {studio.project && <option>Project</option>}
+          {(studio.project || studio.previewPictures.size > 0) && (
+            <option>Project</option>
+          )}
         </select>
       </Toolbar>
       {tab.edit ? (

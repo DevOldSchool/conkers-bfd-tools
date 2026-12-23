@@ -170,6 +170,15 @@ function createModelDesk() {
           ]?.image,
       };
     },
+    /** Shows textures the way edits to them are drawn. False if it did. */
+    showTextured() {
+      if (viewerState.hd && !viewerState.untextured) return false;
+      reviewState.layer = "hd";
+      viewerState.hd = true;
+      viewerState.untextured = false;
+      refreshInspector();
+      return true;
+    },
     stop: () => pausePlayback(),
     seek: (frame: number) => seekFrame(frame),
     reset: () => resetLayout(),

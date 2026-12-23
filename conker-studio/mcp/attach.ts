@@ -5,6 +5,8 @@ export interface DesktopReply {
   undo?: string;
   redo?: string;
   windows?: unknown[];
+  /** Textures the user is editing. The project does not have these edits. */
+  unstagedTextures?: string[];
   unavailable?: boolean;
   png?: string;
 }

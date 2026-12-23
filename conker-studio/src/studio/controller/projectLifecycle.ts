@@ -55,6 +55,7 @@ export function createProjectLifecycle(studio: StudioController) {
     if (studio.closing || studio.prompt || studio.secondary) return;
     studio.closing = true;
     try {
+      if (!(await settleTextureDrafts())) return;
       if (
         !studio.dirty &&
         !studio.busy &&
@@ -67,10 +68,25 @@ export function createProjectLifecycle(studio: StudioController) {
       if (choice === "cancel") return;
       if (studio.grant) await studio.agentSettings(null);
       if (choice === "discard") await projectFile("discard", studio.disk);
+      // A copy that cannot be removed is only offered again on the next start.
+      await studio.textureDrafts.recovery.clear().catch(() => {});
       await invoke("finish_close");
     } finally {
       studio.closing = false;
     }
+  }
+  /** Stages or gives up texture edits. Returns false to stay open. */
+  async function settleTextureDrafts() {
+    const { unstaged, stage } = studio.textureDrafts;
+    const textures = unstaged().map(({ id }) => id);
+    if (!textures.length) return true;
+    const choice = await studio.ask("drafts", { textures });
+    if (choice !== "stage") return choice === "discard";
+    // Closing refuses edits, and staging is one.
+    studio.closing = false;
+    if (!(await stage(textures)) || studio.closing) return false;
+    studio.closing = true;
+    return true;
   }
   // Discarding is left to the caller. The edits must survive if the user then
   // cancels the name prompt or file dialog that follows.
@@ -251,9 +267,7 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.tabs[4].forEach((tab) => (tab.config = "Release"));
       studio.modal = null;
       studio.refreshProjectViews();
-      studio.projectLayer =
-        studio.pictures.size > 0 ||
-        Object.values(studio.edited).some((edit) => edit.kind === "mesh");
+      studio.syncProjectLayer();
       if (current !== saved && !readOnly) await persistProject("snapshot");
       studio.publish?.();
       if (readOnly)

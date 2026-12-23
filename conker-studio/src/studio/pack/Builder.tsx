@@ -5,6 +5,7 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import type { Project } from "../types.ts";
+import { overrideKeys } from "../textures/textureKeys.ts";
 import { plan } from "./pack.ts";
 
 function BuildHistory({ project }: { project: Project }) {
@@ -140,7 +141,7 @@ export function Builder() {
               const note = !value
                 ? "Missing input"
                 : value.png
-                  ? "RT64 · " + value.hash
+                  ? "RT64 · " + overrideKeys(value).join(", ")
                   : value.kind === "audio"
                     ? "Audio · Preview only"
                     : value.kind === "mesh"

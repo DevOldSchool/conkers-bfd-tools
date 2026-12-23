@@ -7,129 +7,34 @@ import { displayText } from "../src/studio/audio/dialogue.ts";
 // Release-webview integration test. Chromium intercepts all requests locally.
 // Use the actual native reader and application, with memory-only file dialogs.
 
-import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { unzipSync } from "fflate";
 import { encode } from "fast-png";
 import { Library } from "../mcp/library.ts";
-import { flip, pixels } from "../src/studio/pack/pack.ts";
+import {
+  buildPack,
+  flip,
+  pixels,
+  verifyPack,
+} from "../src/studio/pack/pack.ts";
 
+import type { TextureEdit } from "../src/studio/types.ts";
+import { overrideKeys } from "../src/studio/textures/textureKeys.ts";
 import { chromium } from "playwright";
+import { closeStudio, createStudioPage, origin } from "./studioPage.ts";
 const library = new Library({
   rom: process.env.TEST_ROM,
   pack: process.env.TEST_PACK,
 });
-const origin = "https://studio.test";
-const errors: string[] = [];
 const browser = await chromium.launch({
   executablePath: process.env.TEST_CHROMIUM,
   headless: true,
 });
 try {
-  const catalog = await library.open(undefined, () => {});
-  const dataset = Buffer.from(JSON.stringify(catalog.data));
-  const page = await browser.newPage({
-    viewport: { width: 1500, height: 960 },
-    serviceWorkers: "block",
-  });
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.setDefaultTimeout(12500);
-  let loads = 0,
-    sequenceReads = 0,
-    workers = 0;
-  page.on("worker", () => workers++);
-  await page.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
-    assert.equal(url.origin, origin);
-    const key = decodeURIComponent(url.pathname.slice(1)) || "index.html";
-    if (key === "catalog") {
-      loads++;
-      return route.fulfill({ body: dataset });
-    }
-    if (key === "asset/sequence-66") sequenceReads++;
-    if (key.startsWith("asset/"))
-      return route.fulfill({
-        body: Buffer.from(await library.read(key.slice(6))),
-      });
-    assert.match(key, /^(?:assets\/)?[a-zA-Z0-9_.-]+$/);
-    return route.fulfill({
-      path: fileURLToPath(new URL("../dist/" + key, import.meta.url)),
-    });
-  });
-  await page.addInitScript(() => {
-    const files: { path: string; data: string; snapshot?: string }[] = [];
-    window.__TAURI_INTERNALS__ = {
-      invoke: async (name, args, options) => {
-        switch (name) {
-          case "report":
-            return 0;
-          case "set_title":
-            return;
-          case "sources":
-            return { rom: "fixture.z64", original: true };
-          case "catalog":
-            return (await fetch("/catalog")).arrayBuffer();
-          case "asset":
-            return (await fetch("/asset/" + args.key)).arrayBuffer();
-          case "save_export":
-            window.artifact = {
-              filename: options.headers["x-filename"],
-              bytes: Array.from(args),
-            };
-            return true;
-          case "texture_pack_folder":
-            return "/recomp/conker-recomp-data/texture_packs";
-          case "choose_runtime":
-            return {
-              path: "/recomp/ConkersBadFurDayRecompiled",
-              digest: "0".repeat(64),
-              isolated: false,
-              textures: true,
-              inspect: false,
-              skipIntro: false,
-              trace: false,
-            };
-          case "project_file": {
-            const { action, data, handle = 0 } = args;
-            const file = files[handle];
-            switch (action) {
-              case "recent":
-                return files.map((file) => file.path);
-              case "create": {
-                const entry = {
-                  handle: files.length,
-                  path: "test.cstudio",
-                  expected: "new",
-                  data,
-                };
-                files.push(entry);
-                return { ...entry };
-              }
-              case "open":
-              case "loadRecent":
-                return { ...file };
-              case "activate":
-                return { readOnly: false };
-              case "close":
-                return;
-              case "snapshot":
-                if (window.rejectSnapshot) throw Error("Test storage full");
-                file.snapshot = data;
-                return;
-              case "discard":
-                delete file.snapshot;
-                return;
-              case "save":
-                file.data = data;
-                delete file.snapshot;
-                return "saved";
-            }
-          }
-        }
-        throw Error("Unexpected desktop operation " + name);
-      },
-    };
-  });
+  const { page, catalog, errors, counts } = await createStudioPage(
+    browser,
+    library,
+  );
   const click = (name: string | RegExp) =>
     page
       .getByRole("button", { name, exact: typeof name === "string" })
@@ -987,11 +892,10 @@ try {
   const entries = unzipSync(Uint8Array.from(artifact.bytes)),
     manifest = JSON.parse(new TextDecoder().decode(entries["manifest.json"]));
   assert.equal(manifest.revision, 4);
-  assert.equal(manifest.files.length, 1);
-  assert.deepEqual(
-    pixels(flip(entries[manifest.files[0].path])).data,
-    decoded.data,
-  );
+  // An imported image replaces every key of its texture.
+  assert.equal(manifest.files.length, asset.hashes.length);
+  for (const { path } of manifest.files)
+    assert.deepEqual(pixels(flip(entries[path])).data, decoded.data);
   await page.evaluate(async () => {
     await studio.switchProject("close");
     await studio.switchProject("loadRecent", 0);
@@ -1140,8 +1044,8 @@ try {
   const seek = page.getByLabel("Seek sample");
   await seek.waitFor();
   const coldMs = Date.now() - cold;
-  assert.equal(sequenceReads, 1);
-  assert(workers > 0);
+  assert.equal(counts.sequenceReads, 1);
+  assert(counts.workers > 0);
   const max = Number(await seek.getAttribute("max"));
   assert(Math.abs(max / 22050 - 282.093) < 0.01);
   const modeButton = (name: string) =>
@@ -1330,12 +1234,12 @@ try {
   await checkRail(".jointList", ".jointRow", 20);
   await click("Model");
   await checkRail(".catalog .results", ".row", 35);
-  assert.equal(loads, 1);
+  assert.equal(counts.loads, 1);
   const warm = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await seek.waitFor();
   const warmMs = Date.now() - warm;
-  assert.equal(sequenceReads, 1);
+  assert.equal(counts.sequenceReads, 1);
   await nativeMenu("settings");
   await preferences.getByLabel("Movement speed").press("ArrowLeft");
   await preferences.getByLabel("Mouse sensitivity").press("ArrowRight");
@@ -1464,32 +1368,777 @@ try {
   const pickup = await dragHandle("placement:26:0", 1);
   assert(pickup && pickup[0] > 1.9);
   assert(pickup.every((value) => value === pickup[0]));
+  // Paint a texture, check the previews and stage it.
+  await page.evaluate(async (id) => {
+    await studio.edit("Remove", [{ target: id, value: null }]).catch(() => {});
+    studio.dismissMessage();
+    studio.issues.length = 0;
+    await studio.go(id);
+  }, asset.id);
+  const revision = () => page.evaluate(() => studio.revision!);
+  let startRevision = await revision();
+  await click("Edit");
+  await page.getByLabel("Start from").selectOption("Original");
+  await page.getByLabel("Size").selectOption("2");
+  await click("Start editing");
+  const surface = page.locator(".draft-surface");
+  const drawing = page.getByLabel("Texture being edited");
+  await drawing.waitFor();
+  const original = pixels(await library.read(asset.image));
+  const draftPixel = (x: number, y: number) =>
+    page.evaluate(
+      ([x, y]) => {
+        const draft = studio.textureDrafts.active()!;
+        const i = (y * draft.width + x) * 4;
+        return [...draft.data.subarray(i, i + 4)];
+      },
+      [x, y],
+    );
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const { width, height } = studio.textureDrafts.active()!;
+      return [width, height];
+    }),
+    [original.width * 2, original.height * 2],
+  );
+  const drag = async (...points: number[][]) => {
+    const box = (await surface.boundingBox())!;
+    const scale = box.width / (original.width * 2);
+    for (const [i, [x, y]] of points.entries()) {
+      await page.mouse.move(
+        box.x + (x + 0.5) * scale,
+        box.y + (y + 0.5) * scale,
+        { steps: i ? 3 : 1 },
+      );
+      if (!i) await page.mouse.down();
+    }
+    await page.mouse.up();
+  };
+  await page.getByLabel("Color", { exact: true }).fill("#12c84a");
+  await page.getByLabel("Brush size").fill("3");
+  await page.keyboard.press("Tab");
+  await drag([4, 4], [20, 12], [30, 4]);
+  const green = [0x12, 0xc8, 0x4a, 255];
+  assert.deepEqual(await draftPixel(4, 4), green);
+  assert.deepEqual(await draftPixel(20, 12), green);
+  assert.deepEqual(await draftPixel(30, 4), green);
+  // Strokes have their own undo and leave the project alone.
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.notDeepEqual(await draftPixel(20, 12), green);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  assert.deepEqual(await draftPixel(20, 12), green);
+  assert.equal(await revision(), startRevision);
+  // The last undo leaves keyboard focus on its button.
+  const undoButton = page.getByRole("button", { name: "Undo edit" });
+  await undoButton.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await undoButton.getAttribute("aria-disabled"), "true");
+  await page.keyboard.press("Enter");
+  assert(
+    await undoButton.evaluate((button) => button === document.activeElement),
+  );
+  await page.getByRole("button", { name: "Redo edit" }).click();
+  assert.deepEqual(await draftPixel(20, 12), green);
+  await page.keyboard.press("m");
+  await drag([2, 2], [11, 9]);
+  await page.getByLabel("Brightness").fill("35");
+  await click("Cancel");
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("ControlOrMeta+v");
+  await drag([5, 5], [35, 25]);
+  await click("Apply");
+  assert.deepEqual(await draftPixel(34, 24), green);
+  // Shapes, mirrored paint and Shift-click lines.
+  await page.keyboard.press("ControlOrMeta+a");
+  await click("Deselect");
+  await page.keyboard.press("b");
+  await page.getByLabel("Brush size").fill("1");
+  await page.keyboard.press("Tab");
+  const orange = [0xff, 0x88, 0x00, 255];
+  await page.getByLabel("Color", { exact: true }).fill("#ff8800");
+  await page.keyboard.press("l");
+  await page.getByLabel("Mirror").selectOption("Left and right");
+  await page.getByLabel("Mirror").blur();
+  await drag([2, 30], [12, 30]);
+  const lastColumn = original.width * 2 - 1;
+  for (const x of [2, 7, 12, lastColumn - 2, lastColumn - 12])
+    assert.deepEqual(await draftPixel(x, 30), orange);
+  await page.getByLabel("Mirror").selectOption("Off");
+  await page.getByLabel("Mirror").blur();
+  await page.keyboard.press("r");
+  await drag([4, 34], [10, 40]);
+  assert.deepEqual(await draftPixel(10, 37), orange);
+  assert.notDeepEqual(await draftPixel(7, 37), orange);
+  await page.keyboard.press("b");
+  await drag([4, 44]);
+  await page.keyboard.down("Shift");
+  await drag([24, 44]);
+  await page.keyboard.up("Shift");
+  assert.deepEqual(await draftPixel(15, 44), orange);
+  // Two clicks draw a line without dragging, and Escape gives one up.
+  await page.keyboard.press("l");
+  await drag([2, 50]);
+  await drag([12, 50]);
+  assert.deepEqual(await draftPixel(7, 50), orange);
+  await drag([2, 52]);
+  await page.keyboard.press("Escape");
+  assert.notDeepEqual(await draftPixel(2, 52), orange);
+  assert.equal(
+    await page.evaluate(() => studio.textureDrafts.active()!.isPainting),
+    false,
+  );
+  // The keyboard moves the same pointer and uses the same tools.
+  const drawnImage = page.locator(".draft-surface");
+  await page.keyboard.press("b");
+  await page.getByRole("button", { name: "Grid", exact: true }).focus();
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Shift+Tab");
+  while (
+    !(await drawnImage.evaluate(
+      (element) => element === document.activeElement,
+    ))
+  )
+    await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(
+    await draftPixel(original.width + 10, original.height - 1),
+    orange,
+  );
+  // Option picks a color without changing the tool.
+  await page.keyboard.down("Alt");
+  await drag([20, 12]);
+  await page.keyboard.up("Alt");
+  const chosen = await page.evaluate(() => studio.textureDrafts.tools);
+  assert.equal(chosen.tool, "Pencil");
+  assert.deepEqual([...chosen.color], await draftPixel(20, 12));
+  await page
+    .getByRole("group", { name: "Recent colors" })
+    .getByRole("button", { name: "Use #ff8800" })
+    .click();
+  // The wheel zooms around the pointer, and Space drags the view.
+  const underPointer = async (x: number, y: number) => {
+    const box = (await surface.boundingBox())!;
+    return [(x - box.x) / box.width, (y - box.y) / box.height];
+  };
+  const area = (await page.locator(".texture-scroll-area").boundingBox())!;
+  const pointer = [
+    area.x + area.width * 0.4,
+    area.y + area.height * 0.6,
+  ] as const;
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.move(...pointer);
+    await page.mouse.wheel(0, -200);
+  }
+  await wait(() => (studio.tab.zoom ?? 1) > 8);
+  const anchored = await underPointer(...pointer);
+  await page.mouse.wheel(0, -200);
+  await wait(() => (studio.tab.zoom ?? 1) > 13);
+  const zoomed = await underPointer(...pointer);
+  for (const axis of [0, 1])
+    assert(
+      Math.abs(anchored[axis] - zoomed[axis]) < 0.004,
+      `Zoom moved ${anchored} to ${zoomed}`,
+    );
+  const beforePan = await page.evaluate(
+    () => studio.textureDrafts.active()!.version,
+  );
+  await page.keyboard.down(" ");
+  await page.mouse.down();
+  await page.mouse.move(pointer[0] - 60, pointer[1] - 40, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.up(" ");
+  const drawn = (await surface.boundingBox())!;
+  const pannedTo = await underPointer(pointer[0] - 60, pointer[1] - 40);
+  for (const axis of [0, 1])
+    assert(
+      Math.abs(pannedTo[axis] - zoomed[axis]) <
+        2 / Math.min(drawn.width, drawn.height),
+      `Panning moved ${zoomed} to ${pannedTo}`,
+    );
+  assert.equal(
+    await page.evaluate(() => studio.textureDrafts.active()!.version),
+    beforePan,
+  );
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  // Turning a selection is one step that can be cancelled.
+  const beforeTurn = await page.evaluate(() => [
+    ...studio.textureDrafts.active()!.data,
+  ]);
+  await page.keyboard.press("m");
+  await drag([4, 34], [10, 40]);
+  // Arrow keys and typed positions move the pixels without dragging.
+  const selection = () =>
+    page.evaluate(() => studio.textureDrafts.active()!.selection);
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  assert.deepEqual(await selection(), { x: 14, y: 33, width: 7, height: 7 });
+  // The options stay in one row, so Apply and Cancel are never cut off.
+  assert(
+    await page
+      .locator(".paint-options")
+      .evaluate((row) => row.scrollHeight <= row.clientHeight),
+  );
+  // Every control fits without scrolling, and the hint is under the image.
+  assert(
+    await page
+      .locator(".paint-options")
+      .evaluate((row) => row.scrollWidth <= row.clientWidth),
+  );
+  await page
+    .locator(".pixel-readout")
+    .getByText("Drag the pixels or use the arrow keys")
+    .waitFor();
+  await page.getByLabel("Selection X").fill("4");
+  await page.getByLabel("Selection X").press("Tab");
+  await page.getByLabel("Selection Y").fill("34");
+  await page.getByLabel("Selection Y").press("Tab");
+  assert.deepEqual(await selection(), { x: 4, y: 34, width: 7, height: 7 });
+  await click("Rotate right");
+  await click("Flip horizontally");
+  await click("Cancel");
+  assert.deepEqual(
+    await page.evaluate(() => [...studio.textureDrafts.active()!.data]),
+    beforeTurn,
+  );
+  // Pictures from other apps can be pasted. Studio's own copy stays exact.
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(3, 2),
+      context = canvas.getContext("2d")!;
+    context.fillStyle = "#0040ff";
+    context.fillRect(0, 0, 3, 2);
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File([await canvas.convertToBlob()], "copied.png", {
+        type: "image/png",
+      }),
+    );
+    document.body.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: transfer,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await click("Apply");
+  assert.deepEqual(await draftPixel(6, 35), [0, 0x40, 0xff, 255]);
+  assert.deepEqual(
+    await page.evaluate(() => studio.textureDrafts.active()!.selection),
+    { x: 4, y: 34, width: 3, height: 2 },
+  );
+  await click("Deselect");
+  await page.getByLabel("Replace a color").check();
+  // The color comes from the image. Until it changes nothing is pending.
+  assert.equal(
+    await page.evaluate(() => !!studio.textureDrafts.active()!.pending),
+    false,
+  );
+  await drag([6, 35]);
+  assert.equal(
+    await page.getByLabel("Replace", { exact: true }).inputValue(),
+    "#0040ff",
+  );
+  await page.getByLabel("With", { exact: true }).fill("#ff00ff");
+  await click("Apply");
+  assert.deepEqual(await draftPixel(6, 35), [255, 0, 255, 255]);
+  await page.getByLabel("UV outline").selectOption({ index: 1 });
+  await page.locator(".uv-outline").waitFor({ state: "attached" });
+  // The draft survives navigation and appears on the model, not in exports.
+  const [consumer] = catalog.refs(asset.id).incoming;
+  const other = catalog.list.find(
+    (row) => row.kind === "texture" && row.hashes.length && row !== asset,
+  )!;
+  await page.evaluate((id) => studio.go(id), other.id);
+  assert.equal(await page.evaluate(() => studio.tab.layer), "Compare");
+  const drawModel = async () => {
+    await page.evaluate((id) => studio.go(id), consumer.from);
+    await wait(() => studio.space === 0 && !studio.restoring);
+    return page.evaluate(() => window.modelDesk.capture());
+  };
+  const withDraft = await drawModel();
+  assert.deepEqual(
+    await page.evaluate(async (image) => {
+      const { previewPictures, pictures } = studio;
+      return [previewPictures.has(image), pictures.has(image)];
+    }, asset.image),
+    [true, false],
+  );
+  await page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("studio-close")),
+  );
+  const closeDialog = page.getByRole("dialog", {
+    name: "Close with unstaged edits?",
+  });
+  await closeDialog.getByText(asset.label).first().waitFor();
+  await closeDialog.getByRole("button", { name: "Keep editing" }).click();
+  // Every workspace says that edits are not staged yet.
+  await click("1 unstaged texture edit");
+  const unstagedDialog = page.getByRole("dialog", {
+    name: "Unstaged texture edits",
+  });
+  await unstagedDialog.getByText(asset.label).first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.evaluate((id) => studio.go(id), asset.id);
+  await click("Edit");
+  await drawing.waitFor();
+  const expectedPixels = await page.evaluate(() => [
+    ...studio.textureDrafts.active()!.data,
+  ]);
+  await click("Stage edits");
+  await wait(() => studio.message.startsWith("Staged "));
+  assert.equal(await revision(), startRevision + 1);
+  // The message can undo it, and the edits come back unstaged.
+  const status = page.getByRole("status");
+  await status.getByRole("button", { name: "Unstage" }).click();
+  await wait(() => studio.textureDrafts.unstaged().length === 1);
+  assert.equal(
+    await page.evaluate((id) => !!studio.edited[id], asset.id),
+    false,
+  );
+  await click("Stage edits");
+  await wait(() => studio.message.startsWith("Staged "));
+  startRevision = await revision();
+  assert.deepEqual(
+    [
+      ...pixels(
+        Buffer.from(
+          await page.evaluate((id) => studio.edited[id].png!, asset.id),
+          "base64",
+        ),
+      ).data,
+    ],
+    expectedPixels,
+  );
+  // The editor stays open with nothing left to stage.
+  assert.deepEqual(
+    await page.evaluate(() => [
+      studio.tab.layer,
+      studio.textureDrafts.drafts.size,
+      studio.textureDrafts.unstaged().length,
+    ]),
+    ["Edit", 1, 0],
+  );
+  // The package holds the painted pixels in pack orientation.
+  const paintedProject = await page.evaluate(() => studio.project!);
+  const paintedPack = await buildPack(catalog, paintedProject, "Release");
+  await verifyPack(catalog, paintedProject, "Release", paintedPack.bytes);
+  // Every key of the texture gets the same picture.
+  const packed = unzipSync(paintedPack.bytes),
+    paintedKeys = overrideKeys(paintedProject.edits[asset.id] as TextureEdit);
+  assert.deepEqual(paintedKeys.toSorted(), asset.hashes.toSorted());
+  for (const key of paintedKeys)
+    assert.deepEqual(
+      [...pixels(flip(packed[key + ".png"])).data],
+      expectedPixels,
+    );
+  // Discarding asks first, then leaves the project alone.
+  await click("Close editor");
+  await click("Edit");
+  await click("Start editing");
+  await drawing.waitFor();
+  await page.keyboard.press("b");
+  await drag([4, 4], [8, 8]);
+  const discardDialog = page.getByRole("dialog", {
+    name: "Discard texture edits?",
+  });
+  await click("Discard edits");
+  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  assert.equal(await page.evaluate(() => studio.textureDrafts.drafts.size), 1);
+  await click("Discard edits");
+  await discardDialog.getByRole("button", { name: "Discard edits" }).click();
+  await wait(() => !studio.textureDrafts.drafts.size);
+  assert.equal(await revision(), startRevision);
+  // Staging keeps the same picture. Undoing it restores the original.
+  assert.equal(await drawModel(), withDraft);
+  await page.evaluate(() => studio.edit("undo"));
+  assert.notEqual(await drawModel(), withDraft);
+  // Paint on the model itself.
+  await page.evaluate((id) => studio.go(id), consumer.from);
+  await wait(() => studio.space === 0 && !studio.restoring);
+  await click("Paint");
+  const paintBar = page.getByRole("toolbar", { name: "Paint on this model" });
+  await paintBar.waitFor();
+  // Paint would not show on the Original surface, so a stroke changes it.
+  await click("Original");
+  const stageCanvas = page.locator("#desk .scene canvas").first();
+  // Find a visible point on the asset's own texture.
+  const target = await stageCanvas.evaluate(
+    async (canvas: ViewerCanvas, image) => {
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      const { width, height } = canvas.getBoundingClientRect();
+      const points = [];
+      for (let y = 20; y < height; y += 4)
+        for (let x = 20; x < width; x += 4)
+          if (canvas.surfaceAt?.(x, y, () => undefined)?.image === image)
+            points.push([x, y]);
+      return points[Math.floor(points.length / 2)];
+    },
+    asset.image,
+  );
+  assert(target, "The texture is not visible on its model");
+  await paintBar.getByLabel("Color", { exact: true }).fill("#ff00ff");
+  await paintBar.getByLabel("Brush size").fill("4");
+  await page.keyboard.press("Tab");
+  const stageBox = (await stageCanvas.boundingBox())!;
+  const beforePaint = await page.evaluate(() => window.modelDesk.capture());
+  const camera = () => page.evaluate(() => window.modelDesk.snapshot()!.cam);
+  const cameraBefore = await camera();
+  await page.mouse.move(stageBox.x + target[0], stageBox.y + target[1]);
+  // The bar names the texture under the pointer and shows the brush on it.
+  await paintBar.getByText(asset.label + " · X ").waitFor();
+  await page.locator(".model-brush-outline").waitFor({ state: "attached" });
+  await page.mouse.down();
+  await page.mouse.move(
+    stageBox.x + target[0] + 6,
+    stageBox.y + target[1] + 6,
+    { steps: 3 },
+  );
+  await page.mouse.up();
+  await wait(() => studio.textureDrafts.unstagedOnModel().length === 1);
+  await page.getByText("Switched to HD to show your paint").waitFor();
+  assert.equal(
+    await page.evaluate(() => window.modelDesk.snapshot()!.hd),
+    true,
+  );
+  assert.deepEqual(await camera(), cameraBefore);
+  assert.notEqual(
+    await page.evaluate(() => window.modelDesk.capture()),
+    beforePaint,
+  );
+  // The painted texel is the one under the pointer.
+  assert.deepEqual(
+    await stageCanvas.evaluate((canvas: ViewerCanvas, [x, y]) => {
+      const draft = studio.textureDrafts.active()!;
+      const { u, v } = canvas.surfaceAt!(x, y, () => undefined)!;
+      const i =
+        (Math.floor(v * draft.height) * draft.width +
+          Math.floor(u * draft.width)) *
+        4;
+      return [...draft.data.subarray(i, i + 4)];
+    }, target),
+    [255, 0, 255, 255],
+  );
+  // Dragging beside the model still turns it, and the wheel still zooms.
+  await page.mouse.move(stageBox.x + 60, stageBox.y + 160);
+  await page.mouse.down();
+  await page.mouse.move(stageBox.x + 100, stageBox.y + 170, { steps: 3 });
+  await page.mouse.up();
+  const cameraTurned = await camera();
+  assert.notEqual(cameraTurned.yaw, cameraBefore.yaw);
+  await page.mouse.wheel(0, -200);
+  await wait(() => window.modelDesk.snapshot()!.cam.zoom > 1);
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.equal(
+    await page.evaluate(() => studio.textureDrafts.unstagedOnModel().length),
+    0,
+  );
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  const savedDrafts = () =>
+    page.evaluate(async () => {
+      await studio.textureDrafts.recovery.flush();
+      return Object.keys(JSON.parse(localStorage.getItem("test-drafts")!))
+        .length;
+    });
+  assert.equal(await savedDrafts(), 1);
+  // Strokes on several textures of a model share one history.
+  const elsewhere = await stageCanvas.evaluate(
+    async (canvas: ViewerCanvas, image) => {
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      const replaceable = new Set(
+        studio.catalog.list
+          .filter((row) => row.kind === "texture" && row.hashes?.length)
+          .map((row) => row.image),
+      );
+      const { width, height } = canvas.getBoundingClientRect();
+      const points: Record<string, number[][]> = {};
+      for (let y = 20; y < height; y += 4)
+        for (let x = 20; x < width; x += 4) {
+          const other = canvas.surfaceAt?.(x, y, () => undefined)?.image;
+          if (other && other !== image && replaceable.has(other))
+            (points[other] ??= []).push([x, y]);
+        }
+      const largest = Object.values(points).sort(
+        (a, b) => b.length - a.length,
+      )[0];
+      return largest?.[Math.floor(largest.length / 2)];
+    },
+    asset.image,
+  );
+  assert(elsewhere, "The model shows no second texture to paint");
+  const changedOnModel = () =>
+    page.evaluate(() => studio.textureDrafts.unstagedOnModel().length);
+  await page.mouse.click(stageBox.x + elsewhere[0], stageBox.y + elsewhere[1]);
+  await wait(() => studio.textureDrafts.unstagedOnModel().length === 2);
+  // Undo stays under the pointer until nothing is left to undo.
+  const undoBox = (await paintBar
+    .getByRole("button", { name: "Undo edit" })
+    .boundingBox())!;
+  const undoAt = [
+    undoBox.x + undoBox.width / 2,
+    undoBox.y + undoBox.height / 2,
+  ];
+  for (const left of [1, 0]) {
+    await page.mouse.click(undoAt[0], undoAt[1]);
+    assert.equal(await changedOnModel(), left);
+  }
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await paintBar.getByRole("button", { name: "Redo edit" }).click();
+  assert.equal(await changedOnModel(), 2);
+  // The bar lists what it would stage, and leaves other models alone.
+  const listed = paintBar.getByRole("group", {
+    name: "Unstaged on this model",
+  });
+  assert.equal(await listed.getByRole("button").count(), 2);
+  const listedOn = await page.evaluate(() => studio.tab.id);
+  await listed.getByRole("button").first().click();
+  await wait(() => studio.space === 1 && studio.tab.layer === "Edit");
+  assert(
+    await page.evaluate(() =>
+      studio.textureDrafts.unstaged().some(({ id }) => id === studio.tab.id),
+    ),
+  );
+  await page.evaluate((id) => studio.navigate({ id }), listedOn);
+  await listed.waitFor();
+  const stageOnModel = paintBar.getByRole("button", { name: "Stage edits" });
+  const unrelated = await page.evaluate(() => {
+    const painted = studio.textureDrafts.unstaged().map(({ id }) => id);
+    return studio.catalog.list.find(
+      (row) =>
+        row.kind === "model" &&
+        !studio.catalog
+          .refs(row.id)
+          .outgoing.some((edge) => painted.includes(edge.to)),
+    )!.id;
+  });
+  const paintedModel = await page.evaluate(() => studio.tab.id);
+  await page.evaluate((id) => studio.navigate({ id }), unrelated);
+  await wait(() => studio.space === 0 && !studio.restoring);
+  await listed.waitFor({ state: "detached" });
+  assert(await stageOnModel.isDisabled());
+  assert(
+    await paintBar.getByRole("button", { name: "Undo edit" }).isDisabled(),
+  );
+  assert.equal(await changedOnModel(), 0);
+  await page.evaluate((id) => studio.navigate({ id }), paintedModel);
+  await wait(() => studio.textureDrafts.unstagedOnModel().length === 2);
+  const modelRevision = await revision();
+  await stageOnModel.click();
+  await wait(
+    () => !studio.textureDrafts.unstagedOnModel().length && !studio.busy,
+  );
+  assert.equal(await revision(), modelRevision + 1);
+  assert.equal(await savedDrafts(), 0);
+  // Staging keeps the strokes undoable, and leaves the project as it is.
+  await page.keyboard.press("ControlOrMeta+z");
+  assert.equal(await changedOnModel(), 1);
+  assert.equal(await revision(), modelRevision + 1);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  assert.equal(await changedOnModel(), 0);
+  await page.evaluate(() => studio.edit("undo"));
+  await click("Paint");
+  await paintBar.waitFor({ state: "hidden" });
+  await wait(() => !studio.textureDrafts.drafts.size);
+  // A draft also appears on scene placements until it is discarded.
+  const placed = catalog.list
+    .filter((row) => row.kind === "placement" && row.scene === 1)
+    .flatMap((placement) =>
+      catalog
+        .refs("model:" + placement.model)
+        .outgoing.filter((edge) => edge.part != null)
+        .map((edge) => ({ placement, texture: catalog.get(edge.to) })),
+    )
+    .find(({ texture }) => texture.kind === "texture" && texture.hashes.length);
+  assert(placed);
+  const sceneTexture = async () => {
+    await page.evaluate((id) => studio.go(id), placed.placement.id);
+    await page.getByLabel("Scene surface").selectOption("Project");
+    await waitForScene();
+    await page.evaluate(() => studio.frameScene!());
+    await waitForScene();
+    // A message over the canvas would be part of the picture.
+    await page.evaluate(() => studio.dismissMessage());
+    return (
+      await page.locator(".workspace-content canvas").first().screenshot()
+    ).toString("base64");
+  };
+  const sceneBefore = await sceneTexture();
+  assert.equal(await sceneTexture(), sceneBefore);
+  await page.evaluate(async (id) => {
+    await studio.go(id);
+    await studio.textureDrafts.start(id, "Original", 1);
+    const draft = studio.textureDrafts.drafts.get(id)!;
+    draft.startStroke();
+    for (let y = 0; y < draft.height; y += 32)
+      draft.stroke([0, y], [draft.width, y], {
+        size: 64,
+        color: [255, 0, 255, 255],
+      });
+    draft.endStroke("Pencil");
+    studio.textureDrafts.refresh();
+  }, placed.texture.id);
+  assert.notEqual(await sceneTexture(), sceneBefore);
+  const discarding = page.evaluate(
+    (id) => studio.textureDrafts.discard([id]),
+    placed.texture.id,
+  );
+  await discardDialog.getByRole("button", { name: "Discard edits" }).click();
+  await discarding;
+  assert.equal(await sceneTexture(), sceneBefore);
+  // A number shared by several textures offers each of them with a picture.
+  const byNumber = Map.groupBy(
+    catalog.list.filter((row) => row.kind === "texture" && row.hashes.length),
+    (row) => row.native,
+  );
+  const shared = [...byNumber.values()].find(
+    (rows) =>
+      rows.length > 1 &&
+      rows.every((row) => row.w * rows[0].h === row.h * rows[0].w),
+  );
+  const numbered = shared ?? [asset];
+  await page.evaluate(() => studio.open("batch"));
+  const importDialog = page.getByRole("dialog", { name: "Batch PNG import" });
+  const { w, h, native } = numbered[0];
+  await importDialog.locator('input[type="file"]').setInputFiles({
+    name: native + ".png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      encode({
+        width: w,
+        height: h,
+        channels: 4,
+        data: new Uint8Array(w * h * 4).fill(180),
+      }),
+    ),
+  });
+  if (shared) {
+    const choices = importDialog.getByRole("button", {
+      name: "Replace Texture " + native,
+    });
+    await choices.first().waitFor();
+    assert.equal(await choices.count(), shared.length);
+    await choices.first().click();
+  }
+  await importDialog.getByText("New", { exact: true }).waitFor();
+  assert.equal(await importDialog.locator("figure canvas").count(), 2);
+  await page.keyboard.press("Escape");
+  // One batch adjustment is one change.
+  await page.evaluate((id) => studio.go(id), asset.id);
+  await click("Batch adjust…");
+  const adjustDialog = page.getByRole("dialog", {
+    name: "Batch color adjustment",
+  });
+  await adjustDialog.getByLabel("Hue").fill("90");
+  await adjustDialog.getByLabel("Find textures").fill(String(other.native));
+  await adjustDialog
+    .getByLabel(other.label + " · " + other.w + " × " + other.h)
+    .first()
+    .check();
+  // Each texture shows how it will look.
+  const previews = adjustDialog
+    .getByRole("group", { name: "Preview" })
+    .getByRole("figure");
+  await previews.nth(1).locator("canvas").nth(1).waitFor();
+  assert.equal(await previews.count(), 2);
+  assert.notEqual(
+    ...((await previews
+      .first()
+      .locator("canvas")
+      .evaluateAll((canvases) =>
+        canvases.map((canvas) => (canvas as HTMLCanvasElement).toDataURL()),
+      )) as [string, string]),
+  );
+  await adjustDialog.getByRole("button", { name: "Stage 2 adjusted" }).click();
+  await adjustDialog.waitFor({ state: "hidden" });
+  assert.deepEqual(
+    await page.evaluate(
+      (ids) => ids.map((id) => !!studio.edited[id]?.png),
+      [asset.id, other.id],
+    ),
+    [true, true],
+  );
+  await page.evaluate(() => studio.edit("undo"));
+  assert.deepEqual(
+    await page.evaluate(
+      (ids) => ids.map((id) => !!studio.edited[id]),
+      [asset.id, other.id],
+    ),
+    [false, false],
+  );
   const restored = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await modeButton("Full mix").waitFor();
-  assert.equal(sequenceReads, 1);
+  assert.equal(counts.sequenceReads, 1);
   console.log("Sequence 66 ready (ms)", {
     coldMs,
     warmMs,
     reloadMs: Date.now() - restored,
   });
   assert.deepEqual(await page.evaluate(() => studio.issues), []);
+  // A crash keeps unstaged edits. The next start offers them.
+  const beforeCrash = await page.evaluate(async (id) => {
+    await studio.textureDrafts.start(id, "Original", 1);
+    const draft = studio.textureDrafts.drafts.get(id)!;
+    draft.fill([0, 0], [1, 2, 3, 255], 255);
+    studio.textureDrafts.refresh();
+    await studio.textureDrafts.recovery.flush();
+    return [...draft.data];
+  }, asset.id);
+  const recoverDialog = page.getByRole("dialog", {
+    name: "Recover texture edits?",
+  });
+  await page.reload();
+  await recoverDialog.waitFor();
+  await recoverDialog.getByText(asset.label).first().waitFor();
+  await recoverDialog.getByRole("button", { name: "Decide later" }).click();
+  await page.reload();
+  // It shows the edits, and asks before it deletes them.
+  const recoveredPicture = await recoverDialog
+    .locator("canvas")
+    .evaluate((canvas) => [
+      ...(canvas as HTMLCanvasElement)
+        .getContext("2d")!
+        .getImageData(0, 0, 1, 1).data,
+    ]);
+  assert.deepEqual(recoveredPicture, [1, 2, 3, 255]);
+  await recoverDialog.getByRole("button", { name: "Discard edits" }).click();
+  await discardDialog.getByRole("button", { name: "Go back" }).click();
+  await recoverDialog.getByRole("button", { name: "Recover edits" }).click();
+  await wait(() => studio.message.startsWith("Recovered 1 texture edit"));
+  await click("Textures");
+  await page.getByLabel("Replacement status").selectOption("Editing");
+  await page.getByText("1 results · Indexed images").waitFor();
+  assert.deepEqual(
+    await page.evaluate(
+      (id) => [...studio.textureDrafts.drafts.get(id)!.data],
+      asset.id,
+    ),
+    beforeCrash,
+  );
+  assert.deepEqual(
+    await page.evaluate(() => [
+      localStorage.getItem("test-stopped"),
+      Object.keys(JSON.parse(localStorage.getItem("test-drafts")!)).length,
+    ]),
+    ["{}", 1],
+  );
+  // Giving the edits up by closing removes their copy too.
+  assert.equal(
+    await page.evaluate(async () => {
+      await studio.textureDrafts.recovery.clear();
+      return localStorage.getItem("test-drafts");
+    }),
+    "{}",
+  );
   assert.deepEqual(errors, []);
   console.log(
     "Five workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
-  // Drain pending asset requests before terminating the shared reader.
-  try {
-    await Promise.all(
-      browser
-        .contexts()
-        .flatMap((context) =>
-          context.pages().map((page) => page.unrouteAll({ behavior: "wait" })),
-        ),
-    );
-  } finally {
-    library.close();
-    await browser.close();
-  }
+  await closeStudio(browser, library);
 }

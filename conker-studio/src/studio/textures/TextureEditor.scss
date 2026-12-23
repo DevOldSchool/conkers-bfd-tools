@@ -1,0 +1,195 @@
+.start-editing {
+  margin: auto;
+  width: min(360px, 100% - 34px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.draft-surface {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  .pixel-grid,
+  svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .pixel-grid {
+    background-image:
+      linear-gradient(to right, #8888 1px, transparent 1px),
+      linear-gradient(to bottom, #8888 1px, transparent 1px);
+  }
+
+  path,
+  rect {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .uv-shadow {
+    stroke: #171820;
+    stroke-width: 3;
+  }
+
+  .uv-outline {
+    stroke: #ffad67;
+    stroke-width: 1.5;
+  }
+
+  .selection-shadow {
+    stroke: #171820;
+  }
+
+  .selection-outline {
+    stroke: white;
+    stroke-dasharray: 4;
+  }
+
+  // WebKit leaves trails when an SVG shape with a CSS outline moves.
+  .brush-outline {
+    position: absolute;
+    box-shadow:
+      0 0 0 1px #171820,
+      0 0 0 2px white;
+    pointer-events: none;
+  }
+}
+
+.draft-surface:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.texture-editor {
+  container: texture-editor / inline-size;
+
+  .zoom-scale {
+    min-width: 48px;
+    text-align: center;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// Names where they fit, icons with tooltips where they do not.
+.paint-tools .studio-icon,
+.discard-edits .studio-icon {
+  display: none;
+}
+
+@container texture-editor (max-width: 790px) {
+  .paint-tools .studio-button,
+  .discard-edits {
+    > .studio-icon {
+      display: flex;
+    }
+
+    > .studio-icon + span {
+      display: none;
+    }
+  }
+}
+
+@container texture-editor (max-width: 560px) {
+  .studio-toolbar {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+
+  .studio-toolbar:not(.paint-options) .studio-button {
+    padding-inline: 5px;
+  }
+
+  .zoom-scale {
+    min-width: 40px;
+  }
+}
+
+.texture-scroll-area.is-panning canvas {
+  cursor: grab;
+}
+
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  button {
+    width: 24px;
+    height: 24px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+    background: repeating-conic-gradient(#343a45 0 25%, #8b93a1 0 50%) 0/8px 8px;
+
+    &[aria-pressed="true"] {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+  }
+
+  span {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}
+
+// The shared label rule limits menus to part of their label.
+.studio-ui .paint-options label select {
+  width: auto;
+  max-width: none;
+}
+
+// One height with or without a scrollbar. The image must not move while an area
+// is being dragged out and its controls appear.
+.workspace-content .studio-toolbar.paint-options {
+  flex-wrap: nowrap;
+  height: 56px;
+
+  > * {
+    flex: none;
+  }
+}
+
+.paint-options label {
+  flex: none;
+
+  input[type="number"] {
+    width: 72px;
+    max-width: none;
+  }
+}
+
+.studio-ui input[type="color"] {
+  width: 44px;
+  padding: 2px 4px;
+}
+
+.studio-ui .adjustment-field {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 44px;
+
+  input {
+    width: 100%;
+    max-width: none;
+  }
+
+  output {
+    text-align: right;
+  }
+}
+
+.studio-ui .paint-options .selection-field input {
+  width: 56px;
+}

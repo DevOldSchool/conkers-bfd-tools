@@ -5,6 +5,7 @@ interface Window {
       args: {
         key: string;
         action: string;
+        name: string;
         data: string;
         handle?: number;
         channel: Window["testChannel"];

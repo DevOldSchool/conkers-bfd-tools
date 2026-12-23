@@ -1,3 +1,5 @@
+import type { IconName } from "../../components/Icon/Icon.tsx";
+import type { PixelImage } from "../textures/pixelEdits.ts";
 import type { DialogName, PromptName } from "../dialogs/dialogTitles.ts";
 import {
   readStoredList,
@@ -23,6 +25,7 @@ import {
   type ProjectFileHandle,
 } from "./projectLifecycle.ts";
 import { createTexturePacks } from "./texturePacks.ts";
+import { createTextureDrafts } from "./textureDrafts.ts";
 import { createPackageJobs } from "./packageJobs.ts";
 import { refreshProjectViews } from "./projectViews.ts";
 
@@ -107,6 +110,17 @@ interface WorkspaceSize {
 interface PromptDetails {
   snapshot?: Project;
   modified?: number;
+  /** The textures whose edits the question is about. */
+  textures?: string[];
+  /** Edits that are not open yet, by texture. */
+  pictures?: Map<string, PixelImage>;
+  cancelLabel?: string;
+}
+/** A button beside a message. */
+interface MessageAction {
+  label: string;
+  icon?: IconName;
+  run: () => unknown;
 }
 function preference(key: string, max: number) {
   const value = Number(localStorage.getItem(key));
@@ -116,6 +130,7 @@ export class StudioController {
   readonly navigation = createWorkspaceNavigation(this);
   readonly projects = createProjectLifecycle(this);
   readonly texturePacks = createTexturePacks(this);
+  readonly textureDrafts = createTextureDrafts(this);
   readonly packages = createPackageJobs(this);
 
   readonly navigate = this.navigation.navigate;
@@ -205,6 +220,7 @@ export class StudioController {
   isError = false;
   /** A dialog with more about the message, such as the changes just saved. */
   messageLink: DialogName | null = null;
+  messageAction: MessageAction | null = null;
   failedAction: RetryableAction | null = null;
   private readonly actionsByError = new WeakMap<Error, RetryableAction>();
   // A dialog shows only what was reported after it opened.
@@ -221,6 +237,16 @@ export class StudioController {
     if (isOn === this.isProjectLayerOn) return;
     this.isProjectLayerOn = isOn;
     modelViewer().refreshInspector();
+  }
+  // Unstaged drafts and staged replacements share this preview layer.
+  syncProjectLayer() {
+    this.projectLayer =
+      this.previewPictures.size > 0 ||
+      Object.values(this.edited).some((edit) => edit.kind === "mesh");
+  }
+  /** Pictures for previews only. Exports and packages use `pictures`. */
+  get previewPictures() {
+    return this.textureDrafts.previewPictures();
   }
   get tab() {
     return this.active[this.space];
@@ -316,11 +342,34 @@ export class StudioController {
         ? row.review?.name || modelViewer().title(row.key)
         : row?.label || "Missing asset";
   }
-  note(message: string, link: DialogName | null = null) {
+  note(
+    message: string,
+    link: DialogName | null = null,
+    action: MessageAction | null = null,
+  ) {
     this.messageLink = link;
+    this.messageAction = action;
     this.report(message, false);
     // A message with a button stays long enough to reach it.
-    this.timeout = setTimeout(this.dismissMessage, link ? 12000 : 5000);
+    this.timeout = setTimeout(
+      this.dismissMessage,
+      link || action ? 12000 : 5000,
+    );
+  }
+  /** Reports a change just made to the project, with a button to undo it. */
+  noteChange(message: string, undoLabel: string, beforeUndo: () => void) {
+    const { project } = this;
+    this.note(message, null, {
+      label: undoLabel,
+      icon: "Undo2",
+      run: () => {
+        if (this.project !== project)
+          return this.note("The project has changed since. Use its own Undo.");
+        this.dismissMessage();
+        beforeUndo();
+        return this.edit("undo");
+      },
+    });
   }
   // Errors stay until dismissed, replaced by a later result, or the same
   // action succeeds.
@@ -340,6 +389,7 @@ export class StudioController {
     clearTimeout(this.timeout);
     this.message = "";
     this.messageLink = null;
+    this.messageAction = null;
     this.isError = false;
     this.failedAction = null;
     this.update();
@@ -375,6 +425,7 @@ export class StudioController {
     const failedAction =
       error instanceof Error ? this.actionsByError.get(error) : undefined;
     this.messageLink = null;
+    this.messageAction = null;
     this.report(text, true, failedAction);
   };
   run = <T>(action: () => T) => {

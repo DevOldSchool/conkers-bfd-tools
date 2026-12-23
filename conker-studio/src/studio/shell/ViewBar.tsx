@@ -2,6 +2,7 @@ import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import { ModelPageSwitch } from "../models/ModelPageSwitch.tsx";
+import { canPaintModel } from "../models/ModelPaintTools.tsx";
 import { RelatedMenu } from "../models/RelatedMenu.tsx";
 import { SceneModeSwitch } from "../scenes/SceneModeSwitch.tsx";
 import { TextureLayerSwitch } from "../textures/TextureLayerSwitch.tsx";
@@ -14,7 +15,9 @@ import { primaryKey } from "../shortcutLabels.ts";
 export function ViewBar() {
   const studio = useStudio(),
     history = studio.navigation.history;
-  const isModels = studio.space === 0;
+  const unstaged = studio.textureDrafts.unstaged().length;
+  const isModels = studio.space === 0,
+    { modelPainting, paintOnModel } = studio.textureDrafts;
   const ModeSwitch = [
     ModelPageSwitch,
     TextureLayerSwitch,
@@ -49,8 +52,34 @@ export function ViewBar() {
       {ModeSwitch && <ModeSwitch />}
       {studio.tabs[studio.space].length > 1 && <WorkspaceTabs />}
       <span className="flexible-spacer" />
+      {unstaged > 0 && (
+        <Button
+          className="unstaged-edits"
+          aria-label={
+            unstaged === 1
+              ? "1 unstaged texture edit"
+              : `${unstaged} unstaged texture edits`
+          }
+          title="Review and stage texture edits"
+          onClick={() => studio.open("unstaged")}
+        >
+          <b>{unstaged}</b>
+          <span>unstaged</span>
+        </Button>
+      )}
       {isModels && (
         <>
+          {canPaintModel(studio) && (
+            <Button
+              icon="Brush"
+              aria-label="Paint"
+              title="Paint textures on this model"
+              active={modelPainting.isOn}
+              onClick={() => paintOnModel(!modelPainting.isOn)}
+            >
+              <span>Paint</span>
+            </Button>
+          )}
           <RelatedMenu key={studio.tab.id} />
           <Button
             icon="Bookmark"

@@ -202,7 +202,7 @@ The desktop entry point in `src/studio/shell.tsx` mounts `shell/StudioShell.tsx`
 - `scenes/SceneWorkspace.tsx` owns the renderer lifetime. `sceneRenderer.ts` manages Three.js resources and disposes the listeners registered by `sceneCameraControls.ts` when the viewport closes.
 - `audio/AudioWorkspace.tsx` presents the selected recording. `useAudioPlayback.ts` owns playback and seeking. The player and event previews share the audio context in `audioBuffers.ts`.
 
-`src/studio/controller/StudioController.ts` owns shared desktop state. Change tab and history behavior in `workspaceNavigation.ts`, file recovery and editing in `projectLifecycle.ts`, and layer updates in `texturePacks.ts` and `projectViews.ts`. Package builds and verification share `packageJobs.ts`. Keep the recovery snapshot durable before publishing edits to other windows.
+`src/studio/controller/StudioController.ts` owns shared desktop state. Change tab and history behavior in `workspaceNavigation.ts`, file recovery and editing in `projectLifecycle.ts`, layer updates in `texturePacks.ts` and `projectViews.ts`, and unstaged texture edits in `textureDrafts.ts` and `draftRecovery.ts`. Package builds and verification share `packageJobs.ts`. Keep the recovery snapshot durable before publishing edits to other windows.
 
 Studio dialogs live in `src/studio/dialogs/`. Register dialog titles in `dialogTitles.ts` and route them in `StudioDialog.tsx`. Keep dialog-specific styles beside the component.
 

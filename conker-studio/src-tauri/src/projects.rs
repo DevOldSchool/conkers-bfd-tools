@@ -159,7 +159,7 @@ pub(crate) fn fingerprint(bytes: &[u8]) -> String {
         .collect()
 }
 #[derive(Debug)]
-enum LockError {
+pub(crate) enum LockError {
     // Another editor holds the lock.
     Busy,
     Io(io::Error),
@@ -177,7 +177,7 @@ impl std::fmt::Display for LockError {
         }
     }
 }
-fn lock(path: &Path) -> Result<fs::File, LockError> {
+pub(crate) fn lock(path: &Path) -> Result<fs::File, LockError> {
     if path.is_symlink() {
         return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid lock file").into());
     }
@@ -225,7 +225,7 @@ fn check(data: &[u8]) -> Result<Header> {
     );
     Ok(header)
 }
-fn modified_ms(path: &Path) -> Option<u64> {
+pub(crate) fn modified_ms(path: &Path) -> Option<u64> {
     let modified = path.metadata().ok()?.modified().ok()?;
     let age = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
     u64::try_from(age.as_millis()).ok()

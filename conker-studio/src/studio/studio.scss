@@ -19,6 +19,7 @@
   @include meta.load-css("shell/WorkspaceRail");
   @include meta.load-css("shell/StudioMessage");
   @include meta.load-css("models/RelatedMenu");
+  @include meta.load-css("models/ModelPaintTools");
   .flexible-spacer {
     flex: 1;
   }
@@ -47,6 +48,19 @@
   .warning-message,
   .error-message {
     color: var(--accent);
+
+    // The accent also marks selected items, so warnings need their own sign.
+    &:not(:empty)::before {
+      content: "";
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      margin-right: 6px;
+      vertical-align: -2px;
+      background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3M12 9v4M12 17h.01'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+    }
   }
 }
 
@@ -67,6 +81,8 @@
 }
 @include meta.load-css("textures/ImagePanel");
 @include meta.load-css("textures/Textures");
+@include meta.load-css("textures/TextureEditor");
+@include meta.load-css("textures/DraftList");
 
 @include meta.load-css("audio/AudioWorkspace");
 @include meta.load-css("audio/AudioWaveform");

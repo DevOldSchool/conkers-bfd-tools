@@ -59,8 +59,9 @@ export function refreshProjectViews(studio: StudioController) {
     )
   )
     studio.pictures = pictures;
+  studio.textureDrafts.syncStaged();
   if (
-    !pictures.size &&
+    !studio.previewPictures.size &&
     !Object.values(studio.edited).some((edit) => edit.kind === "mesh")
   )
     studio.projectLayer = false;

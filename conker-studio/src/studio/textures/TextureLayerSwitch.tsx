@@ -13,6 +13,7 @@ export function TextureLayerSwitch() {
     ...(studio.session ? ["Project"] : []),
     ...(tab.temp ? ["Temporary"] : []),
     ...(canCompare ? ["Compare"] : []),
+    ...(studio.secondary ? [] : ["Edit"]),
   ];
   function selectedLayer() {
     if (tab.layer === "Compare" && !canCompare) return "Original";

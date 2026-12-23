@@ -9,13 +9,43 @@ import {
 } from "../shell/ViewerLayout.ts";
 import { viewerCamera, viewerState } from "../state/viewerState.ts";
 import { $$ } from "../ui/viewerControls.ts";
-import type { RenderOptions, ViewerCanvas } from "../viewerTypes.ts";
+import type {
+  PosedGeometry,
+  RenderOptions,
+  ViewerCanvas,
+  ViewerImage,
+} from "../viewerTypes.ts";
+import { createSurfaceFinder, texelAt } from "../viewport/surfacePoint.ts";
 import { cameraLayout, drawFloor } from "../viewport/ViewportGrid.ts";
 import { cameraDrag } from "../viewport/cameraNavigation.ts";
 import { currentGeometry, geometryOf } from "../viewport/visibleGeometry.ts";
 import { cameraProjection } from "./cameraProjection.ts";
 import { drawSoftwareMesh } from "./softwareRenderer.ts";
 import { samples } from "./viewerBenchmark.ts";
+
+function shownTexture(
+  { groups }: PosedGeometry,
+  index: number,
+  options: RenderOptions,
+) {
+  const part = groups.find((group) => group.part.index === index)!.part;
+  return (
+    options.project?.get(part.image) || (options.hd && part.hd) || part.original
+  );
+}
+function isClearTexel(
+  texture: ViewerImage | null | undefined,
+  u: number,
+  v: number,
+) {
+  if (!texture?.data || !texture.w || !texture.h) return false;
+  const [x, y] = texelAt(
+    { width: texture.w, height: texture.h },
+    u,
+    texture.flip ? 1 - v : v,
+  );
+  return texture.data[(y * texture.w + x) * 4 + 3] < 128;
+}
 
 let pendingRenderFrame = 0;
 function scheduleViewportRender() {
@@ -90,7 +120,7 @@ function scheduleViewportRender() {
       if (viewerState.page === "animation") drawRig(canvas, pose, screen);
       applyPreview(options, key);
       if (options.hd && window.studio?.projectLayer)
-        options.project = window.studio.pictures;
+        options.project = window.studio.previewPictures;
       const slot = canvas;
       if (window.nativeViewer.webgl2) {
         canvas = window.nativeViewer.draw(canvas, pose, {
@@ -118,16 +148,38 @@ function scheduleViewportRender() {
         });
         return buffer._buf!.ids[y * canvas.width + x] - 1;
       };
+      const findSurface = createSurfaceFinder(pose, projection, options);
+      canvas.surfaceAt = (x, y, isClear) => {
+        const surface = findSurface(
+          x * ratio,
+          y * ratio,
+          (image, part, u, v) =>
+            isClear(image, u, v) ??
+            isClearTexel(shownTexture(pose, part, options), u, v),
+        );
+        if (!surface) return null;
+        const { across, down } = surface.slope;
+        return {
+          ...surface,
+          slope: {
+            across: [across[0] * ratio, across[1] * ratio],
+            down: [down[0] * ratio, down[1] * ratio],
+          },
+        };
+      };
       canvas.style.cursor =
-        cameraDrag?.kind === "zoom"
-          ? "ns-resize"
-          : cameraDrag?.kind === "look"
-            ? "crosshair"
-            : cameraDrag?.kind === "pan" || viewerState.tool === "pan"
-              ? "move"
-              : cameraDrag
-                ? "grabbing"
-                : "grab";
+        window.studio?.textureDrafts.modelPainting.isOn &&
+        viewerState.page !== "compare"
+          ? "crosshair"
+          : cameraDrag?.kind === "zoom"
+            ? "ns-resize"
+            : cameraDrag?.kind === "look"
+              ? "crosshair"
+              : cameraDrag?.kind === "pan" || viewerState.tool === "pan"
+                ? "move"
+                : cameraDrag
+                  ? "grabbing"
+                  : "grab";
     }
     if (samples) samples.push([posed - started, performance.now() - posed]);
     refreshControls();

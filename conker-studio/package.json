@@ -9,7 +9,7 @@
     "mcp": "node mcp/server.ts",
     "desktop": "tauri build --no-bundle",
     "bundle": "tauri build",
-    "test": "npm run typecheck && node tests/model-names.ts && node tests/names.ts && node tests/workspace.ts && node tests/studio.ts && node tests/project-lifecycle.ts && node tests/error-messages.ts && node tests/shared-storage.ts && node tests/window-messages.ts && node tests/png-import.ts && node tests/model-loader.ts && node tests/mcp-contract.ts && node tests/mcp-reader.ts && node tests/mcp-files.ts",
+    "test": "npm run typecheck && node tests/model-names.ts && node tests/names.ts && node tests/workspace.ts && node tests/studio.ts && node tests/project-lifecycle.ts && node tests/error-messages.ts && node tests/shared-storage.ts && node tests/window-messages.ts && node tests/png-import.ts && node tests/texture-editing.ts && node tests/model-loader.ts && node tests/mcp-contract.ts && node tests/mcp-reader.ts && node tests/mcp-files.ts",
     "typecheck": "tsc --noEmit",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,scss}\" \"tests/*.ts\" \"mcp/**/*.ts\" tsconfig.json package.json index.html"
   },

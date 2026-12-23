@@ -125,7 +125,7 @@ export function createSceneRenderer(
     const updates = [];
     for (const [image, entry] of surfaces) {
       const projectPicture =
-        tab.surface === "Project" ? studio.pictures.get(image) : null;
+        tab.surface === "Project" ? studio.previewPictures.get(image) : null;
       const hd =
         tab.surface && tab.surface !== "Original"
           ? studio.catalog.data.hdFiles?.["hd/" + image]
@@ -566,7 +566,7 @@ export function createSceneRenderer(
               maps &&
               !(
                 tab.surface === "Project" &&
-                studio.pictures.has(object.userData.image)
+                studio.previewPictures.has(object.userData.image)
               )
                 ? maps[sequenceFrame(row.textureSequence, tick)]
                 : original.map;

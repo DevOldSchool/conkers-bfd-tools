@@ -157,7 +157,7 @@ const value = await replacement(catalog.get(id), png);
 const other = await replacement(catalog.get(id), flip(png), "pack");
 assert.equal(other.png, value.png);
 assert.deepEqual(pixels(flip(png)).data.slice(0, 8), rgba.slice(8));
-await assert.rejects(replacement(catalog.get(id), png, "preview", "zzzz"));
+await assert.rejects(replacement(catalog.get(id), png, "preview", ["zzzz"]));
 const project = createProject(catalog, "Test"),
   session = new Session(catalog, project);
 const move = { target: "placement:1:0", value: { position: [10, -15, 308] } };
@@ -590,6 +590,23 @@ await assert.rejects(buildPack(collisionCat, collision, "Release"), {
   code: "BUILD_BLOCKED",
 });
 assert.deepEqual(archiveBefore, build.bytes);
+// An extra key conflicts just like the first one.
+const extraKey = "f".repeat(16);
+collisionCat.records.set(alias, {
+  ...catalog.get(id),
+  id: alias,
+  hashes: [extraKey, value.hash],
+});
+collision.edits[alias] = {
+  ...value,
+  hash: extraKey,
+  otherHashes: [value.hash],
+};
+assert(
+  plan(collisionCat, collision, "Release").errors.some((blocker) =>
+    blocker.startsWith("Duplicate RT64 target"),
+  ),
+);
 // Publish a new revision while packing an immutable snapshot. All checksums
 // and settings refer to the precise input revision, including dependencies.
 const staged = new Session(catalog, structuredClone(session.current));
