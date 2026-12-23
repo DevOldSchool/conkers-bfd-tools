@@ -4,6 +4,7 @@ import { SegmentedControl } from "../../components/SegmentedControl/SegmentedCon
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import { ZoomControls } from "../../components/ZoomControls/ZoomControls.tsx";
 import { useEffect, useState } from "react";
+import { TextureEditor } from "./TextureEditor.tsx";
 import { ImagePanel } from "./ImagePanel.tsx";
 
 function Frames() {
@@ -55,6 +56,15 @@ function Frames() {
 }
 
 export function Textures() {
+  const { row, tab } = useStudio();
+  return row?.hashes.length && tab.layer === "Edit" ? (
+    <TextureEditor />
+  ) : (
+    <TextureLayers />
+  );
+}
+
+function TextureLayers() {
   const studio = useStudio(),
     tab = studio.tab,
     row = studio.catalog.get(studio.tab.id);

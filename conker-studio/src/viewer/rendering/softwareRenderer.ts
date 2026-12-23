@@ -9,7 +9,7 @@ import type {
 } from "../viewerTypes.ts";
 import { cameraProjection } from "./cameraProjection.ts";
 
-function wrap(coordinate: number, mode: number) {
+function wrapCoordinate(coordinate: number, mode: number) {
   if (mode === 10497) return coordinate - Math.floor(coordinate);
   if (mode === 33648)
     return Math.abs(coordinate - 2 * Math.round(coordinate / 2));
@@ -210,13 +210,13 @@ function drawSoftwareMesh(
             textureWidth &&
             textureHeight
           ) {
-            const textureU = wrap(
+            const textureU = wrapCoordinate(
                 firstCorrected * first[3] +
                   secondCorrected * second[3] +
                   thirdCorrected * third[3],
                 part.wrap[0],
               ),
-              textureV = wrap(
+              textureV = wrapCoordinate(
                 firstCorrected * first[4] +
                   secondCorrected * second[4] +
                   thirdCorrected * third[4],
@@ -313,4 +313,4 @@ function drawSoftwareMesh(
   ctx.putImageData(frame, 0, 0);
 }
 
-export { drawSoftwareMesh, intersectNear };
+export { drawSoftwareMesh, intersectNear, wrapCoordinate };

@@ -10,6 +10,8 @@ export function AssetLibrary() {
   const studio = useStudio(),
     tab = studio.tab,
     texture = studio.space === 1;
+  const isUnstaged = (id: string) =>
+    !!studio.textureDrafts.drafts.get(id)?.isChanged;
   const rows = studio.catalog
     .search({
       space: studio.space,
@@ -27,11 +29,13 @@ export function AssetLibrary() {
           (!tab.status ||
             (tab.status === "Project"
               ? !!studio.edited[row.id]
-              : tab.status === "HD"
-                ? !!row.hd
-                : tab.status === "Unmatched"
-                  ? row.hashes.length && !row.hd
-                  : !row.hashes.length))),
+              : tab.status === "Editing"
+                ? isUnstaged(row.id)
+                : tab.status === "HD"
+                  ? !!row.hd
+                  : tab.status === "Unmatched"
+                    ? row.hashes.length && !row.hd
+                    : !row.hashes.length))),
     );
   // Search can open an asset that these filters or the page limit leave out.
   const selected = studio.row,
@@ -59,7 +63,13 @@ export function AssetLibrary() {
               row.h +
               " · " +
               row.format +
-              (studio.edited[row.id] ? " · Project" : row.hd ? " · HD" : "")
+              (isUnstaged(row.id)
+                ? " · Unstaged"
+                : studio.edited[row.id]
+                  ? " · Project"
+                  : row.hd
+                    ? " · HD"
+                    : "")
             : row.id +
               " · " +
               (row.format || "Event") +
@@ -110,6 +120,7 @@ export function AssetLibrary() {
             <option value="HD">HD matched</option>
             <option value="Unmatched">No pack match</option>
             <option value="Project">Project override</option>
+            <option value="Editing">Unstaged edits</option>
             <option value="Storage">No verified key</option>
           </select>
         </>

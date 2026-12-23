@@ -18,6 +18,7 @@ import {
 } from "./scenes/placements.ts";
 import { requireThat } from "./catalog.ts";
 import { digest, unbase64, validateTexture } from "./pack/pack.ts";
+import { overrideKeys } from "./textures/textureKeys.ts";
 const same = (left: unknown, right: unknown) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
 // Project values are immutable across revisions. Skip unmodified blobs when
@@ -190,6 +191,7 @@ async function checkEdit(catalog: Catalog, id: string, value: Edit | null) {
   if (row.kind === "texture") {
     checkKeys(value, [
       "hash",
+      "otherHashes",
       "orientation",
       "width",
       "height",
@@ -207,8 +209,15 @@ async function checkEdit(catalog: Catalog, id: string, value: Edit | null) {
         value.png.length <= 33554432,
       "Missing or oversized PNG",
     );
+    if ("otherHashes" in value)
+      requireThat(
+        Array.isArray(value.otherHashes) &&
+          value.otherHashes.length > 0 &&
+          value.otherHashes.every((hash) => typeof hash === "string"),
+        "Invalid RT64 keys",
+      );
     const bytes = unbase64(value.png),
-      image = validateTexture(row, bytes, value.hash);
+      image = validateTexture(row, bytes, overrideKeys(value));
     requireThat(
       image.width === value.width &&
         image.height === value.height &&
@@ -317,14 +326,15 @@ export async function validateProject(
     signal?.throwIfAborted();
     requireThat(value !== null, "Empty override");
     await checkEdit(catalog, id, value);
-    if (value?.hash) {
+    if (!value?.hash) continue;
+    for (const hash of overrideKeys(value)) {
       requireThat(
-        !targets.has(value.hash),
+        !targets.has(hash),
         "Conflicting replacement hash",
         "CONFLICT",
         id,
       );
-      targets.add(value.hash);
+      targets.add(hash);
     }
   }
   validatePlacements(catalog, project.edits);
@@ -453,16 +463,18 @@ export class Session {
     }
     validatePlacements(this.catalog, edits);
     const keys = new Map<string, string>();
-    for (const [target, value] of Object.entries(edits))
-      if (value.hash) {
+    for (const [target, value] of Object.entries(edits)) {
+      if (!value.hash) continue;
+      for (const hash of overrideKeys(value)) {
         requireThat(
-          !keys.has(value.hash),
-          "RT64 key also used by " + keys.get(value.hash),
+          !keys.has(hash),
+          "RT64 key also used by " + keys.get(hash),
           "CONFLICT",
           target,
         );
-        keys.set(value.hash, target);
+        keys.set(hash, target);
       }
+    }
     this.assert(id, revision);
     return {
       before,

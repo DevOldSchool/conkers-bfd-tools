@@ -17,8 +17,10 @@ import { ProjectMenuDialog } from "./ProjectMenuDialog.tsx";
 import { ProjectPrompt } from "./ProjectPrompt.tsx";
 import { PromoteReviewsDialog } from "./PromoteReviewsDialog.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
+import { TextureAdjustDialog } from "./TextureAdjustDialog.tsx";
 import { TextureImportDialog } from "./TextureImportDialog.tsx";
 import { TexturePackDialog } from "./TexturePackDialog.tsx";
+import { UnstagedEditsDialog } from "./UnstagedEditsDialog.tsx";
 import { dialogTitles, type DialogName } from "./dialogTitles.ts";
 
 function DialogContent({ name }: { name: DialogName }): ReactElement {
@@ -50,6 +52,10 @@ function DialogContent({ name }: { name: DialogName }): ReactElement {
       return <TexturePackDialog />;
     case "batch":
       return <TextureImportDialog />;
+    case "adjust":
+      return <TextureAdjustDialog />;
+    case "unstaged":
+      return <UnstagedEditsDialog />;
     case "audioBatch":
       return <AudioImportDialog />;
     case "mcp":

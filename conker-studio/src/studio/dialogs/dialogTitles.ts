@@ -12,6 +12,7 @@ export const dialogTitles = {
   logic: "Script inspector",
   packs: "Texture packs",
   batch: "Batch PNG import",
+  adjust: "Batch color adjustment",
   project: "Project",
   assets: "Assets",
   commands: "Commands",
@@ -24,8 +25,22 @@ export const dialogTitles = {
   first: "Create or open a project",
   name: "New project",
   unsaved: "Unsaved changes",
+  drafts: "Close with unstaged edits?",
+  unstaged: "Unstaged texture edits",
+  discardDrafts: "Discard texture edits?",
+  replaceAgent: "Replace the agent’s version?",
   recover: "Recovery available",
+  recoverDrafts: "Recover texture edits?",
 };
 
-export type PromptName = "first" | "name" | "recover" | "leave" | "unsaved";
+export type PromptName =
+  | "first"
+  | "name"
+  | "recover"
+  | "leave"
+  | "unsaved"
+  | "drafts"
+  | "discardDrafts"
+  | "replaceAgent"
+  | "recoverDrafts";
 export type DialogName = Exclude<keyof typeof dialogTitles, PromptName>;

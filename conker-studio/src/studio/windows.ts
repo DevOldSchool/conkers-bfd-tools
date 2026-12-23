@@ -269,7 +269,9 @@ export async function connectViews(studio: StudioController) {
         view: {
           ...view,
           edit: false,
-          layer: view.layer === "Temporary" ? "Compare" : view.layer,
+          layer: ["Temporary", "Edit"].includes(view.layer)
+            ? "Compare"
+            : view.layer,
         },
         panel,
         pin: studio.pin || studio.selected?.id,

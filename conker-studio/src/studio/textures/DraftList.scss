@@ -1,0 +1,129 @@
+.pixel-thumbnail {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  background: repeating-conic-gradient(#343a45 0 25%, #404752 0 50%) 0/12px 12px;
+
+  canvas {
+    max-width: 100%;
+    max-height: 48px;
+    image-rendering: pixelated;
+  }
+}
+
+.draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+
+    > span:not(.pixel-thumbnail, .asset-thumbnail) {
+      flex: 1;
+    }
+  }
+
+  small {
+    display: block;
+    color: var(--muted);
+  }
+}
+
+.version-comparison {
+  figure {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  :is(.pixel-thumbnail, .asset-thumbnail) {
+    width: 96px;
+    height: 96px;
+  }
+
+  .pixel-thumbnail canvas {
+    max-height: 96px;
+  }
+}
+
+.adjustment-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  max-height: 170px;
+  overflow: auto;
+
+  > .studio-button {
+    grid-column: 1 / -1;
+  }
+}
+
+.adjustment-preview figure,
+.import-comparison figure {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.adjustment-preview figure > div,
+.import-comparison {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.import-comparison figure {
+  text-align: center;
+}
+
+.material-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+
+  .studio-button {
+    justify-content: flex-start;
+    height: auto;
+    padding: 8px;
+    text-align: left;
+  }
+
+  small {
+    display: block;
+    font-weight: 400;
+    white-space: normal;
+    color: var(--muted);
+  }
+}
+
+// Stays in view below the long list of textures.
+.studio-ui .dialog-body > .adjustment-action {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  opacity: 1;
+  // Covers the list that scrolls behind it.
+  box-shadow: 0 0 0 17px var(--panel);
+
+  &:disabled {
+    color: var(--muted);
+    background: var(--raised);
+    border-color: var(--line2);
+  }
+}

@@ -14,6 +14,8 @@ interface ViewResult {
   project?: string;
   previewModel?: string | null;
   png?: string;
+  /** Textures drawn with edits that are not in the project. */
+  unstagedTextures?: string[];
 }
 import { modelViewer } from "./desktopViewer.ts";
 
@@ -83,6 +85,11 @@ export async function viewAction(
       },
       layer: studio.tab.surface || "Original",
     });
+  if ("layer" in result && result.layer === "Project") {
+    const unstaged = studio.textureDrafts.unstaged();
+    if (unstaged.length)
+      result.unstagedTextures = unstaged.map((draft) => draft.id);
+  }
   if (action === "capture") {
     requireThat(
       !result.previewModel,
@@ -120,6 +127,8 @@ export async function viewAction(
   return result;
 }
 export function setupAgents(studio: StudioController) {
+  const { textureDrafts } = studio;
+  const unstagedTextures = () => textureDrafts.unstaged().map(({ id }) => id);
   studio.agentLog = [];
   studio.agentSettings = async (scopes) => {
     const channel = new Channel<{
@@ -204,6 +213,7 @@ export function setupAgents(studio: StudioController) {
             dirty: studio.dirty,
             affected: studio.affected || [],
             job: studio.job?.label,
+            unstagedTextures: unstagedTextures(),
             views,
           };
         } else if (["focus", "capture", "selection"].includes(action)) {
@@ -228,23 +238,32 @@ export function setupAgents(studio: StudioController) {
                 "Expected changes",
               );
               requireThat(
-                await studio.edit(
-                  "Agent · " + request.changes.length + " changes",
-                  request.changes,
-                  studio.project,
-                  "Agent",
+                await textureDrafts.duringAgentChange(() =>
+                  studio.edit(
+                    "Agent · " + request.changes.length + " changes",
+                    request.changes,
+                    studio.project,
+                    "Agent",
+                  ),
                 ),
                 "Editor busy",
                 "BUSY",
               );
             } else
-              requireThat(await studio.edit(action), "Editor busy", "BUSY");
+              requireThat(
+                await textureDrafts.duringAgentChange(() =>
+                  studio.edit(action),
+                ),
+                "Editor busy",
+                "BUSY",
+              );
           }
           result = {
             current: studio.project,
             saved: studio.session?.saved,
             undo: studio.session?.undo.at(-1)?.label,
             redo: studio.session?.redo.at(-1)?.label,
+            unstagedTextures: unstagedTextures(),
             windows: [
               "main",
               ...[...studio.views]

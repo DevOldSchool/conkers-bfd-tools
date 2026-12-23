@@ -1,14 +1,12 @@
 import { sceneAction } from "../scenes/sceneEdit.ts";
 import { modelViewer } from "../desktopViewer.ts";
+import { isPanelHidden, type SidePanel } from "./sidePanels.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 
-function togglePanel(
-  studio: StudioController,
-  panel: "hideLeft" | "hideRight",
-) {
+function togglePanel(studio: StudioController, panel: SidePanel) {
   // The model viewer hides both of its panels together.
   if (studio.space === 0) return modelViewer().togglePanels();
-  studio.layout[panel] = !studio.layout[panel];
+  studio.layout[panel] = !isPanelHidden(studio, panel);
   studio.update();
 }
 
@@ -130,8 +128,11 @@ export function handleStudioKey(
         event.shiftKey && studio.project
           ? studio.switchProject("copy")
           : studio.save();
-    if (key === "z" && studio.session && !studio.readOnly)
-      action = () => studio.edit(event.shiftKey ? "redo" : "undo");
+    const direction = event.shiftKey ? "redo" : "undo";
+    if (key === "z" && studio.textureDrafts.hasHistory())
+      action = () => studio.textureDrafts.step(direction);
+    else if (key === "z" && studio.session && !studio.readOnly)
+      action = () => studio.edit(direction);
     if (
       studio.space === 3 &&
       studio.tab.edit &&

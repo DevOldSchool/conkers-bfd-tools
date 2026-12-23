@@ -95,7 +95,7 @@ export function RelatedMenu() {
             </Button>
           )}
           <hr />
-          {studio.session && (
+          {(studio.session || studio.previewPictures.size > 0) && (
             <Button
               icon="Layers"
               active={studio.projectLayer}

@@ -1,0 +1,131 @@
+// Floats above the camera controls, clear of the model's title and panels.
+.model-paint-tools {
+  position: fixed;
+  z-index: 5;
+  left: var(--message-center, 50%);
+  bottom: var(--message-bottom, 80px);
+  translate: -50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  width: max-content;
+  max-width: var(--message-width, 90vw);
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--panel);
+
+  label {
+    gap: 6px;
+  }
+
+  input[type="number"] {
+    width: 60px;
+    max-width: none;
+  }
+
+  input[type="color"] {
+    width: 36px;
+    max-width: none;
+  }
+
+  // Its own row, so a longer name never moves the tools.
+  .paint-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 0;
+    min-width: 100%;
+    min-height: 28px;
+  }
+
+  .paint-target {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--second);
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:only-child {
+      text-align: center;
+    }
+  }
+
+  .unstaged-on-model {
+    display: flex;
+    gap: 4px;
+
+    .studio-button {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 1px 8px 1px 2px;
+    }
+
+    // Only the count of further textures has no picture.
+    .studio-button:not(:has(.pixel-thumbnail)) {
+      padding-left: 8px;
+    }
+
+    .pixel-thumbnail {
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+    }
+
+    canvas {
+      max-height: 24px;
+    }
+  }
+}
+
+.model-brush-outline {
+  position: fixed;
+  z-index: 4;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+
+  path {
+    fill: none;
+    stroke: white;
+    stroke-width: 1;
+  }
+
+  .outline-shadow {
+    stroke: #171820;
+    stroke-width: 3;
+  }
+}
+
+// The bar floats over the model, so its tools are icons with tooltips.
+.model-paint-tools .paint-tools .studio-button {
+  > .studio-icon {
+    display: flex;
+  }
+
+  > .studio-icon + span {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .model-paint-tools {
+    gap: 4px 6px;
+    padding: 6px 8px;
+
+    .studio-button {
+      padding-inline: 8px;
+    }
+
+    .unstaged-on-model .pixel-thumbnail + span {
+      display: none;
+    }
+  }
+}

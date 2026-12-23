@@ -187,6 +187,15 @@ export type SavedViewerView = Pick<
 };
 export interface ViewerCanvas extends HTMLCanvasElement {
   pick?: (x: number, y: number) => number;
+  /**
+   * The textured surface at a position in CSS pixels. `isClear` can override
+   * whether a texel is see-through.
+   */
+  surfaceAt?: (
+    x: number,
+    y: number,
+    isClear: (image: string, u: number, v: number) => boolean | undefined,
+  ) => import("./viewport/surfacePoint.ts").SurfacePoint | null;
   _buf?: {
     w: number;
     h: number;

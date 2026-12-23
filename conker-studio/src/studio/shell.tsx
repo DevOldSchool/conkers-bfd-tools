@@ -58,4 +58,5 @@ async function startStudio(data: import("./types.ts").Data, root: Root) {
       </StudioErrorBoundary>,
     ),
   );
+  studio.run(() => studio.textureDrafts.recovery.offer());
 }

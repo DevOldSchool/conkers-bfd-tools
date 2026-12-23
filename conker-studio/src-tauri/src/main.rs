@@ -8,6 +8,7 @@ mod native;
 mod playtest;
 mod projects;
 mod sources;
+mod texture_drafts;
 mod windows;
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -449,6 +450,7 @@ fn main() {
         .manage(agents::Agents::default())
         .manage(windows::Views::default())
         .manage(projects::Projects::default())
+        .manage(texture_drafts::TextureDrafts::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 windows::closed(window)
@@ -464,6 +466,8 @@ fn main() {
         .manage(lib)
         .invoke_handler(tauri::generate_handler![
             layers::attach_pack,
+            texture_drafts::texture_draft,
+            texture_drafts::save_texture_draft,
             projects::project_file,
             projects::finish_close,
             playtest::choose_runtime,
@@ -504,6 +508,7 @@ fn main() {
                 app.state::<agents::Agents>().revoke();
                 app.state::<playtest::Playtest>().stop();
                 sources::close_temporary(app);
+                texture_drafts::close(&app.state());
             }
         });
 }

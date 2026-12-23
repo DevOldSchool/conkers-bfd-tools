@@ -9,6 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { validateBytes } from "gltf-validator";
 import { unzipSync } from "fflate";
 import { pixels, flip } from "../src/studio/pack/pack.ts";
+import type { TextureEdit } from "../src/studio/types.ts";
 
 const rom = process.env.TEST_ROM,
   pack = process.env.TEST_PACK;
@@ -488,6 +489,55 @@ try {
     "changes_preview",
     { ...ctx, changes: [textureEdit, textureEdit] },
     "CONFLICT",
+  );
+  const adjusted = await preview({
+    op: "adjust",
+    target: id,
+    layer: "Original",
+    scale: 2,
+    hue: 45,
+    alphaThreshold: 128,
+  });
+  assert.partialDeepStrictEqual(adjusted.changes[0].value, {
+    orientation: "preview",
+  });
+  await finish(adjusted.token, "rollback");
+  // One replacement can cover every key, and one color can be swapped.
+  const { record: keyed } = await call("asset_inspect", { source, id });
+  const everyKey = await preview({
+    op: "adjust",
+    target: id,
+    layer: "Original",
+    allKeys: true,
+    replaceColor: { from: [0, 0, 0], to: [16, 32, 48], tolerance: 8 },
+  });
+  const { hash, otherHashes = [] } = everyKey.changes[0].value as TextureEdit;
+  assert.deepEqual([hash, ...otherHashes].toSorted(), keyed.hashes!.toSorted());
+  await finish(everyKey.token, "rollback");
+  await call(
+    "changes_preview",
+    {
+      ...ctx,
+      changes: [
+        { op: "adjust", target: id, layer: "Original", allKeys: true, hash },
+      ],
+    },
+    "INVALID_INPUT",
+  );
+  await call(
+    "changes_preview",
+    {
+      ...ctx,
+      changes: [
+        {
+          op: "adjust",
+          target: id,
+          layer: "Original",
+          region: { x: 9999, y: 0, width: 1, height: 1 },
+        },
+      ],
+    },
+    "OUT_OF_RANGE",
   );
   const transaction = await preview(textureEdit, scene, move);
   const accepted = await finish(transaction.token, "commit");

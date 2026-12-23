@@ -1,7 +1,9 @@
 import type { ViewerModel } from "../src/viewer/viewerTypes.ts";
 import type { Options, Progress } from "./options.ts";
 import type {
+  Asset,
   Data,
+  Edit,
   NativeIndex,
   Catalog,
   Mesh,
@@ -185,6 +187,20 @@ export class Library {
         );
         return loadClip(model, row.slot, this.read);
       },
+    };
+  }
+  /** Reads a texture, falling back from the project to packs to the ROM. */
+  async textureLayer(texture: Asset, layer: string, edit?: Edit) {
+    const catalog = this.catalog;
+    requireThat(catalog, "Open a catalogue first");
+    if (layer === "Project" && edit?.png)
+      return { bytes: unbase64(edit.png), resolved: "Project" };
+    const isHd = !!texture.hd && layer !== "Original";
+    return {
+      bytes: await this.read(
+        catalog.layers.resolve((isHd ? "hd/" : "") + texture.image),
+      ),
+      resolved: isHd ? "HD" : "Original",
     };
   }
   async exportModel(

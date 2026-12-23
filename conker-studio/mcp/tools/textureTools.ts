@@ -95,13 +95,13 @@ export function registerTextureTools({
         const override =
           input.layer === "Project"
             ? projects.requireRevision(input).edits[texture.id]
-            : null;
-        const hd = texture.hd && input.layer !== "Original";
-        let bytes: Uint8Array = override?.png
-          ? unbase64(override.png)
-          : await library.read(
-              catalog.layers.resolve((hd ? "hd/" : "") + texture.image),
-            );
+            : undefined;
+        const { resolved, ...source } = await library.textureLayer(
+          texture,
+          input.layer,
+          override,
+        );
+        let bytes: Uint8Array = source.bytes;
         if (input.orientation === "pack") bytes = flip(bytes);
         const { width, height, alpha } = pixels(bytes);
         return {
@@ -117,9 +117,9 @@ export function registerTextureTools({
           height,
           alpha,
           orientation: input.orientation,
-          pack: hd && !override ? texture.winner : undefined,
+          pack: resolved === "HD" ? texture.winner : undefined,
           missing: catalog.layers.missing,
-          resolved: override ? "Project" : hd ? "HD" : "Original",
+          resolved,
         };
       },
     ),

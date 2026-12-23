@@ -8,6 +8,7 @@ import { ViewBar } from "./ViewBar.tsx";
 import { WorkspaceRail } from "./WorkspaceRail.tsx";
 import { WorkspaceLayout } from "./WorkspaceLayout.tsx";
 import { AnimationEventMarkers } from "../models/AnimationEventMarkers.tsx";
+import { canPaintModel, ModelPaintTools } from "../models/ModelPaintTools.tsx";
 import { EventAudioToggle } from "../models/EventAudioToggle.tsx";
 import { useWindowTitle } from "./useWindowTitle.ts";
 
@@ -48,6 +49,9 @@ export function StudioShell({
           <AnimationEventMarkers />
         )}
         {studio.space === 0 && <EventAudioToggle />}
+        {canPaintModel(studio) && studio.textureDrafts.modelPainting.isOn && (
+          <ModelPaintTools />
+        )}
         <StudioMessage />
         {(studio.modal || studio.prompt) && (
           <StudioDialog key={studio.prompt?.type || studio.modal} />

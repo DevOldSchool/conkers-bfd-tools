@@ -2,6 +2,13 @@ import { useStudio } from "../StudioContext.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type { StudioController } from "../controller/StudioController.ts";
+import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
+import {
+  hasPaintKeys,
+  paintKeysSetting,
+  paintToolKeys,
+  paintTools,
+} from "../controller/textureDrafts.ts";
 import { useState } from "react";
 import { spaces } from "../catalog.ts";
 import { modelViewer } from "../desktopViewer.ts";
@@ -81,6 +88,7 @@ export function SettingsDialog() {
   const studio = useStudio(),
     layout = studio.layout;
   const [key, set] = useState(localStorage.getItem("studio-command") || "p");
+  const [areKeysOn, setKeysOn] = useState(hasPaintKeys);
   const [place, setPlace] = useState(
     localStorage.getItem("studio-place") || "p",
   );
@@ -192,6 +200,20 @@ export function SettingsDialog() {
       <PropertyRow label="Place in Scene Edit">
         {place.toUpperCase()} · Copy C, paste V, duplicate D with ⌘ / Ctrl
       </PropertyRow>
+      <PropertyRow label="Paint tools in Textures">
+        {paintTools.map((tool) => `${tool} ${paintToolKeys[tool]}`).join(", ")},
+        brush size [ and ]
+      </PropertyRow>
+      <Checkbox
+        checked={areKeysOn}
+        onChange={(isOn) => {
+          localStorage.setItem(paintKeysSetting, isOn ? "on" : "off");
+          setKeysOn(isOn);
+          studio.update();
+        }}
+      >
+        Use these keys for paint tools
+      </Checkbox>
       <label>
         Command palette · ⌘ / Ctrl + Shift
         <input

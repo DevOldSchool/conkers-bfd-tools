@@ -154,6 +154,11 @@ function openStudio(answers: Answer[]) {
     update() {},
     open() {},
     refreshProjectViews() {},
+    syncProjectLayer() {},
+    textureDrafts: {
+      unstaged: () => [] as { id: string }[],
+      recovery: { clear: async () => {} },
+    },
   };
   return {
     studio,
@@ -236,6 +241,35 @@ for (const action of ["create", "open"]) {
   const app = await openEditedProject(["discard"]);
   await app.projects.requestClose();
   assert.deepEqual(app.commands, ["discard", "finish_close"]);
+}
+// Texture edits outside the project get their own warning before closing.
+{
+  const app = await openEditedProject([false]);
+  app.studio.textureDrafts.unstaged = () => [{ id: "texture:1" }];
+  await app.projects.requestClose();
+  assert.deepEqual([app.asked, app.commands], [["drafts"], []]);
+}
+// They can also be staged first. The project then asks to be saved as usual.
+{
+  const app = await openEditedProject(["stage", "discard"]);
+  Object.assign(app.studio.textureDrafts, {
+    unstaged: () => [{ id: "texture:1" }],
+    stage: () => app.projects.edit("Stage", stageConfig),
+  });
+  await app.projects.requestClose();
+  assert.deepEqual(app.asked, ["drafts", "unsaved"]);
+  assert.equal(app.commands.at(-1), "finish_close");
+}
+// Studio stays open if they could not be staged.
+{
+  const app = await openEditedProject(["stage"]);
+  Object.assign(app.studio.textureDrafts, {
+    unstaged: () => [{ id: "texture:1" }],
+    stage: async () => false,
+  });
+  await app.projects.requestClose();
+  assert.deepEqual([app.asked, app.commands], [["drafts"], []]);
+  assert.equal((app.studio as { closing?: boolean }).closing, false);
 }
 // Reopening the same project must not offer the discarded edits back.
 {

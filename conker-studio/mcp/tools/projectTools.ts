@@ -48,9 +48,16 @@ export function registerProjectTools({
       "read",
       async (input, catalog) => {
         if (options.connect) {
-          const { windows } = await projects.requestDesktop(input, "session");
+          const { windows, unstagedTextures } = await projects.requestDesktop(
+            input,
+            "session",
+          );
 
-          return { project: projects.describeProject(), windows };
+          return {
+            project: projects.describeProject(),
+            windows,
+            unstagedTextures,
+          };
         }
         requireThat(
           options.project?.endsWith(".cstudio"),

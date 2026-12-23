@@ -7,7 +7,7 @@ import { useMessagePosition } from "./useMessagePosition.ts";
 /** Progress, results and errors, shown over the view only while they matter. */
 export function StudioMessage() {
   const studio = useStudio(),
-    { job, message, isError, messageLink } = studio;
+    { job, message, isError, messageLink, messageAction } = studio;
   const container = useMessagePosition();
   const isErrorShown = isError && !job;
   // Screen readers only announce changes inside regions that already exist.
@@ -20,6 +20,11 @@ export function StudioMessage() {
             {!job && messageLink && (
               <Button onClick={() => studio.open(messageLink)}>
                 View {dialogTitles[messageLink].toLowerCase()}
+              </Button>
+            )}
+            {!job && messageAction && (
+              <Button icon={messageAction.icon} onClick={messageAction.run}>
+                {messageAction.label}
               </Button>
             )}
           </div>

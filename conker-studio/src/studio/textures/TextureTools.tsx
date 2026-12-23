@@ -9,6 +9,9 @@ import { useRef, useState } from "react";
 import { isFocusLost } from "../../components/useRestoredFocus.ts";
 import { pixels, replacement, flip } from "../pack/pack.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
+import { TextureDraftTools } from "./TextureDraftTools.tsx";
+import { TextureKeySelect } from "./TextureKeySelect.tsx";
+import { defaultKeys, overrideKeys } from "./textureKeys.ts";
 import { layer } from "./textureLayer.ts";
 
 export function TextureTools() {
@@ -18,12 +21,15 @@ export function TextureTools() {
     upload = useRef<HTMLInputElement>(null),
     importTools = useRef<HTMLDivElement>(null);
   const [orientation, setOrientation] = useState("preview"),
-    [hash, setHash] = useState(row.hd || row.hashes[0]),
+    [hashes, setHashes] = useState(() =>
+      row.hashes.length ? defaultKeys(row, studio.edited) : [],
+    ),
     [out, setOut] = useState("Original"),
     [pack, setPack] = useState(false);
   const edges = studio.catalog.refs(row.id),
     consumers = edges.incoming.filter((edge) => edge.part != null),
-    override = studio.edited[row.id];
+    override = studio.edited[row.id],
+    draft = studio.textureDrafts.active();
   const original = useResource(
     async () => pixels(await readViewerBytes(row.image)).alpha,
     [row],
@@ -40,7 +46,7 @@ export function TextureTools() {
       row,
       new Uint8Array(await file.arrayBuffer()),
       orientation,
-      hash,
+      hashes,
     );
     if (studio.tab === tab && row === studio.row)
       studio.set({
@@ -72,9 +78,14 @@ export function TextureTools() {
       }
     });
   }
-  function chooseKey(next: string) {
-    setHash(next);
-    if (tab.temp) studio.set({ temp: { ...tab.temp, hash: next } });
+  function chooseKeys(keys: string[]) {
+    setHashes(keys);
+    if (!tab.temp) return;
+    const { otherHashes: _, ...temp } = tab.temp;
+    const [hash, ...otherHashes] = keys;
+    studio.set({
+      temp: { ...temp, hash, ...(otherHashes.length ? { otherHashes } : {}) },
+    });
   }
   async function save() {
     const { source, data } = await layer(studio, row, out);
@@ -111,20 +122,13 @@ export function TextureTools() {
               {pack.name} · {pack.hash}
             </PropertyRow>
           ))}
-          <label>
-            RT64 v5 key
-            <select
-              value={hash}
-              onChange={(event) => chooseKey(event.target.value)}
-            >
-              {row.hashes.map((hash) => (
-                <option key={hash}>{hash}</option>
-              ))}
-            </select>
-          </label>
-          {row.hashes.length > 1 && (
+          {!draft && (
+            <TextureKeySelect row={row} value={hashes} onChange={chooseKeys} />
+          )}
+          {!draft && hashes.length < row.hashes.length && (
             <p>
-              Multiple verified keys. Select the intended replacement target.
+              A replacement covers {hashes.length} of {row.hashes.length}{" "}
+              verified keys. The original may still appear elsewhere.
             </p>
           )}
         </>
@@ -148,7 +152,8 @@ export function TextureTools() {
           )}
         </>
       )}
-      {row.hashes.length > 0 && (
+      {draft && <TextureDraftTools draft={draft} consumers={consumers} />}
+      {!draft && row.hashes.length > 0 && (
         <>
           <h4>Replacement</h4>
           <PropertyRow label="Override">
@@ -188,9 +193,9 @@ export function TextureTools() {
           />
           <div className="control-row" ref={importTools}>
             <Button
-              primary={!tab.temp}
+              primary={!tab.temp && tab.layer !== "Edit"}
               icon="FileImage"
-              disabled={!hash}
+              disabled={!hashes.length}
               onClick={() => upload.current?.click()}
             >
               Import PNG…
@@ -204,12 +209,22 @@ export function TextureTools() {
             >
               Batch import…
             </Button>
+            <Button
+              disabled={studio.readOnly || studio.busy}
+              onClick={async () => {
+                if (await studio.projects.ensureWritableProject())
+                  studio.open("adjust");
+              }}
+            >
+              Batch adjust…
+            </Button>
           </div>
-          {!hash && <p>No verified RT64 hash</p>}
+          {!hashes.length && <p>No verified RT64 hash</p>}
           {tab.temp && (
             <>
               <PropertyRow label="Temporary">
-                {tab.temp.width} × {tab.temp.height} · {tab.temp.hash}
+                {tab.temp.width} × {tab.temp.height} ·{" "}
+                {overrideKeys(tab.temp).join(", ")}
               </PropertyRow>
               {original.value !== undefined &&
                 original.value !== tab.temp.alpha && (
