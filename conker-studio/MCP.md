@@ -1,6 +1,6 @@
 # Conker Studio MCP
 
-One local stdio server covers Models, Textures, Audio, Scenes and Mod Builder. It starts the same Rust reader used by the desktop app. It works with the desktop closed. Nothing listens on a network port.
+One local stdio server covers Models, Textures, Audio, Scenes, Scripts and Mod Builder. It starts the same Rust reader used by the desktop app. It works with the desktop closed. Nothing listens on a network port.
 
 ## Start read-only
 
@@ -102,7 +102,7 @@ For the release UI integration test, run `npx playwright install chromium` or se
 
 With the same setup, `node tests/attached-agent.ts` connects the MCP server to the built interface and edits one texture as an agent and as a person. It replaces only the native socket relay, so attaching to the desktop app itself needs a separate check.
 
-Run `node tests/displays.ts` with the same environment and a headless Chromium build supporting virtual screen changes. It drives the five workspace shortcuts, a keyboard divider, a saved layout and a pinned inspector across removal of a virtual monitor. Its IPC adapter sends the window geometry to the editor’s Rust sizing routine. It never changes the host display settings.
+Run `node tests/displays.ts` with the same environment and a headless Chromium build supporting virtual screen changes. It drives the six workspace shortcuts, a keyboard divider, a saved layout and a pinned inspector across removal of a virtual monitor. Its IPC adapter sends the window geometry to the editor’s Rust sizing routine. It never changes the host display settings.
 
 ## Maintaining the server
 

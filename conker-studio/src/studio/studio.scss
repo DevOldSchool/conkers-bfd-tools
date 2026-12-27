@@ -109,7 +109,9 @@
 @include meta.load-css("dialogs/AgentAccessDialog");
 
 @include meta.load-css("inspector/ReferenceGraph");
-@include meta.load-css("scenes/Program");
+@include meta.load-css("scripts/Program");
+@include meta.load-css("scripts/EventPseudocode");
+@include meta.load-css("scripts/ScriptWorkspace");
 
 @include meta.load-css("models/MeshUvMap");
 
@@ -126,5 +128,5 @@
 .studio-ui {
   @include meta.load-css("dialogs/PromoteReviewsDialog");
 
-  @include meta.load-css("scenes/observedBranches");
+  @include meta.load-css("scripts/observedBranches");
 }

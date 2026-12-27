@@ -4,7 +4,7 @@ import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type { Asset } from "../types.ts";
-import { Program } from "../scenes/Program.tsx";
+import { Program } from "../scripts/Program.tsx";
 import { motionHandlers } from "../scenes/logic.ts";
 import { modelViewer } from "../desktopViewer.ts";
 import { References } from "./References.tsx";

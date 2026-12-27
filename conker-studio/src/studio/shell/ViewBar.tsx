@@ -24,6 +24,7 @@ export function ViewBar() {
     null,
     SceneModeSwitch,
     null,
+    null,
   ][studio.space];
   return (
     <Toolbar className="view-bar">

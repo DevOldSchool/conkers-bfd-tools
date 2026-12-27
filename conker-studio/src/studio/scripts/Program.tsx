@@ -3,12 +3,16 @@ import { useResource } from "../useResource.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { Asset } from "../types.ts";
 import { displayText } from "../audio/dialogue.ts";
 import { useState } from "react";
 import { readViewerBytes } from "../desktopViewer.ts";
-import { commands, observedBranches } from "./logic.ts";
+import { EventPseudocode } from "./EventPseudocode.tsx";
+import { commands, observedBranches } from "../scenes/logic.ts";
+
+const views = ["Pseudocode", "Stored commands"] as const;
 
 const hex = (value: number) => "0x" + value.toString(16).toUpperCase();
 
@@ -100,7 +104,8 @@ export function Program({ row }: { row: Asset }) {
     [row],
   );
   const [filter, set] = useState(""),
-    [root, select] = useState<number | null>(null);
+    [root, select] = useState<number | null>(null),
+    [view, show] = useState<(typeof views)[number]>("Pseudocode");
   if (error) return <p className="warning-message">{error}</p>;
   if (!list) return <p>Reading commands…</p>;
   const build = studio.testBuild,
@@ -121,12 +126,16 @@ export function Program({ row }: { row: Asset }) {
         JSON.stringify(row).toLowerCase().includes(filter.toLowerCase()),
       )
     : list;
+  const isReadable = row.kind === "program" && view === "Pseudocode";
   return (
     <>
       <h4>{row.label}</h4>
       <small>
         {row.id} · {list.length} records · Read only
       </small>
+      {row.kind === "program" && (
+        <SegmentedControl values={views} value={view} onChange={show} />
+      )}
       {row.kind === "script" && (
         <p>
           The first four records of each track are headers. Times are native
@@ -162,112 +171,134 @@ export function Program({ row }: { row: Asset }) {
           that the actor played it.
         </p>
       )}
-      {row.kind === "program" && (
+      {isReadable ? (
+        <EventPseudocode
+          row={row}
+          onOffset={(offset) => {
+            select(offset);
+            show("Stored commands");
+          }}
+        />
+      ) : (
         <>
-          <div className="control-row">
-            {row.entrypoints.map((entrypoint, i) => (
-              <Button key={i} onClick={() => select(entrypoint)}>
-                Entry {i} · {hex(entrypoint)}
-              </Button>
-            ))}
-          </div>
-          {edges.length > 0 && test && build && (
-            <div className="record-card">
-              <b>
-                {stale ? "Stale trace" : "Live trace"} · r{build.revision} ·{" "}
-                {test.report.version || studio.runtime?.digest.slice(0, 12)}
-              </b>
-              <small>
-                {observed.length} verified transitions ·{" "}
-                {edges.length - observed.length} unmatched · Actor unknown
-              </small>
-              <ExpandableList
-                rows={observed}
-                empty="No verified transitions"
-                render={(edge) => (
-                  <Button
-                    key={[edge.scene, edge.from, edge.to].join("-")}
-                    onClick={() => select(edge.from)}
-                  >
-                    Scene {edge.scene} · {hex(edge.from)} → {hex(edge.to)}
+          {row.kind === "program" && (
+            <>
+              <div className="control-row">
+                {row.entrypoints.map((entrypoint, i) => (
+                  <Button key={i} onClick={() => select(entrypoint)}>
+                    Entry {i} · {hex(entrypoint)}
                   </Button>
+                ))}
+              </div>
+              {edges.length > 0 && test && build && (
+                <div className="record-card">
+                  <b>
+                    {stale ? "Stale trace" : "Live trace"} · r{build.revision} ·{" "}
+                    {test.report.version || studio.runtime?.digest.slice(0, 12)}
+                  </b>
+                  <small>
+                    {observed.length} verified transitions ·{" "}
+                    {edges.length - observed.length} unmatched · Actor unknown
+                  </small>
+                  <ExpandableList
+                    rows={observed}
+                    empty="No verified transitions"
+                    render={(edge) => (
+                      <Button
+                        key={[edge.scene, edge.from, edge.to].join("-")}
+                        onClick={() => select(edge.from)}
+                      >
+                        Scene {edge.scene} · {hex(edge.from)} → {hex(edge.to)}
+                      </Button>
+                    )}
+                  />
+                </div>
+              )}
+              {root != null && (
+                <Branches
+                  list={list}
+                  key={root}
+                  root={root}
+                  observed={observed}
+                />
+              )}
+            </>
+          )}
+          {list.length > 10 && (
+            <SearchInput
+              placeholder="Operation, argument or evidence"
+              aria-label="Filter commands"
+              value={filter}
+              onChange={(event) => set(event.target.value)}
+            />
+          )}
+          <ExpandableList
+            key={filter}
+            rows={rows}
+            empty={
+              list.length
+                ? "No commands match"
+                : "No decoded commands for this record."
+            }
+            render={(item) => (
+              <div className="event-entry" key={item.id}>
+                <small>
+                  {item.offset != null
+                    ? hex(item.offset)
+                    : item.track != null
+                      ? "Track " + item.track + " · Record " + item.position
+                      : "#" + item.index}{" "}
+                  {item.op != null ? "· Op " + item.op : ""}
+                </small>
+                <b>{item.meaning}</b>
+                {item.when && <p>{item.when}</p>}
+                {item.selectors && (
+                  <small>Selectors {item.selectors.join(", ")}</small>
                 )}
-              />
-            </div>
-          )}
-          {root != null && (
-            <Branches list={list} key={root} root={root} observed={observed} />
-          )}
+                {item.logical != null && (
+                  <small>Animation request {item.logical}</small>
+                )}
+                {item.delta != null && (
+                  <small>
+                    Delta {item.delta} · Selector {item.selector}
+                  </small>
+                )}
+                {item.audio && (
+                  <AssetLink
+                    id={item.audio}
+                    nativeEvent={
+                      row.id + "." + item.track + "." + item.position
+                    }
+                  />
+                )}
+                {item.subtitle && <p>{displayText(item.subtitle)}</p>}
+                <p>{args(item)}</p>
+                {item.handler && <code>func_{item.handler}</code>}
+                {item.unresolved && (
+                  <small>Unresolved · trace stops at this boundary</small>
+                )}
+                {item.branches &&
+                  item.branches.length > 0 &&
+                  item.offset != null && (
+                    <Button
+                      onClick={(event) => {
+                        if (item.offset != null) select(item.offset);
+                        event.currentTarget
+                          .closest(
+                            ".dialog-body,.inspector-content,.workspace-content",
+                          )
+                          ?.scrollTo({ top: 0 });
+                      }}
+                    >
+                      Follow{" "}
+                      {item.branches.length === 1 ? "command" : "branches"}
+                    </Button>
+                  )}
+              </div>
+            )}
+          />
         </>
       )}
-      {list.length > 10 && (
-        <SearchInput
-          placeholder="Operation, argument or evidence"
-          aria-label="Filter commands"
-          value={filter}
-          onChange={(event) => set(event.target.value)}
-        />
-      )}
-      <ExpandableList
-        key={filter}
-        rows={rows}
-        empty={
-          list.length
-            ? "No commands match"
-            : "No decoded commands for this record."
-        }
-        render={(item) => (
-          <div className="event-entry" key={item.id}>
-            <small>
-              {item.offset != null
-                ? hex(item.offset)
-                : item.track != null
-                  ? "Track " + item.track + " · Record " + item.position
-                  : "#" + item.index}{" "}
-              {item.op != null ? "· Op " + item.op : ""}
-            </small>
-            <b>{item.meaning}</b>
-            {item.when && <p>{item.when}</p>}
-            {item.selectors && (
-              <small>Selectors {item.selectors.join(", ")}</small>
-            )}
-            {item.logical != null && (
-              <small>Animation request {item.logical}</small>
-            )}
-            {item.delta != null && (
-              <small>
-                Delta {item.delta} · Selector {item.selector}
-              </small>
-            )}
-            {item.audio && (
-              <AssetLink
-                id={item.audio}
-                nativeEvent={row.id + "." + item.track + "." + item.position}
-              />
-            )}
-            {item.subtitle && <p>{displayText(item.subtitle)}</p>}
-            <p>{args(item)}</p>
-            {item.handler && <code>func_{item.handler}</code>}
-            {item.unresolved && (
-              <small>Unresolved · trace stops at this boundary</small>
-            )}
-            {item.branches &&
-              item.branches.length > 0 &&
-              item.offset != null && (
-                <Button
-                  onClick={(event) => {
-                    if (item.offset != null) select(item.offset);
-                    event.currentTarget
-                      .closest(".dialog-body,.inspector-content")
-                      ?.scrollTo({ top: 0 });
-                  }}
-                >
-                  Follow {item.branches.length === 1 ? "command" : "branches"}
-                </Button>
-              )}
-          </div>
-        )}
-      />
     </>
   );
 }

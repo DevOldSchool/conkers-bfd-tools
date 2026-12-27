@@ -1,0 +1,87 @@
+.studio-ui .event-pseudocode {
+  section {
+    margin-top: 14px;
+  }
+
+  h4 {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 12px;
+  }
+
+  ol {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  code {
+    grid-column: 2;
+    font:
+      12px/1.6 ui-monospace,
+      monospace;
+    text-indent: -14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .code-offset {
+    justify-content: flex-end;
+    min-height: 0;
+    height: auto;
+    padding: 0 6px 0 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    font:
+      11px/19px ui-monospace,
+      monospace;
+  }
+
+  .code-link {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .code-offset,
+  .code-link {
+    &:hover {
+      color: var(--accent);
+    }
+  }
+
+  .code-legend {
+    display: flex;
+    gap: 14px;
+  }
+
+  .code-decoded {
+    color: var(--accent);
+  }
+
+  .code-inferred {
+    color: var(--accent);
+    font-style: italic;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+
+  .code-unknown,
+  .code-note {
+    color: var(--muted);
+  }
+}

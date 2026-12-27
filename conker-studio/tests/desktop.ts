@@ -237,6 +237,34 @@ try {
     );
     console.log(workspace, await page.evaluate(() => studio.row?.label));
   }
+  // Scripts have their own place in the rail, with a list to browse.
+  await click("Scripts");
+  await page.locator(".event-pseudocode ol").first().waitFor();
+  const scriptRows = page.locator(".asset-library .asset-row");
+  await page.getByLabel("Script type").selectOption("program");
+  await page.getByLabel("Filter scripts").fill("program:30");
+  await scriptRows.filter({ hasText: "Event program 30" }).first().click();
+  await page
+    .locator(".code-link", { hasText: "Been to the cabin" })
+    .first()
+    .click();
+  await wait(() => studio.row?.id === "program:41");
+  assert.equal(await page.evaluate(() => studio.tab.query), "program:30");
+  await click("Back");
+  await wait(() => studio.row?.id === "program:30");
+  await page
+    .getByRole("button", { name: "Show the stored command at 0xA2" })
+    .click();
+  await page.getByText("Push argument · Operation 24").first().waitFor();
+  await page.getByLabel("Filter scripts").fill("");
+  await page.getByLabel("Script scene").selectOption("6");
+  assert(
+    await page.evaluate(() =>
+      studio.catalog.get("program:30").scenes.includes(6),
+    ),
+  );
+  await scriptRows.filter({ hasText: "Event program 30" }).first().waitFor();
+  await click("Audio");
   // The first sound in the US ROM has no sample, so Audio skips it.
   await page.getByRole("button", { name: "Play range" }).waitFor();
   await click("Models");
@@ -1168,6 +1196,10 @@ try {
     .getByText(/Native text ·/)
     .first()
     .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => [studio.space, studio.row?.id, studio.modal]),
+    [4, "script:1:3", null],
+  );
   await click("MP3 stream 19");
   await wait(() => studio.row?.id === "stream:19" && !studio.modal);
   await page.getByLabel("Audio type").selectOption("stream");
@@ -2137,7 +2169,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Five workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
+    "Six workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
   await closeStudio(browser, library);

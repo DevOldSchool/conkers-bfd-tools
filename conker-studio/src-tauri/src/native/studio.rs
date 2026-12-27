@@ -202,6 +202,29 @@ fn scene(rom: &[u8], scene: usize, table: &[u8]) -> Result<Vec<Value>> {
     Ok(records)
 }
 
+// Each scene's spawn list is a shared list followed by the scene's own records.
+// A script's actor number is a position in it, as func_150169A0 builds it.
+fn actors(rom: &[u8], scene: usize) -> Result<Vec<Value>> {
+    const STRIDE: usize = 48;
+    // Scenes that func_150169A0 gives sixteen players in place of four.
+    let (shared, players) = if matches!(scene, 26 | 36 | 43 | 45 | 48 | 51 | 52 | 63) {
+        (&rom[0x1a34e0..0x1a37e0], 16)
+    } else {
+        (&rom[0x1a33f0..0x1a34e0], 4)
+    };
+    let own = asset(rom, 14, scene)?;
+    ensure!(own.len() % STRIDE == 0, "Partial actor record");
+    Ok(shared
+        .chunks_exact(STRIDE)
+        .chain(own.chunks_exact(STRIDE))
+        .enumerate()
+        // The game writes a player's character when the scene loads.
+        .map(|(index, record)| {
+            json!({"character": (index >= players).then_some(record[4]), "id": record[40]})
+        })
+        .collect())
+}
+
 fn routes(rom: &[u8], table: usize) -> Result<Vec<Value>> {
     let data = asset(rom, 15, table)?;
     let mut routes = Vec::new();
@@ -243,6 +266,7 @@ pub(super) struct StudioIndex {
     source: &'static str,
     tables: BTreeMap<usize, Vec<Value>>,
     scenes: Vec<Value>,
+    actors: Vec<Vec<Value>>,
     #[serde(flatten)]
     materials: SceneMaterials,
     audio: Vec<Value>,
@@ -378,6 +402,13 @@ impl Studio {
                 Err(error) => issues.push(format!("Scene {index}: {error}")),
             }
         }
+        let mut spawns = vec![];
+        for index in 0..69 {
+            spawns.push(actors(rom, index).unwrap_or_else(|error| {
+                issues.push(format!("Scene {index} actors: {error}"));
+                vec![]
+            }));
+        }
         let mut tables = BTreeMap::new();
         for table in 0..187 {
             match routes(rom, table) {
@@ -418,6 +449,7 @@ impl Studio {
             tables,
             materials: scene_materials(rom, &layouts, &scenes, &mut out.model_culling)?,
             scenes,
+            actors: spawns,
             audio,
             textures: images,
             pictures,

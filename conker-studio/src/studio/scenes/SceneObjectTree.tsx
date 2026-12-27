@@ -5,9 +5,10 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { selection, toggleSelection } from "./placements.ts";
+import type { Asset } from "../types.ts";
 import { sceneName } from "../catalog.ts";
-import { triggerKindName } from "./volumes.ts";
-import { sceneRecords, offAtStart } from "./sceneRecords.ts";
+import { triggerKindName } from "./triggerKinds.ts";
+import { sceneRecords, sceneScripts, offAtStart } from "./sceneRecords.ts";
 
 const layerLabels = {
   initial: "Level geometry",
@@ -28,9 +29,7 @@ export function SceneObjectTree() {
     tab = studio.tab,
     selected = studio.catalog.get(studio.tab.id);
   const records = sceneRecords(studio, selected.scene);
-  const all = records.filter((row) =>
-    row.search.includes(tab.query.toLowerCase()),
-  );
+  const matches = (row: Asset) => row.search.includes(tab.query.toLowerCase());
   // Keep the current choice listed when another scene has none of that kind.
   const triggerKinds = [
     ...new Set([
@@ -38,8 +37,8 @@ export function SceneObjectTree() {
       ...(tab.triggerKind == null ? [] : [tab.triggerKind]),
     ]),
   ].sort((a, b) => a - b);
-  const rows = all.filter((row) => !row.file),
-    programs = all.filter((row) => row.file),
+  const rows = records.filter(matches),
+    scripts = sceneScripts(studio, selected.scene).filter(matches),
     layersShown = Object.keys(layerLabels).filter(
       (layer) => tab.layers[layer],
     ).length;
@@ -119,8 +118,8 @@ export function SceneObjectTree() {
         <small>Y up · World units</small>
       </details>
       <details>
-        <summary>Scripts & events · {programs.length}</summary>
-        {programs.map((row) => (
+        <summary>Scripts & events · {scripts.length}</summary>
+        {scripts.map((row) => (
           <AssetLink key={row.id} id={row.id} />
         ))}
       </details>

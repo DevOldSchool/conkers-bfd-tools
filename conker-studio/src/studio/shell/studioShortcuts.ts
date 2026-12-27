@@ -22,7 +22,7 @@ export function handleStudioMenu(studio: StudioController, action: string) {
     document.querySelector("#dialog[open],.sourceShade")
   )
     return;
-  if (/^workspace-[1-5]$/.test(action))
+  if (/^workspace-[1-6]$/.test(action))
     return studio.navigate({ space: Number(action.at(-1)) - 1 });
   switch (action) {
     case "undo":
@@ -115,7 +115,7 @@ export function handleStudioKey(
     if (key === ",") action = () => handleStudioMenu(studio, "settings");
     if (key === "n" && !event.shiftKey)
       action = () => handleStudioMenu(studio, "new");
-    if (/^[1-5]$/.test(key))
+    if (/^[1-6]$/.test(key))
       action = () => studio.navigate({ space: Number(key) - 1 });
     if (key === "k") action = () => studio.open("assets");
     if (key === "e" && !event.shiftKey)

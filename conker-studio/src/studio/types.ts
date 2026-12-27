@@ -380,6 +380,8 @@ export interface Asset extends AudioInfo, Transform {
   texts: string[];
   selectors: number[];
   scenes: number[];
+  /** The game's own name for an event program. */
+  title?: string;
   scriptRequests: number[][];
   entrypoints: number[];
   count: number;
@@ -389,6 +391,13 @@ export interface Asset extends AudioInfo, Transform {
 }
 type NativeScene = Pick<Asset, "kind" | "index" | "scene"> &
   Partial<Omit<Asset, "members">> & { members?: number[][] };
+/** One record of a scene's spawn list. */
+export interface SpawnedActor {
+  /** The bank 01 model number, 255 for none or null for a player. */
+  character: number | null;
+  /** What a script passes to spawn it. 0 when the game picks one. */
+  id: number;
+}
 export interface NativeIndex {
   source: string;
   issues: string[];
@@ -397,6 +406,8 @@ export interface NativeIndex {
   audio: AudioInfo[];
   logic: Asset[];
   scenes: NativeScene[];
+  /** Spawn lists by scene. A script's actor number is a position in one. */
+  actors: SpawnedActor[][];
   tables: Record<number, Record<number, [number, number[][]]>>;
   attachments: Record<number, number[][]>;
   level_faces: Record<string, number[]>;

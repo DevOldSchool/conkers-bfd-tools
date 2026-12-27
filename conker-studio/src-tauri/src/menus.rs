@@ -34,7 +34,8 @@ const WORKSPACES: &[Entry] = &[
     ("workspace-2", "Textures", Some("CmdOrCtrl+2")),
     ("workspace-3", "Audio", Some("CmdOrCtrl+3")),
     ("workspace-4", "Scenes", Some("CmdOrCtrl+4")),
-    ("workspace-5", "Mod Builder", Some("CmdOrCtrl+5")),
+    ("workspace-5", "Scripts", Some("CmdOrCtrl+5")),
+    ("workspace-6", "Mod Builder", Some("CmdOrCtrl+6")),
 ];
 const TOOLS: &[Entry] = &[
     ("assets", "Find Asset…", Some("CmdOrCtrl+K")),

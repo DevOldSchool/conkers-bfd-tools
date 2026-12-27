@@ -27,19 +27,6 @@ const shapes = [
 ];
 export const triggerShape = (row: Pick<Asset, "shape">) => shapes[row.shape];
 
-// Only kinds whose handler has been read. 150A11C4 dispatches on entry, and
-// 150A09D0 and 150A278C poll kinds 2, 4, 7 and 8.
-const kindNames: Record<number, string> = {
-  0: "Camera",
-  1: "Character state",
-  2: "Sound",
-  4: "Creatures",
-  7: "Events",
-  8: "Exits",
-};
-export const triggerKindName = (kind: number) =>
-  kindNames[kind] ? `${kindNames[kind]} (kind ${kind})` : `Kind ${kind}`;
-
 // A selected trigger always shows while its layer is on.
 export const triggerShown = (
   row: Pick<Asset, "id" | "type" | "disabled">,

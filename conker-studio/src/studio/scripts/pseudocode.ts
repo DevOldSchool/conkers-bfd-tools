@@ -1,0 +1,702 @@
+import {
+  decompile,
+  visitExpressions,
+  type EventFunction,
+  type CallExpression,
+  type Expression,
+  type Statement,
+  type StoredRow,
+} from "./decompileEvents.ts";
+import {
+  ACTOR,
+  actorOnly,
+  gameCall,
+  plainNatives,
+  referenceClasses,
+  type ArgumentForm,
+  type Evidence,
+} from "./gameCalls.ts";
+import { nameScenes, type ReferenceNames } from "./referenceNames.ts";
+
+export type NameEvidence = Evidence | "unknown";
+/** A run of text. Names carry their evidence and links carry a record ID. */
+export interface CodePart {
+  text: string;
+  /** Text added to explain a number. The program does not hold it. */
+  note?: boolean;
+  /** The scenes a note applies to. */
+  scenes?: string;
+  evidence?: NameEvidence;
+  asset?: string;
+}
+export interface CodeLine {
+  /** The first stored command this line came from. Closing braces have none. */
+  offset?: number;
+  depth: number;
+  parts: CodePart[];
+}
+export interface ReadableFunction {
+  offset: number;
+  name: string;
+  /** When the game runs it. Empty for internal functions. */
+  runs: string[];
+  called: boolean;
+  lines: CodeLine[];
+}
+
+const KEEP = 0x7fffffff,
+  KEEP_FIXED = 0x78000000;
+const CREATE = 3,
+  QUERY = 5,
+  ACT = 6;
+/** Records whose number is also a catalog ID. */
+const classAssets: Record<number, string> = {
+  5: "program:",
+  7: "sound:",
+  10: "sequence:",
+};
+// The game picks an entry point by number: 150A3A70 passes 0 to 4.
+const entryNames = [
+  "When the event loads",
+  "First update after loading",
+  "Every update",
+  "When the event ends",
+  "When an already completed event loads",
+];
+const precedence: Record<string, number> = {
+  "*": 10,
+  "/": 10,
+  "%": 10,
+  "+": 9,
+  "-": 9,
+  "<<": 8,
+  ">>": 8,
+  "<": 7,
+  ">": 7,
+  "<=": 7,
+  ">=": 7,
+  "==": 6,
+  "!=": 6,
+  "&": 5,
+  "^": 4,
+  "|": 3,
+  "&&": 2,
+};
+const opposite: Record<string, string> = {
+  "<": ">=",
+  ">": "<=",
+  "<=": ">",
+  ">=": "<",
+  "==": "!=",
+  "!=": "==",
+};
+
+const hex = (value: number) => value.toString(16).toUpperCase();
+const referenceClass = (value: number) => (value >>> 12) & 15;
+const onlyActorsHandle = (native: number | undefined, value?: Expression) =>
+  native != null && value?.kind === "number" && actorOnly(native, value.value);
+const plain = (text: string): CodePart => ({ text });
+const label = (offset: number) => "label_" + hex(offset);
+const localName = (offset: number) =>
+  offset >= 8 ? "arg" + (offset - 8) / 4 : "local_" + hex(-offset);
+
+/**
+ * Finds the values each local can hold where it is read. The compiler reuses a
+ * local for unrelated values, so its other assignments say nothing here.
+ */
+function reachingValues(functions: EventFunction[]) {
+  const held = new Map<Expression, Expression[]>();
+  type Known = Map<number, Expression[]>;
+  function note(value: Expression | undefined, known: Known) {
+    if (!value) return;
+    if (value.kind === "local" && known.has(value.offset))
+      held.set(value, known.get(value.offset)!);
+    children(value).forEach((child) => note(child, known));
+  }
+  /** Adds what a body that may run, or run again, can leave in each local. */
+  function mayRun(known: Known, body: Statement[]) {
+    visitStatements(body, (inner) => {
+      if (inner.kind !== "assign" || inner.target.kind !== "local") return;
+      const { offset } = inner.target;
+      if (known.has(offset))
+        known.set(offset, [...known.get(offset)!, inner.value]);
+    });
+  }
+  function follow(body: Statement[], known: Known) {
+    for (const statement of body)
+      switch (statement.kind) {
+        case "assign":
+          note(statement.value, known);
+          note(statement.target, known);
+          if (statement.target.kind === "local")
+            known.set(statement.target.offset, [statement.value]);
+          break;
+        case "call":
+          note(statement.call, known);
+          break;
+        case "return":
+          note(statement.value, known);
+          break;
+        case "if":
+          note(statement.condition, known);
+          follow(statement.body, new Map(known));
+          follow(statement.otherwise, new Map(known));
+          mayRun(known, statement.body);
+          mayRun(known, statement.otherwise);
+          break;
+        case "loop":
+          mayRun(known, statement.body);
+          note(statement.condition, known);
+          follow(statement.body, new Map(known));
+          break;
+        case "switch":
+          note(statement.value, known);
+          for (const item of statement.cases) mayRun(known, item.body);
+          for (const item of statement.cases) follow(item.body, new Map(known));
+          break;
+        case "label":
+          // A jump can arrive here with other values.
+          known.clear();
+      }
+  }
+  for (const { body } of functions) follow(body, new Map());
+  return held;
+}
+const children = (value: Expression): Expression[] =>
+  value.kind === "call"
+    ? value.args
+    : value.kind === "binary"
+      ? [value.left, value.right]
+      : value.kind === "unary"
+        ? [value.value]
+        : value.kind === "element"
+          ? [value.index]
+          : [];
+
+/**
+ * Works out what kind of record each variable refers to. Every value stored in
+ * it must agree: a spawn result, a written reference or another such variable.
+ * A variable whose values are unclear is an actor when the program asks it for
+ * something that only actors handle.
+ */
+function referenceKinds(functions: EventFunction[]) {
+  const sources = new Map<string, [string, Expression][]>();
+  const usedAsActor = new Set<string>();
+  const held = reachingValues(functions);
+  const slot = (scope: string, target: Expression) =>
+    target.kind === "local"
+      ? scope + ":" + target.offset
+      : target.kind === "state" || target.kind === "element"
+        ? "state:" + target.offset
+        : undefined;
+  const add = (key: string, scope: string, value: Expression) => {
+    if (!sources.has(key)) sources.set(key, []);
+    sources.get(key)!.push([scope, value]);
+  };
+  for (const item of functions) {
+    const scope = String(item.offset);
+    visitStatements(item.body, (statement) => {
+      if (statement.kind === "assign")
+        add(slot(scope, statement.target)!, scope, statement.value);
+      if (statement.kind === "return" && statement.value)
+        add("return:" + scope, scope, statement.value);
+    });
+    visitCalls(item.body, (call) => {
+      const [subject, operation] = call.args;
+      const used = subject && slot(scope, subject);
+      if (used && onlyActorsHandle(call.native, operation))
+        usedAsActor.add(used);
+      if (call.target != null)
+        call.args.forEach((value, i) =>
+          add(call.target + ":" + (8 + 4 * i), scope, value),
+        );
+    });
+  }
+  const known = new Map<string, number | undefined>();
+  /** The class these values share. "mixed" when two of them differ. */
+  function agree(list: [string, Expression][], path: Set<unknown>) {
+    let found: number | null = null,
+      unclear = !list.length;
+    for (const [scope, value] of list) {
+      const next = classOf(scope, value, path);
+      if (next === null) continue;
+      if (next === undefined) unclear = true;
+      else if (found !== null && found !== next) return "mixed";
+      else found = next;
+    }
+    return { found, unclear };
+  }
+  /** A class, null when the value says nothing, or undefined when unclear. */
+  function classOf(
+    scope: string,
+    value: Expression,
+    path: Set<unknown>,
+  ): number | null | undefined {
+    switch (value.kind) {
+      case "number":
+        // Small and negative numbers mark an empty variable.
+        return value.value < 0x1000 || value.value > 0xffff
+          ? null
+          : referenceClass(value.value);
+      case "call": {
+        const [first, operation] = value.args;
+        if (value.target != null)
+          return slotClass("return:" + value.target, path);
+        if (!first) return undefined;
+        // Creating something returns a reference of the kind asked for.
+        if (value.native === CREATE) return classOf(scope, first, path);
+        if (value.native !== QUERY || operation?.kind !== "number")
+          return undefined;
+        const asked = onlyActorsHandle(QUERY, operation)
+          ? ACTOR
+          : classOf(scope, first, path);
+        return asked == null
+          ? undefined
+          : gameCall(QUERY, asked, operation.value)?.refersTo;
+      }
+      case "binary": {
+        // An index added to a reference stays the same kind of reference.
+        const { operator, left, right } = value;
+        const [first, second] = [left, right].map((side) =>
+          classOf(scope, side, path),
+        );
+        // Adding small numbers still says nothing, as in a loop that counts up.
+        if (first === null && second === null) return null;
+        if (operator === "+" || operator === "|") {
+          // A written reference gives its class to whatever is added to it.
+          if (left.kind === "number" && first != null) return first;
+          if (right.kind === "number" && second != null) return second;
+          return first == null || second == null
+            ? (first ?? second ?? undefined)
+            : undefined;
+        }
+        if (operator === "-") return second == null ? first : undefined;
+        // Masking with 0xFFFF only drops the sign.
+        return operator === "&" &&
+          right.kind === "number" &&
+          (right.value & 0xffff) === 0xffff
+          ? first
+          : undefined;
+      }
+      case "local":
+      case "state":
+      case "element": {
+        if (path.has(value)) return null;
+        const values = held.get(value);
+        const now =
+          values &&
+          agree(
+            values.map((item) => [scope, item]),
+            new Set(path).add(value),
+          );
+        return now && now !== "mixed" && !now.unclear && now.found !== null
+          ? now.found
+          : slotClass(slot(scope, value)!, path);
+      }
+      default:
+        return undefined;
+    }
+  }
+  function slotClass(
+    key: string,
+    path: Set<unknown>,
+  ): number | null | undefined {
+    if (path.has(key)) return null;
+    if (known.has(key)) return known.get(key);
+    const all = agree(sources.get(key) ?? [], new Set(path).add(key));
+    if (all === "mixed") return undefined;
+    if (usedAsActor.has(key))
+      return all.found === null || all.found === ACTOR ? ACTOR : undefined;
+    return all.unclear ? undefined : all.found;
+  }
+  for (const key of new Set([...sources.keys(), ...usedAsActor]))
+    known.set(key, slotClass(key, new Set()) ?? undefined);
+  return (scope: string, value: Expression) =>
+    classOf(scope, value, new Set()) ?? undefined;
+}
+
+function visitStatements(
+  list: Statement[],
+  visit: (statement: Statement) => void,
+) {
+  for (const statement of list) {
+    visit(statement);
+    if (statement.kind === "if" || statement.kind === "loop")
+      visitStatements(statement.body, visit);
+    if (statement.kind === "if") visitStatements(statement.otherwise, visit);
+    if (statement.kind === "switch")
+      for (const item of statement.cases) visitStatements(item.body, visit);
+  }
+}
+function visitCalls(list: Statement[], visit: (call: CallExpression) => void) {
+  visitExpressions(list, (value) => {
+    if (value.kind === "call") visit(value);
+  });
+}
+
+/** Turns one stored event program into readable functions. */
+export function readableProgram(
+  rows: StoredRow[],
+  strings: Record<number, string>,
+  entrypoints: number[],
+  names: ReferenceNames = () => [],
+): ReadableFunction[] {
+  const functions = decompile(rows, entrypoints);
+  const kindOf = referenceKinds(functions);
+
+  function readable(item: EventFunction): ReadableFunction {
+    const scope = String(item.offset);
+    const lines: CodeLine[] = [];
+
+    /** What a reference stands for, such as a character. Empty if unknown. */
+    const notes = (value: number, spawning?: boolean): CodePart[] =>
+      names(referenceClass(value), value & 0xfff, spawning).flatMap(
+        (name, i, all) => [
+          { text: i ? " or " : " /* ", note: true },
+          {
+            text: name.text,
+            note: true,
+            asset: name.asset,
+            scenes: nameScenes(name),
+          },
+          ...(i === all.length - 1 ? [{ text: " */", note: true }] : []),
+        ],
+      );
+    /** `actor(3)`, or null when the number holds no reference. */
+    function reference(value: number): CodePart[] | null {
+      if (value < 0x1000 || value > 0xffff) return null;
+      const kind = referenceClass(value),
+        index = value & 0xfff;
+      const name = referenceClasses[kind];
+      const text = (name ?? "class" + kind) + "(" + index;
+      const known = notes(value);
+      if (known.length) return [plain(text), ...known, plain(")")];
+      return [
+        {
+          text: text + ")",
+          evidence: name ? undefined : "unknown",
+          asset: classAssets[kind] && classAssets[kind] + index,
+        },
+      ];
+    }
+    function number(value: number, form?: ArgumentForm): CodePart[] {
+      if (form === "keep" && value === KEEP) return [plain("keep")];
+      if (form === "fixed") {
+        if (value === KEEP_FIXED) return [plain("keep")];
+        return [plain(String(+(value / 65536).toFixed(4)))];
+      }
+      if (form === "hex") return [plain("0x" + hex(value >>> 0))];
+      if (form === "scene")
+        return [{ text: String(value), asset: "scene:" + value }];
+      return (
+        (form === "reference" && reference(value)) || [plain(String(value))]
+      );
+    }
+    const list = (values: Expression[], forms: ArgumentForm[] = []) =>
+      values.flatMap((value, i) => [
+        ...(i ? [plain(", ")] : []),
+        ...print(value, forms[i]),
+      ]);
+    const named = (
+      name: string,
+      evidence: NameEvidence,
+      args: CodePart[],
+    ): CodePart[] => [
+      { text: name, evidence },
+      plain("("),
+      ...args,
+      plain(")"),
+    ];
+
+    /** What a create, remove, query or action call asks of which record. */
+    function resolve({ native, args: [subject, operation] }: CallExpression) {
+      if (native == null || native < CREATE || native > ACT || !subject)
+        return undefined;
+      const literal = subject.kind === "number";
+      const kind = literal
+        ? referenceClass(subject.value)
+        : (kindOf(scope, subject) ??
+          (onlyActorsHandle(native, operation) ? ACTOR : undefined));
+      const number = operation?.kind === "number" ? operation.value : undefined;
+      return {
+        literal,
+        number,
+        known:
+          kind == null
+            ? undefined
+            : gameCall(
+                native,
+                kind,
+                number,
+                literal ? subject.value & 0xfff : undefined,
+              ),
+      };
+    }
+    function call(value: CallExpression): CodePart[] {
+      const { native, args } = value;
+      if (native == null)
+        return [
+          plain("sub_" + hex(value.target!) + "("),
+          ...list(args),
+          plain(")"),
+        ];
+      const [subject] = args;
+      const resolved = resolve(value);
+      if (!resolved) {
+        const known = plainNatives[native];
+        return known
+          ? named(known.name, known.evidence, list(args, known.forms))
+          : named("native" + native, "unknown", list(args));
+      }
+      const { literal, number, known } = resolved;
+      const acts = native === QUERY || native === ACT;
+      // A variable's kind is worked out, so its call names are too.
+      const evidence = known
+        ? literal
+          ? known.evidence
+          : "inferred"
+        : "unknown";
+      const target =
+        (subject.kind === "number" && reference(subject.value)) ||
+        print(subject, "reference", acts || !known ? 11 : 0);
+      if (!acts) {
+        if (!known)
+          return [
+            ...target,
+            plain("."),
+            ...named(
+              native === CREATE ? "create" : "remove",
+              "unknown",
+              list(args.slice(1)),
+            ),
+          ];
+        const first =
+          subject.kind === "number"
+            ? [
+                plain(String(subject.value & 0xfff)),
+                ...notes(subject.value, native === CREATE),
+              ]
+            : target;
+        const rest = list(args.slice(1), known.forms);
+        return named(known.name, evidence, [
+          ...first,
+          ...(rest.length ? [plain(", "), ...rest] : []),
+        ]);
+      }
+      const rest = args.slice(2);
+      if (known)
+        return [
+          ...(known.global && literal ? [] : [...target, plain(".")]),
+          ...named(known.name, evidence, list(rest, known.forms)),
+        ];
+      const verb = native === QUERY ? "query" : "action";
+      return [
+        ...target,
+        plain("."),
+        ...(number != null
+          ? named(verb + number, "unknown", list(rest))
+          : named(verb, "unknown", list(args.slice(1)))),
+      ];
+    }
+
+    /** A number beside a query is shown the way its answer is stored. */
+    const answerForm = (operator: string, other: Expression) =>
+      other.kind === "call" && !["*", "/", "%", "<<", ">>"].includes(operator)
+        ? resolve(other)?.known?.answer
+        : undefined;
+    function print(
+      value: Expression,
+      form?: ArgumentForm,
+      within = 0,
+    ): CodePart[] {
+      switch (value.kind) {
+        case "number":
+          return number(value.value, form);
+        case "text":
+          return [plain(JSON.stringify(strings[value.address] ?? ""))];
+        case "local":
+          return [plain(localName(value.offset))];
+        case "state":
+          return [plain("state_" + hex(value.offset))];
+        case "element":
+          return [
+            plain("state_" + hex(value.offset) + "["),
+            ...print(value.index),
+            plain("]"),
+          ];
+        case "result":
+          return [plain("result")];
+        case "call":
+          return call(value);
+        case "unary": {
+          const inner = value.value;
+          if (value.operator === "!") {
+            if (inner.kind === "binary" && opposite[inner.operator])
+              return print(
+                { ...inner, operator: opposite[inner.operator] },
+                undefined,
+                within,
+              );
+          }
+          return [plain(value.operator), ...print(inner, undefined, 11)];
+        }
+        case "binary": {
+          const level = precedence[value.operator];
+          const { left, right } = value;
+          const parts = [
+            ...print(left, form ?? answerForm(value.operator, right), level),
+            plain(" " + value.operator + " "),
+            ...print(
+              right,
+              form ?? answerForm(value.operator, left),
+              level + 1,
+            ),
+          ];
+          return level < within ? [plain("("), ...parts, plain(")")] : parts;
+        }
+      }
+    }
+    /** A test only cares about zero, so a double negation adds nothing. */
+    const test = (value: Expression): CodePart[] =>
+      value.kind === "unary" &&
+      value.operator === "!" &&
+      value.value.kind === "unary" &&
+      value.value.operator === "!"
+        ? test(value.value.value)
+        : print(value);
+
+    function write(body: Statement[], depth: number) {
+      const line = (offset: number | undefined, ...parts: CodePart[]) =>
+        lines.push({ offset, depth, parts });
+      for (const statement of body) {
+        const { offset } = statement;
+        switch (statement.kind) {
+          case "assign": {
+            const { target, value } = statement;
+            const stored =
+              value.kind === "number" && kindOf(scope, target) != null
+                ? print(value, "reference")
+                : print(value);
+            line(offset, ...print(target), plain(" = "), ...stored);
+            break;
+          }
+          case "call":
+            line(offset, ...call(statement.call));
+            break;
+          case "return":
+            line(
+              offset,
+              plain(statement.value ? "return " : "return"),
+              ...(statement.value ? print(statement.value) : []),
+            );
+            break;
+          case "goto":
+            line(offset, plain("goto " + label(statement.target)));
+            break;
+          case "label":
+            line(offset, plain(label(statement.target) + ":"));
+            break;
+          case "break":
+          case "continue":
+            line(offset, plain(statement.kind));
+            break;
+          case "if": {
+            let current = statement;
+            line(
+              offset,
+              plain("if ("),
+              ...test(current.condition),
+              plain(") {"),
+            );
+            write(current.body, depth + 1);
+            while (current.otherwise.length) {
+              const [next] = current.otherwise;
+              if (current.otherwise.length > 1 || next.kind !== "if") {
+                line(undefined, plain("} else {"));
+                write(current.otherwise, depth + 1);
+                break;
+              }
+              line(
+                next.offset,
+                plain("} else if ("),
+                ...test(next.condition),
+                plain(") {"),
+              );
+              write(next.body, depth + 1);
+              current = next;
+            }
+            line(undefined, plain("}"));
+            break;
+          }
+          case "switch":
+            line(
+              offset,
+              plain("switch ("),
+              ...print(statement.value),
+              plain(") {"),
+            );
+            for (const item of statement.cases) {
+              const names = item.values.map((value) => "case " + value + ":");
+              if (item.otherwise) names.push("default:");
+              lines.push({
+                offset: item.body[0]?.offset,
+                depth: depth + 1,
+                parts: [plain(names.join(" "))],
+              });
+              write(item.body, depth + 2);
+            }
+            line(undefined, plain("}"));
+            break;
+          case "loop":
+            if (statement.test === "after") {
+              line(offset, plain("do {"));
+              write(statement.body, depth + 1);
+              line(
+                undefined,
+                plain("} while ("),
+                ...test(statement.condition!),
+                plain(")"),
+              );
+              break;
+            }
+            line(
+              offset,
+              plain("while ("),
+              ...(statement.condition
+                ? test(statement.condition)
+                : [plain("true")]),
+              plain(") {"),
+            );
+            write(statement.body, depth + 1);
+            line(undefined, plain("}"));
+            break;
+        }
+      }
+    }
+    write(item.body, 0);
+    const parameters = Array.from(
+      { length: item.parameters },
+      (_, i) => "arg" + i,
+    );
+    return {
+      offset: item.offset,
+      name: "sub_" + hex(item.offset) + "(" + parameters.join(", ") + ")",
+      runs: item.entries.map((entry) => entryNames[entry] ?? "Entry " + entry),
+      called: item.called,
+      lines,
+    };
+  }
+  return functions.map(readable);
+}
+
+/** Reads a program the way `commands` does and decompiles it. */
+export async function readProgram(
+  source: { file?: string; entrypoints: number[] },
+  read: (key: string) => Promise<Uint8Array>,
+  names?: ReferenceNames,
+) {
+  const [rows, strings] = JSON.parse(
+    new TextDecoder().decode(await read(source.file!)),
+  ) as [StoredRow[], Record<number, string>];
+  return readableProgram(rows, strings, source.entrypoints, names);
+}

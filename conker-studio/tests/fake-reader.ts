@@ -54,6 +54,7 @@ if (mode === "hang") {
     logic: [],
     scenes: [],
     tables: {},
+    actors: [],
     attachments: {},
     level_faces: {},
     level_decals: {},

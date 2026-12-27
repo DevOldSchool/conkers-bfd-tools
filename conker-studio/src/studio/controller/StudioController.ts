@@ -16,7 +16,7 @@ import type {
   Catalog,
 } from "../types.ts";
 import { meshVariant } from "../models/mesh.ts";
-import { createCatalog, routeId } from "../catalog.ts";
+import { builderSpace, createCatalog, routeId } from "../catalog.ts";
 import type { Session } from "../project.ts";
 import { modelViewer, readViewerBytes } from "../desktopViewer.ts";
 import { createWorkspaceNavigation } from "./workspaceNavigation.ts";
@@ -297,6 +297,7 @@ export class StudioController {
         this.catalog.list.find((row) => row.space === 1)?.id,
         this.firstPlayableSound()?.id,
         "scene:1",
+        this.catalog.list.find((row) => row.kind === "program")?.id,
         "builder",
       ];
       this.active = ids.map((id, i) => this.navigation.createTab(i, id!));
@@ -336,7 +337,7 @@ export class StudioController {
   }
   describe(tab: Tab) {
     const row = this.catalog.records.get(tab.id);
-    return tab.space === 4
+    return tab.space === builderSpace
       ? tab.config
       : row?.kind === "model"
         ? row.review?.name || modelViewer().title(row.key)
