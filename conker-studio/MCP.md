@@ -1,6 +1,6 @@
 # Conker Studio MCP
 
-One local stdio server covers Models, Textures, Audio, Scenes and Mod Builder. It starts the same Rust reader used by the desktop app. It works with the desktop closed. Nothing listens on a network port.
+One local stdio server covers Models, Textures, Audio, Scenes, Scripts and Mod Builder. It starts the same Rust reader used by the desktop app. It works with the desktop closed. Nothing listens on a network port.
 
 ## Start read-only
 
@@ -32,7 +32,7 @@ The client controls paths and permissions when it starts the process. Tools cann
 | `--output /path/out` | Set an existing destination directory for enabled file operations. |
 | `--write` | Preview, commit, roll back, undo, redo and save project changes. |
 | `--export` | Write GLB, PNG and PCM16 WAV exports. |
-| `--build` | Write a verified RTZ build. It never installs the archive. |
+| `--build` | Write a verified RTZ or NRM build. It never installs the package. |
 | `--connect /path/to/socket` | Join the explicitly authorised desktop project on Unix. Use this instead of a project path. |
 | `--control` | Navigate and frame an asset in the selected attached window. |
 | `--capture` | Capture a model or scene viewport. Also requires export permission and an output directory. |
@@ -69,7 +69,7 @@ Call `project_open` with the source, or use `project_create` with the source and
 - Inspect the affected IDs and validation results. Preview is all-or-nothing and holds one token in memory. A new preview replaces that token.
 - Pass the same source, project and revision to `changes_finish`, plus `token` and `action` of `commit` or `rollback`. A commit makes one undo group. Rollback leaves the project untouched. Update the expected revision after every accepted change.
 - Use `project_history` with `direction` of `undo` or `redo`. `project_save` atomically writes the checked revision and keeps session history. `project_close` refuses pending headless edits without explicit discard. Close or disconnect a live client without closing the desktop project.
-- `changes_preview` also accepts `replace` for PNGs, `adjust` for color changes to an existing texture layer, `mesh` for compatible GLBs, `audio` for PCM replacements, trims, loops or optional caption tracks, `remove` for overrides, `packs` for priority and `profile` for named configurations. Check the tool schema for each variant. Use the RT64 `hash` from the chosen asset if a texture has multiple keys, or `allKeys` to replace every key that no other texture in the project uses. `adjust` takes a `layer` and optional `scale` of 1, 2 or 4, `region` in enlarged pixels, `hue`, `saturation`, `brightness`, `contrast`, `tint` with `tintAmount`, `alphaThreshold`, and `replaceColor` with `from`, `to` and `tolerance`. It gives the same pixels as the sliders in Studio.
+- `changes_preview` also accepts `replace` for PNGs, `adjust` for color changes to an existing texture layer, `mesh` for compatible GLBs, `audio` for PCM replacements, trims, loops or optional caption tracks, `script` for numbers in an event program, `remove` for overrides, `packs` for priority and `profile` for named configurations. Check the tool schema for each variant. Use the RT64 `hash` from the chosen asset if a texture has multiple keys, or `allKeys` to replace every key that no other texture in the project uses. `adjust` takes a `layer` and optional `scale` of 1, 2 or 4, `region` in enlarged pixels, `hue`, `saturation`, `brightness`, `contrast`, `tint` with `tintAmount`, `alphaThreshold`, and `replaceColor` with `from`, `to` and `tolerance`. It gives the same pixels as the sliders in Studio. `script` takes `values` of `offset`, `operand` and `value`. Read `event_commands` first: the offset is the command's, the operand is its position in `args` from 0, and only operands with the `literal` mode can change. Sending the original number removes that edit. The first script edit adds a `Scripts` configuration that builds an NRM mod.
 - `project_validate` reports pending IDs, missing layers, preview-only edits and configuration problems. An editor preview can be valid even when a configuration cannot be built.
 
 ## Build and verify
@@ -102,7 +102,7 @@ For the release UI integration test, run `npx playwright install chromium` or se
 
 With the same setup, `node tests/attached-agent.ts` connects the MCP server to the built interface and edits one texture as an agent and as a person. It replaces only the native socket relay, so attaching to the desktop app itself needs a separate check.
 
-Run `node tests/displays.ts` with the same environment and a headless Chromium build supporting virtual screen changes. It drives the five workspace shortcuts, a keyboard divider, a saved layout and a pinned inspector across removal of a virtual monitor. Its IPC adapter sends the window geometry to the editor’s Rust sizing routine. It never changes the host display settings.
+Run `node tests/displays.ts` with the same environment and a headless Chromium build supporting virtual screen changes. It drives the six workspace shortcuts, a keyboard divider, a saved layout and a pinned inspector across removal of a virtual monitor. Its IPC adapter sends the window geometry to the editor’s Rust sizing routine. It never changes the host display settings.
 
 ## Maintaining the server
 

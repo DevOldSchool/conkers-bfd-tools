@@ -85,6 +85,7 @@ export class Library {
         data,
         index,
         await reader.request("sequence-bank"),
+        this.read,
       );
       this.warnings = warnings;
       this.sources = sources;

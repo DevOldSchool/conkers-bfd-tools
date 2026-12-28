@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useStudio } from "../../studio/StudioContext.ts";
+import { useRestoredFocus } from "../useRestoredFocus.ts";
 
 /**
  * Commits a typed number on Enter or when focus leaves. A value that `problem`
@@ -15,8 +16,9 @@ export function NumberField({
   onCommit,
 }: {
   label: string;
-  value: number;
-  step?: number;
+  /** Null leaves the field empty. */
+  value: number | null;
+  step?: number | "any";
   disabled?: boolean;
   problem: (value: number) => string | null;
   onCommit: (value: number) => unknown;
@@ -25,6 +27,8 @@ export function NumberField({
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useRestoredFocus(input, !!disabled);
   // Leaving the field after Enter must not apply the same change twice.
   const pending = useRef<string | null>(null);
 
@@ -53,13 +57,14 @@ export function NumberField({
   return (
     <>
       <input
+        ref={input}
         type="number"
         aria-label={label}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         step={step}
         disabled={disabled}
-        value={draft ?? String(value)}
+        value={draft ?? String(value ?? "")}
         onChange={(event) => {
           setDraft(event.target.value);
           setError(null);

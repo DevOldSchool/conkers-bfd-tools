@@ -46,7 +46,8 @@
   @include meta.load-css("../components/Checkbox/Checkbox");
 
   .warning-message,
-  .error-message {
+  .error-message,
+  .field-error {
     color: var(--accent);
 
     // The accent also marks selected items, so warnings need their own sign.
@@ -78,6 +79,7 @@
   @include meta.load-css("../components/NumberField/NumberField");
   @include meta.load-css("shell/Inspector");
   @include meta.load-css("inspector/HistoryButtons");
+  @include meta.load-css("inspector/ScriptEdits");
 }
 @include meta.load-css("textures/ImagePanel");
 @include meta.load-css("textures/Textures");
@@ -97,6 +99,7 @@
 }
 
 @include meta.load-css("../components/ModalDialog/ModalDialog");
+@include meta.load-css("runtime/Runtime");
 
 @include meta.load-css("shell/StudioFailure");
 
@@ -109,7 +112,11 @@
 @include meta.load-css("dialogs/AgentAccessDialog");
 
 @include meta.load-css("inspector/ReferenceGraph");
-@include meta.load-css("scenes/Program");
+@include meta.load-css("scripts/Program");
+@include meta.load-css("scripts/EventPseudocode");
+@include meta.load-css("scripts/ValueEditor");
+@include meta.load-css("scripts/ScriptTest");
+@include meta.load-css("scripts/ScriptWorkspace");
 
 @include meta.load-css("models/MeshUvMap");
 
@@ -126,5 +133,5 @@
 .studio-ui {
   @include meta.load-css("dialogs/PromoteReviewsDialog");
 
-  @include meta.load-css("scenes/observedBranches");
+  @include meta.load-css("scripts/observedBranches");
 }

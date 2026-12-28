@@ -109,18 +109,43 @@ export async function createStudioPage(browser: Browser, library: Library) {
             }
             break;
           }
-          case "texture_pack_folder":
+          case "package_folder":
             return "/recomp/conker-recomp-data/texture_packs";
           case "choose_runtime":
             return {
               path: "/recomp/ConkersBadFurDayRecompiled",
               digest: "0".repeat(64),
-              isolated: false,
+              isolated: !!window.playtest,
               textures: true,
+              mods: true,
               inspect: false,
               skipIntro: false,
               trace: false,
             };
+          // A test sets this to stand in for a Recomp that can run playtests.
+          case "test_start":
+            window.playtest!.starts.push({
+              mod: options.headers["x-mod"],
+              bytes: Array.from(args),
+            });
+            return (window.playtest!.state = {
+              running: true,
+              exit: null,
+              report: {
+                accepted: true,
+                trace_enabled: false,
+                branches: [],
+                picks: [],
+              },
+            });
+          case "test_state":
+            return { ...window.playtest!.state };
+          case "test_stop":
+            return (window.playtest!.state = {
+              ...window.playtest!.state!,
+              running: false,
+              exit: "Stopped",
+            });
           case "project_file": {
             const { action, data, handle = 0 } = args;
             const file = files[handle];

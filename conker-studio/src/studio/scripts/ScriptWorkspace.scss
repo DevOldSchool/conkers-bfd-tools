@@ -1,0 +1,16 @@
+.studio-ui .script-workspace {
+  gap: 10px;
+  padding: 18px 22px;
+
+  // Lines stay readable in a wide window.
+  > * {
+    width: 100%;
+    max-width: 900px;
+    flex: none;
+  }
+
+  > .segmented-control {
+    width: auto;
+    align-self: flex-start;
+  }
+}

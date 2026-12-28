@@ -1,3 +1,4 @@
+import { builderSpace } from "../catalog.ts";
 import { pixels, unbase64 } from "../pack/pack.ts";
 import type { StudioController, ProjectPicture } from "./StudioController.ts";
 import { modelViewer } from "../desktopViewer.ts";
@@ -7,7 +8,7 @@ export function refreshProjectViews(studio: StudioController) {
   studio.audition = null;
   studio.advanceCues = null;
   studio.catalog.syncDrafts(studio.project);
-  for (const tab of studio.tabs[4])
+  for (const tab of studio.tabs[builderSpace])
     if (!studio.project?.configs[tab.config]) tab.config = "Release";
   if (!studio.project)
     for (const tab of studio.tabs[1])

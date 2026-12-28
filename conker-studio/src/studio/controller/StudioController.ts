@@ -1,3 +1,4 @@
+import type { ValueEditing } from "../scripts/valueEditing.ts";
 import type { IconName } from "../../components/Icon/Icon.tsx";
 import type { PixelImage } from "../textures/pixelEdits.ts";
 import type { DialogName, PromptName } from "../dialogs/dialogTitles.ts";
@@ -7,6 +8,7 @@ import {
   updateStoredList,
 } from "../storedList.ts";
 import type {
+  Asset,
   Tab,
   Mesh,
   Project,
@@ -16,7 +18,7 @@ import type {
   Catalog,
 } from "../types.ts";
 import { meshVariant } from "../models/mesh.ts";
-import { createCatalog, routeId } from "../catalog.ts";
+import { builderSpace, createCatalog, routeId } from "../catalog.ts";
 import type { Session } from "../project.ts";
 import { modelViewer, readViewerBytes } from "../desktopViewer.ts";
 import { createWorkspaceNavigation } from "./workspaceNavigation.ts";
@@ -47,6 +49,7 @@ export interface PlaytestSettings {
   isolated: boolean;
   skipIntro: boolean;
   textures: boolean;
+  mods: boolean;
   trace: boolean;
   inspect: boolean;
 }
@@ -95,7 +98,7 @@ export interface WindowActionRequest {
 }
 // Work whose error message is cleared once the same work succeeds.
 export type RetryableAction =
-  "save" | "edit" | "project" | "import" | "package" | "packs";
+  "save" | "edit" | "project" | "import" | "package" | "packs" | "playtest";
 type PromptAnswer = string | boolean;
 export interface AssetCollection {
   name: string;
@@ -156,9 +159,12 @@ export class StudioController {
   place!: { target: string; value: Draft; expected?: Project; tab: Tab };
   timeout?: ReturnType<typeof setTimeout>;
   testTimer?: ReturnType<typeof setTimeout>;
+  valueEditing: ValueEditing | null = null;
   runtime?: PlaytestSettings;
   test?: PlaytestState | null;
   testBuild?: PackageBuild | null;
+  /** The script that the test was started from, if any. */
+  testScript?: Asset | null;
   missingSelection!: { entry: Tab; direction?: "forward" | "back" | "closed" };
   stopAudio?: (() => void) | null;
   stopCues?: (() => void) | null;
@@ -287,6 +293,7 @@ export class StudioController {
       data,
       index,
       await readViewerBytes("sequence-bank"),
+      readViewerBytes,
     );
     this.layerStamp = null;
     if (this.project) await this.texturePacks.relinkTexturePacks(this.project);
@@ -297,6 +304,7 @@ export class StudioController {
         this.catalog.list.find((row) => row.space === 1)?.id,
         this.firstPlayableSound()?.id,
         "scene:1",
+        this.catalog.list.find((row) => row.kind === "program")?.id,
         "builder",
       ];
       this.active = ids.map((id, i) => this.navigation.createTab(i, id!));
@@ -336,7 +344,7 @@ export class StudioController {
   }
   describe(tab: Tab) {
     const row = this.catalog.records.get(tab.id);
-    return tab.space === 4
+    return tab.space === builderSpace
       ? tab.config
       : row?.kind === "model"
         ? row.review?.name || modelViewer().title(row.key)

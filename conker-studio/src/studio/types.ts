@@ -83,12 +83,18 @@ export interface MeshEdit {
   sha256: string;
   points: number[][];
 }
+export interface ScriptEdit {
+  kind: "script";
+  /** The command's stored offset, the operand's index and its new number. */
+  values: number[][];
+}
 export interface Transform extends Pose {
   scale: number[];
   dimensions: number[];
 }
 type EditFields =
   | keyof MeshEdit
+  | keyof ScriptEdit
   | keyof TextureEdit
   | keyof AudioEdit
   | keyof Transform
@@ -97,6 +103,7 @@ type Only<T> = T & Partial<Record<Exclude<EditFields, keyof T>, never>>;
 // A persisted override belongs to one family only. The asset ID and validation determine which fields are present.
 export type Edit =
   | Only<MeshEdit>
+  | Only<ScriptEdit>
   | Only<TextureEdit>
   | Only<AudioEdit>
   | Only<Partial<Transform>>
@@ -107,6 +114,7 @@ export type Change = {
     | Partial<Transform>
     | Draft
     | MeshEdit
+    | ScriptEdit
     | TextureEdit
     | AudioEdit
     | Config
@@ -380,8 +388,14 @@ export interface Asset extends AudioInfo, Transform {
   texts: string[];
   selectors: number[];
   scenes: number[];
+  /** The game's own name for an event program. */
+  title?: string;
   scriptRequests: number[][];
   entrypoints: number[];
+  /** Bytes of memory an event program keeps for its variables. */
+  stateBytes: number;
+  /** Identifies the stored bytes of an event program. */
+  sum: number;
   count: number;
   file: string;
   tracks: number;
@@ -389,6 +403,13 @@ export interface Asset extends AudioInfo, Transform {
 }
 type NativeScene = Pick<Asset, "kind" | "index" | "scene"> &
   Partial<Omit<Asset, "members">> & { members?: number[][] };
+/** One record of a scene's spawn list. */
+export interface SpawnedActor {
+  /** The bank 01 model number, 255 for none or null for a player. */
+  character: number | null;
+  /** What a script passes to spawn it. 0 when the game picks one. */
+  id: number;
+}
 export interface NativeIndex {
   source: string;
   issues: string[];
@@ -397,6 +418,8 @@ export interface NativeIndex {
   audio: AudioInfo[];
   logic: Asset[];
   scenes: NativeScene[];
+  /** Spawn lists by scene. A script's actor number is a position in one. */
+  actors: SpawnedActor[][];
   tables: Record<number, Record<number, [number, number[][]]>>;
   attachments: Record<number, number[][]>;
   level_faces: Record<string, number[]>;

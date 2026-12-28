@@ -21,6 +21,7 @@ struct Probe {
     digest: String,
     isolated: bool,
     textures: bool,
+    mods: bool,
     inspect: bool,
     skip_intro: bool,
     trace: bool,
@@ -43,6 +44,7 @@ fn probe(path: &Path) -> Result<Probe> {
     let isolated = has(b"RECOMPLAUNCHER_DATA")
         && has(b"[conker] RECOMPLAUNCHER_DATA must be an absolute path\n");
     let textures = has(b"CONKER_TEXTURE_PACKS") && has(b"texture pack ");
+    let mods = has(b"[conker] mod %s %s: %s\n");
     let inspect = has(b"CONKER_INSPECT") && has(b"[conker] inspect: picked %s\n");
     let trace = has(b"CONKER_STUDIO_VM") && has(b"[studio-vm1] %u %u %u %u %u\n");
     Ok(Probe {
@@ -51,6 +53,7 @@ fn probe(path: &Path) -> Result<Probe> {
         digest: projects::fingerprint(&bytes),
         isolated,
         textures,
+        mods,
         inspect,
         skip_intro: has(b"CONKER_SKIP_INTRO"),
     })
@@ -98,6 +101,9 @@ impl Branch {
 #[derive(Default, Serialize)]
 struct Report {
     trace_enabled: bool,
+    // The script mod under test, or none for a texture pack.
+    #[serde(skip)]
+    mod_id: Option<String>,
     branches: Vec<Branch>,
     version: Option<String>,
     accepted: Option<bool>,
@@ -129,6 +135,14 @@ impl Report {
         }
         if line.starts_with("[conker] texture pack studio.rtz") {
             self.accepted = Some(line == "[conker] texture pack studio.rtz");
+        }
+        if let Some(state) = self.mod_id.as_deref().and_then(|id| {
+            line.strip_prefix("[conker] mod ")?
+                .strip_prefix(id)?
+                .strip_prefix(' ')?
+                .split_once(": ")
+        }) {
+            self.accepted = Some(state.1 == "on");
         }
         if let Some(rest) = line.strip_prefix("[conker] inspect: picked ") {
             let mut words = rest.split_whitespace();
@@ -363,18 +377,29 @@ pub fn test_stop(window: tauri::Window, state: State<Playtest>) -> Result<Value,
     Ok(state.snapshot())
 }
 
+// Mod IDs follow the rules of a C identifier.
+fn valid_mod_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && !id.as_bytes()[0].is_ascii_digit()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 fn start(
     state: &Playtest,
     rom: &Path,
     bytes: &[u8],
+    mod_id: Option<&str>,
     signature: &str,
     skip: bool,
     trace: bool,
 ) -> Result<()> {
     ensure!(
         bytes.starts_with(b"PK\x03\x04") && bytes.len() < 192 * 1024 * 1024,
-        "Choose a Studio RTZ under 192 MiB"
+        "Choose a Studio package under 192 MiB"
     );
+    ensure!(mod_id.is_none_or(valid_mod_id), "Invalid mod ID");
     let selected = state
         .0
         .lock()
@@ -383,8 +408,13 @@ fn start(
         .clone()
         .context("Choose a trusted executable first")?;
     ensure!(
-        selected.isolated && selected.textures,
-        "No compatible isolated texture loader"
+        selected.isolated
+            && if mod_id.is_some() {
+                selected.mods
+            } else {
+                selected.textures
+            },
+        "This Recomp cannot load the package in an isolated test"
     );
     ensure!(
         selected.digest == signature && probe(&selected.path)?.digest == signature,
@@ -400,11 +430,22 @@ fn start(
         .tempdir()?;
     let dir = profile.path().canonicalize()?;
     let data = dir.join("conker-recomp-data");
-    let packs = data.join("texture_packs");
-    fs::create_dir_all(&packs)?;
+    fs::create_dir_all(&data)?;
     // A private verified copy avoids both source writes and races after the picker.
     fs::write(data.join("conker_us.z64"), native::verified_rom(rom)?)?;
-    projects::atomic(&packs.join("studio.rtz"), bytes, true)?;
+    let (folder, file) = match mod_id {
+        Some(_) => ("mods", "studio.nrm"),
+        None => ("texture_packs", "studio.rtz"),
+    };
+    fs::create_dir(data.join(folder))?;
+    projects::atomic(&data.join(folder).join(file), bytes, true)?;
+    // Recomp leaves a new mod off until something turns it on.
+    if let Some(id) = mod_id {
+        fs::write(
+            data.join("mods.json"),
+            serde_json::to_vec(&json!({"enabled_mods": [id], "mod_order": [id]}))?,
+        )?;
+    }
     let mut command = Command::new(&selected.path);
     command
         .current_dir(&dir)
@@ -449,6 +490,7 @@ fn start(
     let output = child.stdout.take().context("Missing runtime output")?;
     current.report = Arc::new(Mutex::new(Report {
         trace_enabled: trace,
+        mod_id: mod_id.map(Into::into),
         ..Default::default()
     }));
     current.exit = None;
@@ -492,6 +534,12 @@ pub async fn test_start(
         .headers()
         .get("x-skip")
         .is_some_and(|value| value == "1");
+    let mod_id = request
+        .headers()
+        .get("x-mod")
+        .map(|value| value.to_str().map(str::to_owned))
+        .transpose()
+        .map_err(|_| "Invalid mod ID")?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("No test package".into());
     };
@@ -499,7 +547,16 @@ pub async fn test_start(
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Playtest>();
-        start(&state, &rom, &bytes, &signature, skip, trace).map_err(|error| error.to_string())?;
+        start(
+            &state,
+            &rom,
+            &bytes,
+            mod_id.as_deref(),
+            &signature,
+            skip,
+            trace,
+        )
+        .map_err(|error| error.to_string())?;
         Ok(state.snapshot())
     })
     .await
@@ -603,6 +660,59 @@ mod tests {
         assert_eq!(result.accepted, Some(true));
         assert_eq!(result.picks.len(), 1);
         assert_eq!(result.picks[0].scene, Some(29));
+    }
+    #[test]
+    #[ignore = "requires TEST_ROM, TEST_RECOMP, and TEST_MOD with its TEST_MOD_ID"]
+    fn starts_recomp_with_a_script_mod() {
+        let input = |name: &str| env::var(name).unwrap();
+        let runtime = probe(Path::new(&input("TEST_RECOMP"))).unwrap();
+        assert!(runtime.isolated && runtime.mods);
+        let digest = runtime.digest.clone();
+        let playtest = Playtest(Mutex::new(StateData {
+            runtime: Some(runtime),
+            ..Default::default()
+        }));
+        start(
+            &playtest,
+            Path::new(&input("TEST_ROM")),
+            &fs::read(input("TEST_MOD")).unwrap(),
+            Some(&input("TEST_MOD_ID")),
+            &digest,
+            true,
+            false,
+        )
+        .unwrap();
+        let mut state = playtest.snapshot();
+        for _ in 0..100 {
+            if !state["report"]["accepted"].is_null() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            state = playtest.snapshot();
+        }
+        assert_eq!(state["report"]["accepted"], true);
+        // Give a mod that fails to load time to stop the game.
+        std::thread::sleep(Duration::from_secs(3));
+        assert_eq!(playtest.snapshot()["running"], true);
+        playtest.stop();
+    }
+    #[test]
+    fn reports_only_the_mod_under_test() {
+        let mut report = Report {
+            mod_id: Some("studio_test".into()),
+            ..Default::default()
+        };
+        report.line("[conker] mod conker_speedrun 1.0.0: off");
+        report.line("[conker] mod studio_test_2 1.0.0: on");
+        assert_eq!(report.accepted, None);
+        report.line("[conker] mod studio_test 1.0.0: off");
+        assert_eq!(report.accepted, Some(false));
+        report.line("[conker] mod studio_test 1.0.0: on");
+        assert_eq!(report.accepted, Some(true));
+        assert!(valid_mod_id("studio_test"));
+        for id in ["", "1mod", "studio test", "a\"b", &"a".repeat(65)] {
+            assert!(!valid_mod_id(id), "{id}");
+        }
     }
     #[test]
     fn parses_only_typed_inspection_data() {

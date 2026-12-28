@@ -7,7 +7,8 @@ import { TextureTools } from "../textures/TextureTools.tsx";
 import { AudioInspector } from "../audio/AudioInspector.tsx";
 import { SceneInspector } from "../scenes/SceneInspector.tsx";
 import { BuildTools } from "../pack/BuildTools.tsx";
-import { coverage } from "../catalog.ts";
+import { ScriptInspector } from "../scripts/ScriptInspector.tsx";
+import { builderSpace, coverage, scriptSpace } from "../catalog.ts";
 import { References } from "../inspector/References.tsx";
 import { Events } from "../inspector/Events.tsx";
 import { Changes } from "../inspector/Changes.tsx";
@@ -26,9 +27,10 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
     TextureTools,
     AudioInspector,
     SceneInspector,
+    ScriptInspector,
     BuildTools,
   ][studio.space];
-  if (!row && studio.space !== 4) return <p>Record unavailable</p>;
+  if (!row && studio.space !== builderSpace) return <p>Record unavailable</p>;
   return (
     <div className="inspector-content">
       {pinned && (
@@ -64,20 +66,26 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
             "Changes",
             "Metadata",
             "Validation",
-          ].map((name) => (
-            <Button
-              key={name}
-              active={name === (key || mode)}
-              onClick={() => {
-                if (pinned) {
-                  studio.pinTab = name;
-                  studio.update();
-                } else studio.set({ inspector: name });
-              }}
-            >
-              {name}
-            </Button>
-          ))}
+          ]
+            // The Scripts workspace already shows the commands.
+            .filter(
+              (name) =>
+                pinned || studio.space !== scriptSpace || name !== "Events",
+            )
+            .map((name) => (
+              <Button
+                key={name}
+                active={name === (key || mode)}
+                onClick={() => {
+                  if (pinned) {
+                    studio.pinTab = name;
+                    studio.update();
+                  } else studio.set({ inspector: name });
+                }}
+              >
+                {name}
+              </Button>
+            ))}
           {/* The pinned record covers this and has its own Unpin. */}
           {!pinned && !studio.pin && (
             <Button

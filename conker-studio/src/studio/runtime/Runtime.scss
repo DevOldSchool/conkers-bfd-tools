@@ -1,0 +1,12 @@
+// Keeps the launch button in view while the details above it scroll.
+.studio-ui .dialog-body > .playtest-actions {
+  position: sticky;
+  bottom: -17px;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  margin: 0 -17px -17px;
+  padding: 12px 17px 17px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}

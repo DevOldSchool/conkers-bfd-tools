@@ -193,7 +193,7 @@ export function SettingsDialog() {
         </Button>
       )}
       <h4>Keyboard shortcuts</h4>
-      <PropertyRow label="Workspaces">⌘ / Ctrl + 1–5</PropertyRow>
+      <PropertyRow label="Workspaces">⌘ / Ctrl + 1–6</PropertyRow>
       <PropertyRow label="Find asset">⌘ / Ctrl + K</PropertyRow>
       <PropertyRow label="Back / Forward">Alt + ← / →</PropertyRow>
       <PropertyRow label="Undo / Redo">⌘ / Ctrl + Z / Shift Z</PropertyRow>

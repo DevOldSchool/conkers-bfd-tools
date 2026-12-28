@@ -3,4 +3,16 @@
   flex: 1;
   flex-wrap: wrap;
   gap: 5px;
+  min-width: 0;
+
+  // Long change names are cut short. The tooltip has the whole name.
+  .studio-button {
+    max-width: 100%;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
 }

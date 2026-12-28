@@ -1,0 +1,137 @@
+.studio-ui .event-pseudocode {
+  section {
+    margin-top: 14px;
+  }
+
+  h4 {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 12px;
+  }
+
+  ol {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  code {
+    grid-column: 2;
+    font:
+      12px/1.6 ui-monospace,
+      monospace;
+    text-indent: -14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .code-offset {
+    justify-content: flex-end;
+    min-height: 0;
+    height: auto;
+    padding: 0 6px 0 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    font:
+      11px/19px ui-monospace,
+      monospace;
+  }
+
+  .code-link {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .code-offset,
+  .code-link {
+    &:hover {
+      color: var(--accent);
+    }
+  }
+
+  .code-legend {
+    display: flex;
+    gap: 14px;
+  }
+
+  .code-decoded {
+    color: var(--accent);
+  }
+
+  .code-inferred {
+    color: var(--accent);
+    font-style: italic;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+
+  .code-value {
+    display: inline;
+    min-height: 0;
+    padding: 0 3px;
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+    background: var(--body);
+    color: inherit;
+    font: inherit;
+    text-indent: 0;
+    cursor: pointer;
+
+    // Numbers that steer the script stand back from the ones people tune.
+    &.code-control {
+      border-style: dashed;
+      background: transparent;
+    }
+
+    &:hover,
+    &[aria-expanded="true"] {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  }
+
+  .code-value.code-edited,
+  .code-edited {
+    border-bottom: 2px solid var(--accent);
+    font-weight: 700;
+  }
+
+  // Leaves 24px targets that do not overlap the lines around them.
+  &.editing-values {
+    li {
+      align-items: baseline;
+    }
+
+    code {
+      line-height: 28px;
+    }
+
+    .code-value {
+      display: inline-block;
+      min-width: 24px;
+      height: 24px;
+      line-height: 20px;
+      text-align: center;
+    }
+  }
+
+  .code-unknown,
+  .code-note {
+    color: var(--muted);
+  }
+}

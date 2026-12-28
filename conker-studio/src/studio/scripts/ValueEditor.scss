@@ -1,0 +1,23 @@
+.studio-ui .value-editor {
+  display: grid;
+  grid-column: 2;
+  gap: 8px;
+  max-width: 420px;
+  margin: 4px 0 10px 14px;
+  padding: 10px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--raised);
+
+  label,
+  .value-field {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .field-error {
+    text-align: left;
+  }
+}

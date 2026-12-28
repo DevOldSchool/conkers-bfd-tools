@@ -27,7 +27,7 @@ export function registerWindowTools({
       {
         ...view,
         id: text,
-        space: z.number().int().min(0).max(3),
+        space: z.number().int().min(0).max(4),
         time: index.optional(),
       },
       "control",

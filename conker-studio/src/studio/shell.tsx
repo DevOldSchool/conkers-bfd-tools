@@ -1,6 +1,7 @@
 import { createRoot, type Root } from "react-dom/client";
 import { StudioController } from "./controller/StudioController.ts";
 import "./studio.scss";
+import { spaces } from "./catalog.ts";
 import { connectViews } from "./windows.ts";
 import { StudioShell } from "./shell/StudioShell.tsx";
 import { StudioErrorBoundary, StudioFailure } from "./shell/StudioFailure.tsx";
@@ -45,7 +46,8 @@ async function startStudio(data: import("./types.ts").Data, root: Root) {
   const workspace = Number(
     new URLSearchParams(location.search).get("workspace"),
   );
-  if (workspace > 0 && workspace < 5) studio.navigate({ space: workspace });
+  if (workspace > 0 && workspace < spaces.length)
+    studio.navigate({ space: workspace });
   await new Promise<void>((ready) =>
     root.render(
       <StudioErrorBoundary

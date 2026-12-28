@@ -30,3 +30,15 @@ At dispatch, `s0` holds the program, `s1` points to the current instruction and 
 The editor checks both command boundaries, the source opcode and a unique matching destination before tagging a decoded edge. In the menu test, event 200 in scene 29 transitioned from 60 to 118 at opcode 16. Its fallthrough to 66 remained untagged. Two outcomes can both be observed over a longer playtest.
 
 This is a set of up to 512 distinct transitions per interpreter thread, capped again at 512 in Studio. It provides no counts, chronological call stack or actor attribution. Unobserved edges may still execute. It does not emit raw program bytes or addresses. The stock event flag and script random-roll logs lack the necessary control-flow context.
+
+# Script loader
+
+[script-loader](script-loader) is the small mod that Studio puts in every NRM it builds. It replaces `func_1509B8FC`, which loads an event program, and applies the changes stored in its table to the program from the player's ROM. It checks the size and a checksum first, and leaves the program alone when either differs or when there is no memory for the edited copy.
+
+**Try it in the game** uses a second build of the same source, with `PLAYTEST` defined. It also names an event. Once the title menu has loaded, it calls `func_151E30C4`, which the game's Chapters page uses to open an event with the ones before it done. An event script has the same number as its event. Packages you build never contain this part.
+
+Studio only fills in the table, so building a mod needs no compiler. To change the loader, build RecompModTool in a Conker Recomp checkout, then regenerate `src/studio/pack/scriptLoader.json`. `--check` compares without writing. Different compiler versions can give different code.
+
+```bash
+python3 integrations/recomp/script-loader/build.py /path/to/conkers-bfd-recomp --clang /path/to/llvm/bin/clang
+```

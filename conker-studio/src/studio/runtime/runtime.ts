@@ -1,4 +1,4 @@
-import type { Catalog } from "../types.ts";
+import type { Asset, Catalog } from "../types.ts";
 import type {
   StudioController,
   PackageBuild,
@@ -9,6 +9,10 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import { requireThat } from "../catalog.ts";
 import { buildPack } from "../pack/desktop-pack.ts";
+import { packageType, plan } from "../pack/pack.ts";
+import { buildScriptMod, modId } from "../pack/scriptMod.ts";
+import { profile } from "../project.ts";
+import { scriptScenes } from "../scripts/scriptScenes.ts";
 
 // A live prop slot need not have the same index as a placement. Only suggest
 // records supported by the captured scene, transform and draw material.
@@ -53,6 +57,7 @@ export async function chooseRuntime(studio: StudioController) {
     studio.runtime = info;
     studio.test = null;
     studio.testBuild = null;
+    studio.testScript = null;
     studio.update();
   }
 }
@@ -74,6 +79,70 @@ function observe(studio: StudioController, test: PlaytestState) {
       }
     }, 650);
 }
+/** Why this Recomp cannot run a test, or null when it can. */
+export function runtimeProblem(runtime: PlaytestSettings, isMod: boolean) {
+  if (!runtime.isolated)
+    return "This Recomp is too old for playtests. It cannot keep a test separate from your saves. Choose a version newer than v0.1.3-beta.1.";
+  if (isMod && !runtime.mods)
+    return "This Recomp cannot load code mods. Choose a newer version.";
+  if (!isMod && !runtime.textures)
+    return "This Recomp cannot load texture packs. Choose a newer version.";
+  return null;
+}
+/** Builds a package and starts the game with it. */
+async function launch(
+  studio: StudioController,
+  {
+    isMod,
+    skip,
+    trace,
+    script = null,
+    build,
+  }: {
+    isMod: boolean;
+    skip: boolean;
+    trace: boolean;
+    /** The script that the test was started from. */
+    script?: Asset | null;
+    build: (signal: AbortSignal) => ReturnType<typeof buildPack>;
+  },
+) {
+  const project = studio.project!,
+    { id, revision } = project,
+    runtime = studio.runtime;
+  requireThat(
+    !studio.secondary && runtime && !runtimeProblem(runtime, isMod),
+    "Choose a supported runtime in the main window.",
+  );
+  const controller = new AbortController();
+  studio.job = {
+    controller,
+    label: "Checking playtest package · r" + revision,
+  };
+  studio.update();
+  try {
+    const result = await build(controller.signal);
+    controller.signal.throwIfAborted();
+    studio.session!.assert(id, revision);
+    studio.job = { label: "Starting isolated playtest" };
+    studio.update();
+    if (studio.test?.running) await stopTest(studio);
+    const test = await invoke<PlaytestState>("test_start", result.bytes, {
+      headers: {
+        "x-runtime": runtime.digest,
+        "x-skip": skip ? "1" : "0",
+        "x-trace": trace ? "1" : "0",
+        ...(isMod && { "x-mod": modId(project) }),
+      },
+    });
+    studio.testBuild = { ...result.preview, sha256: result.sha256 };
+    studio.testScript = script;
+    observe(studio, test);
+  } finally {
+    studio.job = null;
+    studio.update();
+  }
+}
 export async function startTest(
   studio: StudioController,
   build: PackageBuild,
@@ -81,50 +150,111 @@ export async function startTest(
   trace = false,
 ) {
   if (studio.busy || studio.job || studio.test?.running) return;
-  const project = studio.project!,
-    config = build.configuration,
-    runtime = studio.runtime;
-  requireThat(
-    !studio.secondary && runtime?.isolated && runtime.textures,
-    "Choose a supported runtime in the main window.",
-  );
   studio.session!.assert(build.project, build.revision);
-  const controller = new AbortController();
-  studio.job = {
-    controller,
-    label: "Checking playtest package · r" + project.revision,
-  };
-  studio.update();
-  try {
-    const result = await buildPack(
-      studio.catalog,
-      project,
-      config,
-      controller.signal,
-    );
-    controller.signal.throwIfAborted();
-    requireThat(
-      build.sha256 === result.sha256,
-      "Package changed. Verify this revision before launch.",
-      "STALE",
-    );
-    studio.session!.assert(build.project, build.revision);
-    studio.job = { label: "Starting isolated playtest" };
-    studio.update();
-    const test = await invoke<PlaytestState>("test_start", result.bytes, {
-      headers: {
-        "x-runtime": runtime.digest,
-        "x-skip": skip ? "1" : "0",
-        "x-trace": trace ? "1" : "0",
-      },
-    });
-    studio.testBuild = build;
-    observe(studio, test);
-  } finally {
-    studio.job = null;
-    studio.update();
-  }
+  const project = studio.project!,
+    config = build.configuration;
+  await launch(studio, {
+    isMod: packageType(project, config) === "nrm",
+    skip,
+    trace,
+    build: async (signal) => {
+      const result = await buildPack(studio.catalog, project, config, signal);
+      requireThat(
+        build.sha256 === result.sha256,
+        "Package changed. Verify this revision before launch.",
+        "STALE",
+      );
+      return result;
+    },
+  });
 }
+
+const scriptTest = "Script test";
+
+/** These end at once unless the menu set up a match. */
+export const isMultiplayerEvent = ({ native }: Asset) =>
+  native >= 184 && native <= 190;
+
+/** The game opens this event in a scene that does not load its script. */
+const BEACH_ESCAPE = 140;
+
+/** Whether a test can go straight to the event of a script. */
+export const opensEvent = (row: Asset) =>
+  scriptScenes(row).length > 0 &&
+  !isMultiplayerEvent(row) &&
+  row.native !== BEACH_ESCAPE;
+
+/** Clicking a button also applies a number that was still being typed. */
+function pendingEdit(studio: StudioController) {
+  return new Promise<void>((resolve) => {
+    if (!studio.busy) return resolve();
+    const unsubscribe = studio.subscribe(() => {
+      if (studio.busy) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
+/**
+ * Starts the game with every edited script of the project, at the event that
+ * `row` belongs to, and replaces a test that is running. The package is temporary, so the project and its build
+ * configurations stay as they are.
+ */
+export const tryScripts = (studio: StudioController, row: Asset) =>
+  studio.attempt("playtest", () => testScripts(studio, row));
+async function testScripts(studio: StudioController, row: Asset) {
+  await pendingEdit(studio);
+  if (studio.job) return false;
+  if (!studio.runtime || runtimeProblem(studio.runtime, true)) {
+    // Recomp cannot be changed under a running test.
+    if (studio.test?.running) await stopTest(studio);
+    await chooseRuntime(studio);
+  }
+  const { runtime } = studio;
+  if (!runtime) return false;
+  const problem = runtimeProblem(runtime, true);
+  requireThat(!problem, problem!);
+  const project = studio.project!;
+  const inputs = Object.keys(project.edits).filter(
+    (id) => project.edits[id].kind === "script",
+  );
+  const preview = plan(
+    studio.catalog,
+    {
+      ...project,
+      configs: { [scriptTest]: { ...profile("nrm"), inputs } },
+    },
+    scriptTest,
+  );
+  requireThat(!preview.errors.length, preview.errors.join(" • "));
+  await launch(studio, {
+    isMod: true,
+    skip: runtime.skipIntro,
+    trace: false,
+    script: row,
+    build: (signal) =>
+      buildScriptMod(
+        studio.catalog,
+        project,
+        preview,
+        signal,
+        undefined,
+        opensEvent(row) ? row.native : undefined,
+      ),
+  });
+  return true;
+}
+
+/** The scenes that load the scripts of a build. */
+export const testScenes = (catalog: Catalog, build: PackageBuild) => [
+  ...new Set(
+    build.files.flatMap(({ id }) => {
+      const script = catalog.records.get(id);
+      return script ? scriptScenes(script) : [];
+    }),
+  ),
+];
 export async function stopTest(studio: StudioController) {
   observe(studio, await invoke<PlaytestState>("test_stop"));
 }

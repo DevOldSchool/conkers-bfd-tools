@@ -17,7 +17,21 @@ import { motionInfo } from "../models/animationNames.ts";
 
 // Descriptive listening labels from the MIT US decomp audio sequence map.
 import sequenceNames from "./audio/sequenceNames.json" with { type: "json" };
-export const spaces = ["Models", "Textures", "Audio", "Scenes", "Mod Builder"];
+// Event names from the same decomp. Its source is a list in the debug build.
+import { loadBehaviors } from "./scripts/behaviorNames.ts";
+import { valueNames } from "./scripts/valueNames.ts";
+import { loadProgram } from "./scripts/eventProgram.ts";
+import eventNames from "./scripts/eventNames.json" with { type: "json" };
+export const spaces = [
+  "Models",
+  "Textures",
+  "Audio",
+  "Scenes",
+  "Scripts",
+  "Mod Builder",
+];
+export const scriptSpace = 4;
+export const builderSpace = 5;
 const chapters: Record<string, number[]> = {
   Hungover: [41, 46],
   Windy: [0, 6, 39, 44],
@@ -66,6 +80,7 @@ export function createCatalog(
   data: Data,
   index: NativeIndex,
   sequenceBank?: Uint8Array,
+  read?: (key: string) => Promise<Uint8Array>,
 ) {
   requireThat(
     data.sourceId === index.source,
@@ -556,17 +571,23 @@ export function createCatalog(
       row.kind === "script"
         ? "script:" + row.scene + ":" + native
         : row.kind + ":" + native;
-    add({
-      ...row,
-      id,
-      space: row.kind === "behavior" ? 0 : 3,
-      label:
-        row.kind === "program"
-          ? "Event program " + native
-          : row.kind === "behavior"
-            ? "Actor behavior · Table " + native
-            : "Scene " + row.scene + " · Script " + native,
-    });
+    const scenes = row.kind === "script" ? [row.scene] : (row.scenes ?? []);
+    const title = row.kind === "program" ? eventNames[native] : null;
+    add(
+      {
+        ...row,
+        id,
+        space: scriptSpace,
+        ...(title && { title }),
+        label:
+          row.kind === "program"
+            ? "Event program " + native + (title ? " · " + title : "")
+            : row.kind === "behavior"
+              ? "Actor behavior · Table " + native
+              : "Scene " + row.scene + " · Script " + native,
+      },
+      scenes.map(sceneName).join(" "),
+    );
     if (row.kind === "script") {
       indexDialogue(records.get(id)!, records, link);
       link("scene:" + row.scene, id, "Stored script");
@@ -754,6 +775,20 @@ export function createCatalog(
     if (row.kind === "sound") return records.get(refs(id).outgoing[0]?.to);
     return row;
   }
+  /** Reads the stored commands of an event program. */
+  async function program(id: string) {
+    const row = get(id);
+    requireThat(row.kind === "program", "Expected an event program");
+    requireThat(read, "This catalog cannot read scripts");
+    return loadProgram(row, read);
+  }
+  /** Names the plain numbers of an event program. */
+  async function valueNamesFor(id: string) {
+    const row = get(id);
+    requireThat(read, "This catalog cannot read scripts");
+    const scene = { records, actors: index.actors };
+    return valueNames(scene, row, await loadBehaviors(scene, row, read));
+  }
   const catalog = {
     source: index.source,
     levelFaces: index.level_faces ?? {},
@@ -762,6 +797,7 @@ export function createCatalog(
     sceneAlpha: index.scene_alpha ?? {},
     pack: data.packId,
     records,
+    actors: index.actors,
     list,
     categories,
     issues,
@@ -770,6 +806,8 @@ export function createCatalog(
     refs,
     syncDrafts,
     audioSource,
+    program,
+    valueNames: valueNamesFor,
     instruments,
     data,
   };

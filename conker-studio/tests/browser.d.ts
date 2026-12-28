@@ -18,5 +18,9 @@ interface Window {
   testChannel: { onmessage(data: unknown): void };
   adapter(name: string, args: object): Promise<string | void>;
   rejectSnapshot?: boolean;
+  playtest?: {
+    starts: { mod: string; bytes: number[] }[];
+    state: { running: boolean; exit: string | null; report: object } | null;
+  };
   artifact: { filename: string; bytes: number[] };
 }

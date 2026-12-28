@@ -392,7 +392,10 @@ async fn save_export(
         return Err("Invalid file name".into());
     }
     let extension = filename.rsplit('.').next().unwrap_or_default();
-    if !matches!(extension, "glb" | "zip" | "png" | "wav" | "rtz" | "json") {
+    if !matches!(
+        extension,
+        "glb" | "zip" | "png" | "wav" | "rtz" | "nrm" | "json"
+    ) {
         return Err("Invalid file type".into());
     }
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -416,8 +419,10 @@ async fn save_export(
     }
     lib.allow_output(path.path())
         .map_err(|error| error.to_string())?;
-    projects::atomic(path.path(), bytes, extension == "rtz").map_err(|error| error.to_string())?;
-    if extension == "rtz" && fs::read(path.path()).ok().as_ref() != Some(bytes) {
+    // Packages only go to new files, so a build never replaces an installed mod.
+    let is_package = matches!(extension, "rtz" | "nrm");
+    projects::atomic(path.path(), bytes, is_package).map_err(|error| error.to_string())?;
+    if is_package && fs::read(path.path()).ok().as_ref() != Some(bytes) {
         return Err("Archive read-back failed".into());
     }
     Ok(true)
@@ -483,7 +488,7 @@ fn main() {
             windows::recover_views,
             sources::cancel_import,
             sources::sources,
-            sources::texture_pack_folder,
+            sources::package_folder,
             sources::progress,
             catalog,
             asset,

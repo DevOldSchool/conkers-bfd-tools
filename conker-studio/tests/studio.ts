@@ -70,6 +70,7 @@ const catalog = createCatalog(
     source: "test",
     pictures: [],
     logic: [],
+    actors: [],
     attachments: {},
     level_faces: {},
     level_decals: {},
@@ -317,7 +318,7 @@ const readProgram = async () =>
             [3, 32],
           ],
         ],
-        [38, 25, false, [[6, 9]]],
+        [38, 25, false, [[6, 14]]],
         [42, 28, false, []],
       ],
       {},
@@ -334,7 +335,7 @@ assert.deepEqual(
 assert(
   rows[1].unresolved &&
     typeof rows[1].args[0] === "object" &&
-    rows[1].args[0].value === 9,
+    rows[1].args[0].value === 14,
 );
 const simul = await commands(
   fixtureAsset({

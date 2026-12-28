@@ -8,6 +8,7 @@ const workspaceIcons = [
   "Images",
   "AudioLines",
   "Map",
+  "FileCode2",
   "Package",
 ] as const;
 // The rail is narrow. The full name stays in the tooltip and for screen readers.

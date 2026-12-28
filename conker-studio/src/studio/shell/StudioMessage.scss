@@ -21,6 +21,11 @@
     box-shadow: 0 8px 28px var(--shade);
     pointer-events: auto;
 
+    // Plain messages let clicks reach what they cover.
+    &:not(:has(button)) {
+      pointer-events: none;
+    }
+
     > span:not(.studio-icon) {
       padding-right: 6px;
       overflow-wrap: anywhere;

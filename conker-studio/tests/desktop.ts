@@ -237,6 +237,34 @@ try {
     );
     console.log(workspace, await page.evaluate(() => studio.row?.label));
   }
+  // Scripts have their own place in the rail, with a list to browse.
+  await click("Scripts");
+  await page.locator(".event-pseudocode ol").first().waitFor();
+  const scriptRows = page.locator(".asset-library .asset-row");
+  await page.getByLabel("Script type").selectOption("program");
+  await page.getByLabel("Filter scripts").fill("program:30");
+  await scriptRows.filter({ hasText: "Event program 30" }).first().click();
+  await page
+    .locator(".code-link", { hasText: "Been to the cabin" })
+    .first()
+    .click();
+  await wait(() => studio.row?.id === "program:41");
+  assert.equal(await page.evaluate(() => studio.tab.query), "program:30");
+  await click("Back");
+  await wait(() => studio.row?.id === "program:30");
+  await page
+    .getByRole("button", { name: "Show the stored command at 0xA2" })
+    .click();
+  await page.getByText("Push argument · Operation 24").first().waitFor();
+  await page.getByLabel("Filter scripts").fill("");
+  await page.getByLabel("Script scene").selectOption("6");
+  assert(
+    await page.evaluate(() =>
+      studio.catalog.get("program:30").scenes.includes(6),
+    ),
+  );
+  await scriptRows.filter({ hasText: "Event program 30" }).first().waitFor();
+  await click("Audio");
   // The first sound in the US ROM has no sample, so Audio skips it.
   await page.getByRole("button", { name: "Play range" }).waitFor();
   await click("Models");
@@ -842,7 +870,7 @@ try {
   await positionY.press("Escape");
   await click("Inspect");
   await click("Mod Builder");
-  assert(await page.getByRole("button", { name: "Recomp code" }).isDisabled());
+  assert(await page.getByRole("button", { name: "Scene patch" }).isDisabled());
   await nativeMenu("undo");
   await wait(() => studio.revision === 3 && !studio.busy);
   assert.equal(
@@ -1168,6 +1196,10 @@ try {
     .getByText(/Native text ·/)
     .first()
     .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => [studio.space, studio.row?.id, studio.modal]),
+    [4, "script:1:3", null],
+  );
   await click("MP3 stream 19");
   await wait(() => studio.row?.id === "stream:19" && !studio.modal);
   await page.getByLabel("Audio type").selectOption("stream");
@@ -2070,6 +2102,209 @@ try {
     ),
     [false, false],
   );
+  // A number in a script opens its editor below the line. The edit goes into a
+  // script mod, never into the texture pack.
+  await page.evaluate(() => studio.go("program:0"));
+  const drunkLine = page
+    .locator(".event-pseudocode li", { hasText: "setDrunk(" })
+    .first();
+  await drunkLine.waitFor();
+  assert.equal(await page.locator(".code-value").count(), 0);
+  await click("Edit values");
+  const drunkButton = drunkLine.locator(".code-value").last();
+  await drunkButton.click();
+  const amount = page.getByRole("spinbutton", { name: "setDrunk value" });
+  const hasFocus = (locator: typeof amount) =>
+    locator.evaluate((element) => element === document.activeElement);
+  // A number with named choices starts on their list.
+  const amounts = page.locator(".value-editor select");
+  assert(await hasFocus(amounts));
+  assert.deepEqual(await amounts.locator("option").allTextContents(), [
+    "0 · sober",
+    "1 · drunk",
+    "2 · hung over",
+  ]);
+  await amount.fill("3000000000");
+  await amount.press("Enter");
+  await page.getByText("Enter a whole number from").waitFor();
+  await amount.fill("0");
+  await amount.press("Enter");
+  await wait(() => !studio.busy && studio.edited["program:0"]?.values);
+  assert.deepEqual(
+    await page.evaluate(() => studio.edited["program:0"].values),
+    [[62, 0, 0]],
+  );
+  assert.match(
+    (await drunkLine.textContent())!,
+    /setDrunk\(0 \/\* sober \*\/\)/,
+  );
+  await page.getByText("Original: 2 · hung over").waitFor();
+  // The keyboard stays on the number, and Escape goes back to the code.
+  await wait(() => document.activeElement?.matches(".value-editor input"));
+  await page.keyboard.press("Escape");
+  await wait(() => document.activeElement?.matches(".code-value"));
+  assert.equal(await page.locator(".value-editor").count(), 0);
+  assert(await hasFocus(drunkButton));
+  await page.keyboard.press("ArrowDown");
+  assert(
+    await hasFocus(
+      page
+        .locator(".event-pseudocode li", { hasText: "disableJump(" })
+        .first()
+        .locator(".code-value")
+        .first(),
+    ),
+  );
+  // Editing stays on in the next script. Changes leads back to the number.
+  await page.evaluate(() => studio.go("program:1"));
+  await page.locator(".code-value").first().waitFor();
+  await click("Changes");
+  await page
+    .locator(".script-edits")
+    .getByRole("button", { name: "setDrunk value 2 hung over → 0 sober" })
+    .click();
+  await wait(
+    () =>
+      studio.tab.id === "program:0" &&
+      document.activeElement?.matches(".value-editor select"),
+  );
+  await click("Properties");
+  // Records are picked by name, from the scenes that load the script.
+  const spawnLine = page
+    .locator(".event-pseudocode li", { hasText: "Birdy" })
+    .first();
+  await spawnLine.locator(".code-value").first().click();
+  const names = page.locator(".value-editor select");
+  const choice = (await names.locator("option").allTextContents()).findIndex(
+    (text) => text.includes("Skeleton hand"),
+  );
+  await names.selectOption({ index: choice });
+  await wait(
+    () => !studio.busy && studio.edited["program:0"].values!.length === 2,
+  );
+  await click("Restore original");
+  await wait(
+    () => !studio.busy && studio.edited["program:0"].values!.length === 1,
+  );
+  // Only the behaviors an actor has are offered. Another one stops the game.
+  await page.evaluate(() => studio.go("program:3"));
+  const behaviorLine = page
+    .locator(".event-pseudocode li", { hasText: "runBehavior(1 /* awake */)" })
+    .first();
+  await behaviorLine.locator(".code-value").last().click();
+  assert.deepEqual(await amounts.locator("option").allTextContents(), [
+    "1 · awake",
+    "2 · asleep",
+  ]);
+  const behaviorNumber = page.getByRole("spinbutton", {
+    name: "runBehavior value",
+  });
+  await behaviorNumber.fill("5");
+  await behaviorNumber.press("Enter");
+  await page
+    .getByText("Birdy has no behavior 5. The game would freeze")
+    .waitFor();
+  assert(!(await page.evaluate(() => studio.edited["program:3"])));
+  await behaviorNumber.press("Escape");
+  await click("Close");
+  await page.evaluate(() => studio.go("program:0"));
+  await click("Build a mod…");
+  await page.getByText("Ready to build").waitFor();
+  assert.equal(await page.evaluate(() => studio.tab.config), "Scripts");
+  await page.getByText("mod_binary.bin").waitFor();
+  assert(
+    !(await page.evaluate(() =>
+      studio.project!.configs.Release.inputs.includes("program:0"),
+    )),
+  );
+  const scriptMod = await page.evaluate(() => studio.packages.buildPackage());
+  assert.equal(scriptMod, true);
+  await page.getByText("Then: put it in the game").waitFor();
+  await click("Recomp playtest…");
+  await page.getByText("Hungover · Scene 41").last().waitFor();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => studio.go("program:0"));
+  // One button builds a temporary mod and starts it. The project stays as it is.
+  const beforeTest = await page.evaluate(() => [
+    JSON.stringify(studio.project),
+    studio.packages.buildHistory.length,
+  ]);
+  const started = (count: number) =>
+    page.waitForFunction(
+      (count) =>
+        window.playtest!.starts.length === count &&
+        studio.test?.running &&
+        !studio.job,
+      count,
+    );
+  // A Recomp that cannot run it is named, and the next try asks again.
+  await click("Try it in the game");
+  await wait(() => studio.isError && studio.message.includes("too old"));
+  await page.evaluate(() => {
+    studio.issues = [];
+    window.playtest = { starts: [], state: null };
+  });
+  await click("Try it in the game");
+  await started(1);
+  assert.equal(await page.evaluate(() => studio.isError), false);
+  await page.getByText("The game is running with your changes.").waitFor();
+  await page
+    .getByText("It goes straight to this script in Hungover · Scene 41")
+    .waitFor();
+  // Some events cannot be opened, and then the way to their script is shown.
+  const directions = (id: string) =>
+    page.evaluate((id) => {
+      studio.testScript = studio.catalog.get(id);
+      studio.update();
+    }, id);
+  await directions("program:184");
+  await page.getByText("belongs to a multiplayer match").waitFor();
+  await directions("program:140");
+  await page.getByText("Set SCENE to 4 and choose GO.").waitFor();
+  await directions("program:78");
+  await page.getByText("The game opens at its menu").waitFor();
+  await directions("program:0");
+  // The keyboard stays on the button, which now stops the game.
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.textContent),
+    "Stop playtest",
+  );
+  assert.deepEqual(
+    await page.evaluate(() => [
+      JSON.stringify(studio.project),
+      studio.packages.buildHistory.length,
+    ]),
+    beforeTest,
+  );
+  // The dialog describes this test, whatever configuration Builder shows.
+  await click("Playtest");
+  await page.getByText("Script test · r").first().waitFor();
+  await page.keyboard.press("Escape");
+  // A number still being typed is applied first, and the old test makes way.
+  if (await page.getByRole("button", { name: "Edit values" }).count())
+    await click("Edit values");
+  await drunkButton.click();
+  await amount.fill("1");
+  await amount.press("Enter");
+  await page.getByText("The game still has the earlier values.").waitFor();
+  await amount.fill("3");
+  await click("Restart with changes");
+  await started(2);
+  assert.deepEqual(
+    await page.evaluate(() => studio.edited["program:0"].values),
+    [[62, 0, 3]],
+  );
+  const runs = await page.evaluate(() => window.playtest!.starts);
+  assert.match(runs[1].mod, /^studio_/);
+  assert.notDeepEqual(runs[0].bytes, runs[1].bytes);
+  // A game that stops by itself says so beside the script.
+  await page.evaluate(() => {
+    window.playtest!.state!.running = false;
+    window.playtest!.state!.exit = "Runtime exited with an error";
+  });
+  await page.getByText("The game stopped with an error.").waitFor();
+  await click("Restore original script");
+  await wait(() => !studio.busy && !studio.edited["program:0"]);
   const restored = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await modeButton("Full mix").waitFor();
@@ -2137,7 +2372,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Five workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
+    "Six workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
   await closeStudio(browser, library);

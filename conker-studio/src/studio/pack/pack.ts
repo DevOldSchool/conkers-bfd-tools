@@ -3,6 +3,7 @@ import { decode, encode, convertIndexedToRgb } from "fast-png";
 import { Unzlib, unzlibSync, zipSync, unzipSync, strToU8 } from "fflate";
 import { requireThat } from "../catalog.ts";
 import { overrideKeys } from "../textures/textureKeys.ts";
+import { buildScriptMod } from "./scriptMod.ts";
 
 type Texture = Pick<Asset, "kind" | "hashes" | "label" | "w" | "h">;
 type Progress = (progress: number, total: number) => void;
@@ -247,10 +248,12 @@ export function plan(catalog: Catalog, project: Project, name: string) {
     config && Object.hasOwn(project.configs, name),
     "Unknown build configuration",
   );
+  const isScripts = config.target === "nrm";
   const files: {
       id: string;
       path: string;
-      hash: string;
+      /** The RT64 key of a texture. */
+      hash?: string;
       sha256: string;
       packSha256?: string;
     }[] = [],
@@ -270,12 +273,11 @@ export function plan(catalog: Catalog, project: Project, name: string) {
       errors.push("Missing configuration " + key);
       return;
     }
-    if (config.target !== "rtz")
+    if (config.target === "scene")
+      errors.push(key + " needs a verified scene loader");
+    else if (config.target !== project.configs[name].target)
       errors.push(
-        key +
-          (config.target === "scene"
-            ? " needs a verified scene loader"
-            : " needs a Recomp NRM toolchain"),
+        `${name} cannot include ${key}. Texture packs and script mods are separate files.`,
       );
     if (!/^\d+\.\d+\.\d+$/.test(config.version))
       errors.push("Use a numeric major.minor.patch version");
@@ -293,8 +295,18 @@ export function plan(catalog: Catalog, project: Project, name: string) {
       errors.push("Missing input " + id);
       continue;
     }
+    if (isScripts) {
+      if (row.kind === "program" && value.kind === "script")
+        files.push({ id, path: id.replace(":", "-"), sha256: "" });
+      else errors.push(`Script mods cannot hold ${id}. Use an RT64 pack.`);
+      continue;
+    }
     if (row.kind !== "texture" || !value.png) {
-      errors.push("No RT64 loader for " + id);
+      errors.push(
+        value.kind === "script"
+          ? `Texture packs cannot hold ${id}. Use a script mod.`
+          : "No RT64 loader for " + id,
+      );
       continue;
     }
     for (const hash of overrideKeys(value)) {
@@ -311,7 +323,12 @@ export function plan(catalog: Catalog, project: Project, name: string) {
       files.push({ id, path: hash + ".png", hash, sha256: value.sha256 });
     }
   }
-  if (!files.length) errors.push("Select at least one staged texture");
+  if (!files.length)
+    errors.push(
+      isScripts
+        ? "Select at least one edited script"
+        : "Select at least one staged texture",
+    );
   const resolved = [...seen].map((key) => ({
     configuration: key,
     version: project.configs[key].version,
@@ -327,18 +344,18 @@ export function plan(catalog: Catalog, project: Project, name: string) {
     resolved,
     files,
     errors,
-    entries: ["rt64.json", "manifest.json", ...files.map((file) => file.path)],
+    entries: isScripts
+      ? ["mod.json", "mod_syms.bin", "mod_binary.bin"]
+      : ["rt64.json", "manifest.json", ...files.map((file) => file.path)],
   };
 }
 // Snapshot only selected PNGs and their validation metadata. No file paths,
 // projects, editor state or catalogue indexes are sent to the worker.
-export function preparePack(catalog: Catalog, project: Project, name: string) {
-  const preview = plan(catalog, project, name);
-  requireThat(
-    !preview.errors.length,
-    preview.errors.join(" • "),
-    "BUILD_BLOCKED",
-  );
+export function preparePack(
+  catalog: Catalog,
+  project: Project,
+  preview: ReturnType<typeof plan>,
+) {
   const images = preview.files.map(({ id }) => {
     const { kind, label, w: width, h: height, hashes } = catalog.get(id);
     return {
@@ -364,7 +381,7 @@ export async function renderPack(
     signal?.throwIfAborted();
     const item = images[textures.length],
       bytes = unbase64(item.png);
-    const image = readTexture(item, bytes, [file.hash]);
+    const image = readTexture(item, bytes, [file.hash!]);
     requireThat(
       (await digest(bytes)) === file.sha256,
       "Replacement changed",
@@ -372,7 +389,7 @@ export async function renderPack(
     );
     files[file.path] = flipImage(image);
     file.packSha256 = await digest(files[file.path]);
-    textures.push({ hashes: { rt64: file.hash }, path: file.path });
+    textures.push({ hashes: { rt64: file.hash! }, path: file.path });
     progress(textures.length, preview.files.length);
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
@@ -437,12 +454,23 @@ export function packTools(render: typeof renderPack) {
     progress?: Progress,
   ) {
     signal?.throwIfAborted();
-    return render(preparePack(catalog, project, name), signal, progress);
+    const preview = plan(catalog, project, name);
+    requireThat(
+      !preview.errors.length,
+      preview.errors.join(" • "),
+      "BUILD_BLOCKED",
+    );
+    // Script mods are small, so they need no worker.
+    return preview.target === "nrm"
+      ? buildScriptMod(catalog, project, preview, signal, progress)
+      : render(preparePack(catalog, project, preview), signal, progress);
   }
   return { buildPack, verifyPack: verifyWith.bind(null, buildPack) };
 }
 // The direct path is the reference used for byte parity in unit tests.
 export const { buildPack, verifyPack } = packTools(renderPack);
+export const packageType = (project: Project, config: string) =>
+  project.configs[config]?.target === "nrm" ? "nrm" : "rtz";
 // Recomp loads packs in byte order of their file names and the last one wins.
 // The prefix keeps a mod above packs such as conkers-hd.rtz.
 export function packageName(project: Project, config: string) {
@@ -451,12 +479,14 @@ export function packageName(project: Project, config: string) {
       .replace(/[^\w.-]+/g, "-")
       .replace(/^[.-]+|[.-]+$/g, "")
       .slice(0, 50) || "Project";
-  const prefix = "zz-";
+  const type = packageType(project, config);
+  const prefix = type === "rtz" ? "zz-" : "";
   const suffix =
     "-" +
     config.replace(/ /g, "-") +
     "-" +
     project.configs[config].version.replace(/[^\w.-]/g, "-") +
-    ".rtz";
+    "." +
+    type;
   return prefix + stem.slice(0, 128 - prefix.length - suffix.length) + suffix;
 }

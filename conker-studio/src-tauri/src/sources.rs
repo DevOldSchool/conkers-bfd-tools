@@ -116,10 +116,13 @@ fn recomp_data() -> Option<PathBuf> {
 
 // Only shown to the user. Studio never writes to this folder.
 #[tauri::command]
-pub fn texture_pack_folder() -> Result<PathBuf, String> {
-    Ok(recomp_data()
-        .ok_or("Missing data directory")?
-        .join("texture_packs"))
+pub fn package_folder(target: &str) -> Result<PathBuf, String> {
+    let folder = match target {
+        "rtz" => "texture_packs",
+        "nrm" => "mods",
+        _ => return Err("Unknown package type".into()),
+    };
+    Ok(recomp_data().ok_or("Missing data directory")?.join(folder))
 }
 
 fn defaults(session: &Session) -> Result<Sources, String> {

@@ -1,3 +1,4 @@
+import { builderSpace, sceneName } from "../catalog.ts";
 import { useStudio } from "../StudioContext.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
@@ -5,11 +6,23 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type {
   PackageBuild,
-  PlaytestSettings,
   RuntimePick,
 } from "../controller/StudioController.ts";
-import { useState } from "react";
-import { chooseRuntime, resolvePick, startTest, stopTest } from "./runtime.ts";
+import { useId, useState } from "react";
+import { packageType } from "../pack/pack.ts";
+import { SceneDirections } from "./SceneDirections.tsx";
+import { TestDirections } from "./TestDirections.tsx";
+import {
+  chooseRuntime,
+  resolvePick,
+  runtimeProblem,
+  opensEvent,
+  startTest,
+  stopTest,
+  testScenes,
+} from "./runtime.ts";
+
+const shownScenes = 5;
 
 function Pick({ pick, build }: { pick: RuntimePick; build: PackageBuild }) {
   const studio = useStudio();
@@ -49,14 +62,6 @@ function Pick({ pick, build }: { pick: RuntimePick; build: PackageBuild }) {
     </section>
   );
 }
-function runtimeProblem(runtime: PlaytestSettings) {
-  if (!runtime.isolated)
-    return "This Recomp is too old for playtests. It cannot keep a test separate from your saves. Choose a version newer than v0.1.3-beta.1.";
-  if (!runtime.textures)
-    return "This Recomp cannot load texture packs. Choose a newer version.";
-  return null;
-}
-
 export function Runtime() {
   const studio = useStudio(),
     runtime = studio.runtime,
@@ -64,7 +69,8 @@ export function Runtime() {
     active = current?.running;
   const [skip, setSkip] = useState(true),
     [trace, setTrace] = useState(false);
-  const config = studio.active[4].config;
+  const missingId = useId();
+  const config = studio.active[builderSpace].config;
   const verified = studio.packages.buildHistory.find(
     (build) =>
       build.project === studio.project?.id &&
@@ -75,10 +81,24 @@ export function Runtime() {
     report = current?.report,
     testBuild = studio.testBuild;
   const blocked = active || studio.job || studio.busy;
-  const problem = runtime && runtimeProblem(runtime);
+  // A test started from a script can run while another target is selected.
+  const isMod = active
+    ? build?.target === "nrm"
+    : !!studio.project && packageType(studio.project, config) === "nrm";
+  const isTestedMod = testBuild?.target === "nrm";
+  const problem = runtime && runtimeProblem(runtime, isMod);
+  const scripts = isMod ? (build?.files ?? []) : [];
+  const scenes = isMod && build ? testScenes(studio.catalog, build) : [];
+  const missing = !verified
+    ? "Build or verify the selected configuration at the current revision first."
+    : !runtime
+      ? "Choose Recomp first."
+      : problem
+        ? "Choose a Recomp that can run this test."
+        : null;
   return (
     <>
-      <h4>Local runtime · This session</h4>
+      <h4>Conker Recomp · This session</h4>
       <p>
         Choose a trusted Conker Recomp executable. Compatibility checks identify
         supported features. They cannot verify the publisher.
@@ -91,49 +111,74 @@ export function Runtime() {
           {problem} You can still copy the mod into the game yourself.
         </p>
       )}
-      {runtime && (
-        <>
-          <PropertyRow label="Executable">{runtime.path}</PropertyRow>
-          <PropertyRow label="SHA-256">{runtime.digest}</PropertyRow>
-          <PropertyRow label="Profile isolation">
-            {runtime.isolated ? "Launcher data directory" : "Not supported"}
-          </PropertyRow>
-          <PropertyRow label="Texture packs">
-            {runtime.textures ? "RT64" : "Not detected"}
-          </PropertyRow>
-          <PropertyRow label="Event VM">
-            {runtime.trace
-              ? "Conditional branch hook"
-              : "No trace hook detected"}
-          </PropertyRow>
-          <PropertyRow label="Inspection">
-            {runtime.inspect ? "Object picker" : "Unavailable"}
-          </PropertyRow>
-        </>
-      )}
-      <PropertyRow label="Select scene">No direct scene control</PropertyRow>
-      <PropertyRow label="Live reload">Restart required</PropertyRow>
+      {runtime && <PropertyRow label="Executable">{runtime.path}</PropertyRow>}
       <h4>Isolated playtest</h4>
-      <PropertyRow label="Editor scene">
-        {studio.catalog.get(studio.active[3].id).scene} · Reference only
-      </PropertyRow>
+      {isMod ? (
+        build && (
+          <>
+            <PropertyRow
+              label={scripts.length > 1 ? "Scripts run in" : "Script runs in"}
+            >
+              {scenes.length
+                ? scenes.slice(0, shownScenes).map(sceneName).join(", ") +
+                  (scenes.length > shownScenes
+                    ? ` and ${scenes.length - shownScenes} more`
+                    : "")
+                : "No scene loads it directly"}
+            </PropertyRow>
+            {active && studio.testScript ? (
+              <TestDirections />
+            ) : (
+              <SceneDirections scenes={scenes} />
+            )}
+          </>
+        )
+      ) : (
+        <PropertyRow label="Editor scene">
+          {studio.catalog.get(studio.active[3].id).scene} · Reference only
+        </PropertyRow>
+      )}
       <PropertyRow label="Configuration">
         {build?.configuration || config} · r
         {build?.revision ?? studio.revision ?? "—"}
       </PropertyRow>
-      {build ? (
-        <PropertyRow label="Package">{build.sha256}</PropertyRow>
-      ) : (
-        <p>
-          Build or verify the selected configuration at the current revision
-          first.
-        </p>
-      )}
       <p>
-        One temporary profile with a verified ROM copy, this RTZ and fresh
+        One temporary profile with a verified ROM copy, this package and fresh
         saves. Windowed, game audio muted. Closing the game or stopping the test
         discards the profile. Scene edits stay in Studio.
       </p>
+      <details>
+        <summary>Technical details</summary>
+        {build && <PropertyRow label="Package">{build.sha256}</PropertyRow>}
+        {runtime && (
+          <>
+            <PropertyRow label="Recomp SHA-256">{runtime.digest}</PropertyRow>
+            <PropertyRow label="Profile isolation">
+              {runtime.isolated ? "Launcher data directory" : "Not supported"}
+            </PropertyRow>
+            <PropertyRow label="Texture packs">
+              {runtime.textures ? "RT64" : "Not detected"}
+            </PropertyRow>
+            <PropertyRow label="Code mods">
+              {runtime.mods ? "NRM" : "Not detected"}
+            </PropertyRow>
+            <PropertyRow label="Event VM">
+              {runtime.trace
+                ? "Conditional branch hook"
+                : "No trace hook detected"}
+            </PropertyRow>
+            <PropertyRow label="Inspection">
+              {runtime.inspect ? "Object picker" : "Unavailable"}
+            </PropertyRow>
+          </>
+        )}
+        <PropertyRow label="Select scene">
+          {active && studio.testScript && opensEvent(studio.testScript)
+            ? "Opens the script's event"
+            : "No direct scene control"}
+        </PropertyRow>
+        <PropertyRow label="Live reload">Restart required</PropertyRow>
+      </details>
       {runtime?.skipIntro && (
         <Checkbox checked={skip} disabled={!!blocked} onChange={setSkip}>
           Start at the menu
@@ -144,26 +189,6 @@ export function Runtime() {
           Observe event branches for this test
         </Checkbox>
       )}
-      {active ? (
-        <Button onClick={() => stopTest(studio)}>Stop playtest</Button>
-      ) : (
-        <Button
-          primary
-          disabled={!!blocked || !verified || !runtime || !!problem}
-          onClick={() =>
-            verified &&
-            runtime &&
-            startTest(
-              studio,
-              verified,
-              runtime.skipIntro && skip,
-              runtime.trace && trace,
-            )
-          }
-        >
-          Launch isolated test
-        </Button>
-      )}
       {current && report && runtime && testBuild && (
         <>
           <h4>
@@ -173,11 +198,13 @@ export function Runtime() {
           <PropertyRow label="Build">
             {report.version || runtime.digest.slice(0, 12)}
           </PropertyRow>
-          <PropertyRow label="RT64">
+          <PropertyRow label={isTestedMod ? "Script mod" : "RT64"}>
             {report.accepted == null
               ? "No loader report"
               : report.accepted
-                ? "Pack accepted"
+                ? isTestedMod
+                  ? "Turned on"
+                  : "Pack accepted"
                 : "Rejected"}
           </PropertyRow>
           {runtime.inspect && active && (
@@ -213,6 +240,30 @@ export function Runtime() {
             ))}
         </>
       )}
+      <div className="playtest-actions">
+        {!active && missing && <small id={missingId}>{missing}</small>}
+        {active ? (
+          <Button onClick={() => stopTest(studio)}>Stop playtest</Button>
+        ) : (
+          <Button
+            primary
+            disabled={!!blocked || !!missing}
+            aria-describedby={missing ? missingId : undefined}
+            onClick={() =>
+              verified &&
+              runtime &&
+              startTest(
+                studio,
+                verified,
+                runtime.skipIntro && skip,
+                runtime.trace && trace,
+              )
+            }
+          >
+            Launch isolated test
+          </Button>
+        )}
+      </div>
     </>
   );
 }

@@ -1,5 +1,8 @@
 import type { Asset, Catalog } from "../types.ts";
 import { requireThat } from "../catalog.ts";
+import { withValues } from "../scripts/eventProgram.ts";
+import { operationNames } from "../scripts/eventOperations.ts";
+import { nativeHandler } from "../scripts/gameCalls.ts";
 
 const modes = [
   "frame-word",
@@ -10,15 +13,6 @@ const modes = [
   "return-word",
   "native-index",
 ];
-const operations: Record<number, string> = {
-  15: "Jump",
-  16: "Conditional branch",
-  17: "Conditional branch",
-  24: "Push",
-  25: "Call",
-  26: "Return",
-  28: "Stop",
-};
 const behavior: Record<number, string[]> = {
   1: ["Follow path", "15075548"],
   16: ["Follow path", "1507602C"],
@@ -112,10 +106,15 @@ function program([rows, strings]: [
               : "Next",
       });
     const native = operation === 25 && destination?.mode === "native-index";
+    // The last value pushed is the first argument. It selects the handler.
+    const pushed = rows[i - 1];
+    const subject =
+      pushed?.[1] === 24 && pushed[3][0][0] === 4 ? pushed[3][0][1] : null;
     const handler = native
-      ? ({ 1: "1509DD20", 2: "1509DD30" } as Record<number, string>)[
-          destination.value
-        ]
+      ? nativeHandler(
+          destination.value,
+          subject == null ? undefined : (subject >>> 12) & 15,
+        )
       : null;
     return {
       offset,
@@ -125,7 +124,7 @@ function program([rows, strings]: [
       handler,
       meaning: native
         ? "Native call " + destination.value
-        : operations[operation] || "Operation " + operation,
+        : operationNames[operation] || "Operation " + operation,
       branches,
       unresolved: native && !handler,
     };
@@ -190,13 +189,15 @@ type CommandSource = Pick<Asset, "kind" | "id"> &
 export async function commands(
   source: CommandSource,
   read?: (key: string) => Promise<Uint8Array>,
+  /** A project's edit of an event program. */
+  edit?: { values?: number[][] },
 ) {
   let rows: Command[] = [];
   if (source.file) {
     const raw = JSON.parse(new TextDecoder().decode(await read!(source.file)));
     switch (source.kind) {
       case "program":
-        rows = program(raw);
+        rows = program([withValues(raw[0], edit), raw[1]]);
         break;
       case "behavior":
         rows = (raw as [number, number, number[], number[]][]).map(

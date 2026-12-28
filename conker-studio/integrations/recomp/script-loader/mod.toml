@@ -1,0 +1,14 @@
+# Studio replaces this manifest when it builds a mod.
+[manifest]
+id = "conker_studio_scripts"
+version = "1.0.0"
+display_name = "Studio scripts"
+authors = ["Conker Studio"]
+game_id = "conker"
+minimum_recomp_version = "0.0.0"
+
+[inputs]
+elf_path = "build/mod.elf"
+mod_filename = "script_loader"
+func_reference_syms_file = "@REPO@/config/us.syms.toml"
+data_reference_syms_files = ["@REPO@/config/us.data.syms.toml"]

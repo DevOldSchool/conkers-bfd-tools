@@ -3,6 +3,7 @@ import type {
   StudioController,
   NavigationRequest,
 } from "./StudioController.ts";
+import { builderSpace, scriptSpace } from "../catalog.ts";
 import { modelViewer } from "../desktopViewer.ts";
 
 export function createWorkspaceNavigation(studio: StudioController) {
@@ -115,7 +116,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
         studio.tabs[space].push(targetTab);
       }
       Object.assign(targetTab, restore, { edit: false });
-      if (space === 4 && !studio.project?.configs[targetTab.config])
+      if (space === builderSpace && !studio.project?.configs[targetTab.config])
         targetTab.config = "Release";
     }
     return targetTab;
@@ -156,6 +157,8 @@ export function createWorkspaceNavigation(studio: StudioController) {
       Object.assign(targetTab, { category: "", status: "" });
     if (row.space === 2 && previous.space !== row.space)
       targetTab.kind = undefined;
+    if (row.space === scriptSpace && previous.space !== row.space)
+      Object.assign(targetTab, { kind: undefined, category: "", query: "" });
     Object.assign(targetTab, {
       id: destinationId,
       temp: null,
@@ -168,7 +171,11 @@ export function createWorkspaceNavigation(studio: StudioController) {
       model: null,
       focus: null,
     });
-    if (row.scene !== studio.catalog.records.get(previous.id)?.scene)
+    // One script list covers every scene, so choosing from it keeps the filter.
+    if (
+      row.space !== scriptSpace &&
+      row.scene !== studio.catalog.records.get(previous.id)?.scene
+    )
       targetTab.query = "";
   }
   async function navigate({
@@ -185,7 +192,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     if (studio.panel) return studio.mainNavigate({ id, time, part });
     if (studio.restoring) return;
     let row = id ? studio.catalog.get(id) : null;
-    if (row?.file || row?.kind === "handler") {
+    if (row?.kind === "handler") {
       studio.traceID = row.id;
       studio.open("logic");
       return;
@@ -198,7 +205,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     if (
       restore &&
       !studio.catalog.records.has(restore.id) &&
-      restore.space !== 4
+      restore.space !== builderSpace
     ) {
       showMissingSelection(restore);
       return;
@@ -269,7 +276,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     // Navigation ignores requests while a model loads. Keep the entry.
     if (!historyStack.length || studio.restoring) return;
     const entry = historyStack.at(-1)!;
-    if (entry.space !== 4 && !studio.catalog.records.has(entry.id)) {
+    if (entry.space !== builderSpace && !studio.catalog.records.has(entry.id)) {
       showMissingSelection(entry, direction);
       return;
     }
@@ -289,7 +296,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
   function reopenClosedTab() {
     const entry = history.closed.at(-1);
     if (!entry || studio.restoring) return;
-    if (entry.space !== 4 && !studio.catalog.records.has(entry.id)) {
+    if (entry.space !== builderSpace && !studio.catalog.records.has(entry.id)) {
       showMissingSelection(entry, "closed");
       return;
     }
