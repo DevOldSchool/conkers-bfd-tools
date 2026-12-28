@@ -13,7 +13,7 @@ Run commands from `conker-studio/`. Use Node.js 24 or newer, stable Rust and the
 - Keep Studio dialogs in `src/studio/dialogs/` with typed titles in `dialogTitles.ts`. Use descriptive class names and update any selectors used by scripts and tests together.
 - Use SCSS alongside the owning feature. Nest related descendants and use `&` for modifiers, interaction states and pseudo-elements. Keep nesting shallow and leave unrelated selectors separate. Preserve the order of the viewer partials in `src/viewer/styles/viewer.scss`, runtime theme variables and visible keyboard focus.
 - `src-tauri/src/` handles native I/O, the decoder, windows and project locking. `mcp/server.ts` is the local stdio entry point. Keep stdout reserved for protocol messages.
-- `reader/` contains optional Python reference tools. Follow README.md for pinned inputs and regeneration checks. Keep generated tables reproducible. The optional Recomp callback lives in `integrations/recomp/`.
+- `reader/` contains optional Python reference tools. Follow README.md for pinned inputs and regeneration checks. Keep generated tables reproducible. The optional Recomp callback lives in `integrations/recomp/`. Its `script-loader/` holds the code in every script mod. After changing it, run its `build.py` to regenerate `src/studio/pack/scriptLoader.json`.
 
 ## Data and compatibility
 

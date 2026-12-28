@@ -679,6 +679,40 @@ try {
   console.log(
     "MCP package verification, two configurations and in-progress cancellation preserved the prior RTZ",
   );
+  // A script edit names a stored operand and builds a separate mod.
+  const drunk = { op: "script", target: "program:0" };
+  await call(
+    "changes_preview",
+    {
+      ...ctx,
+      changes: [{ ...drunk, values: [{ offset: 63, operand: 0, value: 0 }] }],
+    },
+    "INVALID_INPUT",
+  );
+  const scriptEdit = await preview({
+    ...drunk,
+    values: [{ offset: 62, operand: 0, value: 0 }],
+  });
+  await finish(scriptEdit.token, "commit");
+  ctx.revision++;
+  const pushed = await call("event_commands", {
+    source,
+    id: drunk.target,
+    limit: 20,
+  });
+  assert.deepEqual(
+    pushed.results.find((command) => command.offset === 62)?.args,
+    [{ mode: "literal", value: 0 }],
+  );
+  const scripts = { ...ctx, configuration: "Scripts" };
+  const mod = await call("build_package", { ...scripts, file: "mod.nrm" });
+  assert.deepEqual(
+    mod.manifest.files.map((file) => file.id),
+    [drunk.target],
+  );
+  await call("build_verify", { ...scripts, file: "mod.nrm" });
+  await call("project_history", { ...ctx, direction: "undo" });
+  ctx.revision++;
   await call("project_history", { ...ctx, direction: "undo" });
   ctx.revision++;
   const audioChanges = await preview(wav, soundEdit);

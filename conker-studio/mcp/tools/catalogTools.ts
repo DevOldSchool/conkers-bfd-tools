@@ -113,12 +113,16 @@ export function registerCatalogTools({
     ),
     registerTool(
       "event_commands",
-      "Read scene commands, actor programs, native calls or route-specific event markers. Index is zero based.",
+      "Read scene commands, actor programs, native calls or route-specific event markers. Index is zero based. Event programs show the open project's values at their original offsets.",
       { ...asset, ...paged },
       "read",
       async (input, catalog) => {
         const record = catalog.get(input.id);
-        const rows = await commands(record, library.read);
+        const rows = await commands(
+          record,
+          library.read,
+          projects.current?.edits[record.id],
+        );
         return {
           ...page(rows, input.offset, input.limit),
           asset: record.id,

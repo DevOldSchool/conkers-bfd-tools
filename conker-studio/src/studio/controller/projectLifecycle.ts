@@ -1,6 +1,6 @@
 import type { Change, Project } from "../types.ts";
 import { invoke } from "@tauri-apps/api/core";
-import { requireThat } from "../catalog.ts";
+import { builderSpace, requireThat } from "../catalog.ts";
 import {
   Session,
   createProject,
@@ -264,7 +264,7 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.session = new Session(studio.catalog, current, saved);
       studio.affected = [];
       studio.tabs[3].forEach((tab) => (tab.edit = false));
-      studio.tabs[4].forEach((tab) => (tab.config = "Release"));
+      studio.tabs[builderSpace].forEach((tab) => (tab.config = "Release"));
       studio.modal = null;
       studio.refreshProjectViews();
       studio.syncProjectLayer();

@@ -94,7 +94,7 @@ export function registerProjectTools({
           };
         });
         const previewOnly = Object.entries(project.edits)
-          .filter(([, override]) => !override.png)
+          .filter(([, override]) => !override.png && override.kind !== "script")
           .map(([id]) => id);
         signal.throwIfAborted();
         projects.requireRevision(input);

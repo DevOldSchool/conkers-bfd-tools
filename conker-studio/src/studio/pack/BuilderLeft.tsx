@@ -7,9 +7,9 @@ import { profile } from "../project.ts";
 const targets = {
   rtz: { label: "RT64 pack", hint: "Texture images · .rtz · v5", ready: true },
   nrm: {
-    label: "Recomp code",
-    hint: "Not available yet · Needs an NRM toolchain",
-    ready: false,
+    label: "Recomp script mod",
+    hint: "Edited event scripts · .nrm",
+    ready: true,
   },
   scene: {
     label: "Scene patch",

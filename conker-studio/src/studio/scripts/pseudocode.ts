@@ -4,6 +4,7 @@ import {
   type EventFunction,
   type CallExpression,
   type Expression,
+  type NumberExpression,
   type Statement,
   type StoredRow,
 } from "./decompileEvents.ts";
@@ -16,12 +17,25 @@ import {
   type ArgumentForm,
   type Evidence,
 } from "./gameCalls.ts";
+import type { ValuePlace } from "./eventProgram.ts";
 import { nameScenes, type ReferenceNames } from "./referenceNames.ts";
 
 export type NameEvidence = Evidence | "unknown";
+/** A stored number that a script edit can replace. */
+export interface EditableValue extends ValuePlace {
+  value: number;
+  form?: ArgumentForm;
+  /** Set when the number asks for a new record. Actors are spawned by ID. */
+  spawning?: boolean;
+  /** What the script uses the number for, such as the call it is given to. */
+  use?: string;
+  /** Set when a wrong number can break the script, such as a loop's limit. */
+  isControl?: boolean;
+}
 /** A run of text. Names carry their evidence and links carry a record ID. */
 export interface CodePart {
   text: string;
+  edit?: EditableValue;
   /** Text added to explain a number. The program does not hold it. */
   note?: boolean;
   /** The scenes a note applies to. */
@@ -44,8 +58,31 @@ export interface ReadableFunction {
   lines: CodeLine[];
 }
 
-const KEEP = 0x7fffffff,
-  KEEP_FIXED = 0x78000000;
+/** Names a number by its kind and use, such as "setDrunk value". */
+export function valueTitle({ form, value, spawning, use }: EditableValue) {
+  if (form !== "scene" && form !== "reference") return use ?? "Value";
+  let kind = "Scene";
+  if (form === "reference")
+    kind =
+      (referenceClasses[referenceClass(value)] ?? "record")
+        .replace(/[A-Z]/g, (letter) => " " + letter.toLowerCase())
+        .replace(/^./, (letter) => letter.toUpperCase()) +
+      (spawning ? " ID" : " number");
+  return use ? kind + " · " + use : kind;
+}
+/** Records what numbers are used for. The nearest use to a number wins. */
+const describe = (parts: CodePart[], use: string, isControl?: boolean) =>
+  parts.map((part) =>
+    part.edit && part.edit.use === undefined
+      ? { ...part, edit: { ...part.edit, use, isControl } }
+      : part,
+  );
+
+/** Stored in place of a number that a call should leave alone. */
+export const keepValues: Partial<Record<ArgumentForm, number>> = {
+  keep: 0x7fffffff,
+  fixed: 0x78000000,
+};
 const CREATE = 3,
   QUERY = 5,
   ACT = 6;
@@ -92,7 +129,7 @@ const opposite: Record<string, string> = {
 };
 
 const hex = (value: number) => value.toString(16).toUpperCase();
-const referenceClass = (value: number) => (value >>> 12) & 15;
+export const referenceClass = (value: number) => (value >>> 12) & 15;
 const onlyActorsHandle = (native: number | undefined, value?: Expression) =>
   native != null && value?.kind === "number" && actorOnly(native, value.value);
 const plain = (text: string): CodePart => ({ text });
@@ -343,6 +380,21 @@ export function readableProgram(
 ): ReadableFunction[] {
   const functions = decompile(rows, entrypoints);
   const kindOf = referenceKinds(functions);
+  // A switch on one of these picks what the script does next.
+  const switched = new Set<string>();
+  const variable = (scope: string, value: Expression) =>
+    value.kind === "state"
+      ? "state:" + value.offset
+      : value.kind === "local"
+        ? scope + ":" + value.offset
+        : undefined;
+  for (const item of functions)
+    visitStatements(item.body, (statement) => {
+      const name =
+        statement.kind === "switch" &&
+        variable(String(item.offset), statement.value);
+      if (name) switched.add(name);
+    });
 
   function readable(item: EventFunction): ReadableFunction {
     const scope = String(item.offset);
@@ -362,41 +414,73 @@ export function readableProgram(
           ...(i === all.length - 1 ? [{ text: " */", note: true }] : []),
         ],
       );
+    const editable = (
+      { value, place }: NumberExpression,
+      form?: ArgumentForm,
+      spawning?: boolean,
+    ): Pick<CodePart, "edit"> | undefined =>
+      place && { edit: { ...place, value, form, spawning } };
     /** `actor(3)`, or null when the number holds no reference. */
-    function reference(value: number): CodePart[] | null {
+    function reference(stored: NumberExpression): CodePart[] | null {
+      const { value } = stored;
       if (value < 0x1000 || value > 0xffff) return null;
       const kind = referenceClass(value),
         index = value & 0xfff;
       const name = referenceClasses[kind];
-      const text = (name ?? "class" + kind) + "(" + index;
-      const known = notes(value);
-      if (known.length) return [plain(text), ...known, plain(")")];
+      const start = (name ?? "class" + kind) + "(";
+      const known = notes(value),
+        edit = editable(stored, "reference");
+      if (known.length)
+        return [
+          plain(start),
+          { text: String(index), ...edit },
+          ...known,
+          plain(")"),
+        ];
       return [
         {
-          text: text + ")",
+          text: start + index + ")",
+          ...edit,
           evidence: name ? undefined : "unknown",
           asset: classAssets[kind] && classAssets[kind] + index,
         },
       ];
     }
-    function number(value: number, form?: ArgumentForm): CodePart[] {
-      if (form === "keep" && value === KEEP) return [plain("keep")];
-      if (form === "fixed") {
-        if (value === KEEP_FIXED) return [plain("keep")];
-        return [plain(String(+(value / 65536).toFixed(4)))];
-      }
-      if (form === "hex") return [plain("0x" + hex(value >>> 0))];
+    function number(stored: NumberExpression, form?: ArgumentForm): CodePart[] {
+      const { value } = stored,
+        edit = editable(stored, form);
+      if (form && keepValues[form] === value)
+        return [{ text: "keep", ...edit }];
+      if (form === "fixed")
+        return [{ text: String(+(value / 65536).toFixed(4)), ...edit }];
+      if (form === "hex") return [{ text: "0x" + hex(value >>> 0), ...edit }];
       if (form === "scene")
-        return [{ text: String(value), asset: "scene:" + value }];
+        return [{ text: String(value), asset: "scene:" + value, ...edit }];
       return (
-        (form === "reference" && reference(value)) || [plain(String(value))]
+        (form === "reference" && reference(stored)) || [
+          { text: String(value), ...editable(stored) },
+        ]
       );
     }
-    const list = (values: Expression[], forms: ArgumentForm[] = []) =>
-      values.flatMap((value, i) => [
-        ...(i ? [plain(", ")] : []),
-        ...print(value, forms[i]),
-      ]);
+    /** Arguments of a call. `before` counts the ones already written. */
+    const list = (
+      name: string,
+      values: Expression[],
+      forms: ArgumentForm[] = [],
+      before = 0,
+    ) =>
+      values.flatMap((value, i) => {
+        const total = before + values.length;
+        return [
+          ...(i ? [plain(", ")] : []),
+          ...describe(
+            print(value, forms[i]),
+            name +
+              " value" +
+              (total > 1 ? ` ${before + i + 1} of ${total}` : ""),
+          ),
+        ];
+      });
     const named = (
       name: string,
       evidence: NameEvidence,
@@ -434,19 +518,20 @@ export function readableProgram(
     }
     function call(value: CallExpression): CodePart[] {
       const { native, args } = value;
-      if (native == null)
-        return [
-          plain("sub_" + hex(value.target!) + "("),
-          ...list(args),
-          plain(")"),
-        ];
+      if (native == null) {
+        const name = "sub_" + hex(value.target!);
+        return [plain(name + "("), ...list(name, args), plain(")")];
+      }
       const [subject] = args;
       const resolved = resolve(value);
       if (!resolved) {
         const known = plainNatives[native];
-        return known
-          ? named(known.name, known.evidence, list(args, known.forms))
-          : named("native" + native, "unknown", list(args));
+        const name = known?.name ?? "native" + native;
+        return named(
+          name,
+          known?.evidence ?? "unknown",
+          list(name, args, known?.forms),
+        );
       }
       const { literal, number, known } = resolved;
       const acts = native === QUERY || native === ACT;
@@ -457,45 +542,50 @@ export function readableProgram(
           : "inferred"
         : "unknown";
       const target =
-        (subject.kind === "number" && reference(subject.value)) ||
+        (subject.kind === "number" && reference(subject)) ||
         print(subject, "reference", acts || !known ? 11 : 0);
       if (!acts) {
-        if (!known)
+        if (!known) {
+          const verb = native === CREATE ? "create" : "remove";
           return [
-            ...target,
+            ...describe(target, verb),
             plain("."),
-            ...named(
-              native === CREATE ? "create" : "remove",
-              "unknown",
-              list(args.slice(1)),
-            ),
+            ...named(verb, "unknown", list(verb, args.slice(1))),
           ];
+        }
         const first =
           subject.kind === "number"
             ? [
-                plain(String(subject.value & 0xfff)),
+                {
+                  text: String(subject.value & 0xfff),
+                  ...editable(subject, "reference", native === CREATE),
+                },
                 ...notes(subject.value, native === CREATE),
               ]
             : target;
-        const rest = list(args.slice(1), known.forms);
+        const rest = list(known.name, args.slice(1), known.forms, 1);
         return named(known.name, evidence, [
-          ...first,
+          ...describe(first, known.name),
           ...(rest.length ? [plain(", "), ...rest] : []),
         ]);
       }
       const rest = args.slice(2);
       if (known)
         return [
-          ...(known.global && literal ? [] : [...target, plain(".")]),
-          ...named(known.name, evidence, list(rest, known.forms)),
+          ...(known.global && literal
+            ? []
+            : [...describe(target, known.name), plain(".")]),
+          ...named(known.name, evidence, list(known.name, rest, known.forms)),
         ];
-      const verb = native === QUERY ? "query" : "action";
+      const verb = (native === QUERY ? "query" : "action") + (number ?? "");
       return [
-        ...target,
+        ...describe(target, verb),
         plain("."),
-        ...(number != null
-          ? named(verb + number, "unknown", list(rest))
-          : named(verb, "unknown", list(args.slice(1)))),
+        ...named(
+          verb,
+          "unknown",
+          list(verb, number != null ? rest : args.slice(1)),
+        ),
       ];
     }
 
@@ -511,7 +601,7 @@ export function readableProgram(
     ): CodePart[] {
       switch (value.kind) {
         case "number":
-          return number(value.value, form);
+          return number(value, form);
         case "text":
           return [plain(JSON.stringify(strings[value.address] ?? ""))];
         case "local":
@@ -521,7 +611,7 @@ export function readableProgram(
         case "element":
           return [
             plain("state_" + hex(value.offset) + "["),
-            ...print(value.index),
+            ...describe(print(value.index), "List position", true),
             plain("]"),
           ];
         case "result":
@@ -577,7 +667,25 @@ export function readableProgram(
               value.kind === "number" && kindOf(scope, target) != null
                 ? print(value, "reference")
                 : print(value);
-            line(offset, ...print(target), plain(" = "), ...stored);
+            const written = print(target),
+              name = written.map((part) => part.text).join("");
+            // A counter that a loop moves on, such as local_4 = local_4 + 1.
+            const isStep =
+              target.kind === "local" &&
+              value.kind === "binary" &&
+              ["+", "-"].includes(value.operator) &&
+              value.left.kind === "local" &&
+              value.left.offset === target.offset;
+            line(
+              offset,
+              ...written,
+              plain(" = "),
+              ...describe(
+                stored,
+                (isStep ? "Step of " : "Value of ") + name,
+                isStep || switched.has(variable(scope, target)!),
+              ),
+            );
             break;
           }
           case "call":
@@ -587,7 +695,9 @@ export function readableProgram(
             line(
               offset,
               plain(statement.value ? "return " : "return"),
-              ...(statement.value ? print(statement.value) : []),
+              ...(statement.value
+                ? describe(print(statement.value), "Returned value")
+                : []),
             );
             break;
           case "goto":
@@ -605,7 +715,7 @@ export function readableProgram(
             line(
               offset,
               plain("if ("),
-              ...test(current.condition),
+              ...describe(test(current.condition), "Value in a condition"),
               plain(") {"),
             );
             write(current.body, depth + 1);
@@ -619,7 +729,7 @@ export function readableProgram(
               line(
                 next.offset,
                 plain("} else if ("),
-                ...test(next.condition),
+                ...describe(test(next.condition), "Value in a condition"),
                 plain(") {"),
               );
               write(next.body, depth + 1);
@@ -636,12 +746,17 @@ export function readableProgram(
               plain(") {"),
             );
             for (const item of statement.cases) {
-              const names = item.values.map((value) => "case " + value + ":");
-              if (item.otherwise) names.push("default:");
+              const names = item.values.flatMap((value, i) => [
+                plain((i ? " " : "") + "case "),
+                ...describe(print(value), "Case", true),
+                plain(":"),
+              ]);
+              if (item.otherwise)
+                names.push(plain((names.length ? " " : "") + "default:"));
               lines.push({
                 offset: item.body[0]?.offset,
                 depth: depth + 1,
-                parts: [plain(names.join(" "))],
+                parts: names,
               });
               write(item.body, depth + 2);
             }
@@ -654,7 +769,11 @@ export function readableProgram(
               line(
                 undefined,
                 plain("} while ("),
-                ...test(statement.condition!),
+                ...describe(
+                  test(statement.condition!),
+                  "Value in a loop condition",
+                  true,
+                ),
                 plain(")"),
               );
               break;
@@ -663,7 +782,11 @@ export function readableProgram(
               offset,
               plain("while ("),
               ...(statement.condition
-                ? test(statement.condition)
+                ? describe(
+                    test(statement.condition),
+                    "Value in a loop condition",
+                    true,
+                  )
                 : [plain("true")]),
               plain(") {"),
             );
@@ -687,16 +810,4 @@ export function readableProgram(
     };
   }
   return functions.map(readable);
-}
-
-/** Reads a program the way `commands` does and decompiles it. */
-export async function readProgram(
-  source: { file?: string; entrypoints: number[] },
-  read: (key: string) => Promise<Uint8Array>,
-  names?: ReferenceNames,
-) {
-  const [rows, strings] = JSON.parse(
-    new TextDecoder().decode(await read(source.file!)),
-  ) as [StoredRow[], Record<number, string>];
-  return readableProgram(rows, strings, source.entrypoints, names);
 }

@@ -80,6 +80,56 @@
     text-underline-offset: 3px;
   }
 
+  .code-value {
+    display: inline;
+    min-height: 0;
+    padding: 0 3px;
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+    background: var(--body);
+    color: inherit;
+    font: inherit;
+    text-indent: 0;
+    cursor: pointer;
+
+    // Numbers that steer the script stand back from the ones people tune.
+    &.code-control {
+      border-style: dashed;
+      background: transparent;
+    }
+
+    &:hover,
+    &[aria-expanded="true"] {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  }
+
+  .code-value.code-edited,
+  .code-edited {
+    border-bottom: 2px solid var(--accent);
+    font-weight: 700;
+  }
+
+  // Leaves 24px targets that do not overlap the lines around them.
+  &.editing-values {
+    li {
+      align-items: baseline;
+    }
+
+    code {
+      line-height: 28px;
+    }
+
+    .code-value {
+      display: inline-block;
+      min-width: 24px;
+      height: 24px;
+      line-height: 20px;
+      text-align: center;
+    }
+  }
+
   .code-unknown,
   .code-note {
     color: var(--muted);

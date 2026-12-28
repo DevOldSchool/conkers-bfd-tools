@@ -18,6 +18,7 @@ import { motionInfo } from "../models/animationNames.ts";
 // Descriptive listening labels from the MIT US decomp audio sequence map.
 import sequenceNames from "./audio/sequenceNames.json" with { type: "json" };
 // Event names from the same decomp. Its source is a list in the debug build.
+import { loadProgram } from "./scripts/eventProgram.ts";
 import eventNames from "./scripts/eventNames.json" with { type: "json" };
 export const spaces = [
   "Models",
@@ -77,6 +78,7 @@ export function createCatalog(
   data: Data,
   index: NativeIndex,
   sequenceBank?: Uint8Array,
+  read?: (key: string) => Promise<Uint8Array>,
 ) {
   requireThat(
     data.sourceId === index.source,
@@ -771,6 +773,13 @@ export function createCatalog(
     if (row.kind === "sound") return records.get(refs(id).outgoing[0]?.to);
     return row;
   }
+  /** Reads the stored commands of an event program. */
+  async function program(id: string) {
+    const row = get(id);
+    requireThat(row.kind === "program", "Expected an event program");
+    requireThat(read, "This catalog cannot read scripts");
+    return loadProgram(row, read);
+  }
   const catalog = {
     source: index.source,
     levelFaces: index.level_faces ?? {},
@@ -788,6 +797,7 @@ export function createCatalog(
     refs,
     syncDrafts,
     audioSource,
+    program,
     instruments,
     data,
   };

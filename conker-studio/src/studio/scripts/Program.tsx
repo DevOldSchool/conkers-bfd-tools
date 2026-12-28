@@ -6,8 +6,10 @@ import { ExpandableList } from "../../components/ExpandableList/ExpandableList.t
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { Asset } from "../types.ts";
+import { builderSpace } from "../catalog.ts";
 import { displayText } from "../audio/dialogue.ts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isEditingValues, setEditingValues } from "./valueEditing.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 import { EventPseudocode } from "./EventPseudocode.tsx";
 import { commands, observedBranches } from "../scenes/logic.ts";
@@ -15,6 +17,66 @@ import { commands, observedBranches } from "../scenes/logic.ts";
 const views = ["Pseudocode", "Stored commands"] as const;
 
 const hex = (value: number) => "0x" + value.toString(16).toUpperCase();
+
+/** Starts and stops editing, and lists what the project changed. */
+function EditControls({ row }: { row: Asset }) {
+  const studio = useStudio(),
+    isEditing = isEditingValues(studio),
+    count = studio.edited[row.id]?.values?.length ?? 0;
+  async function start() {
+    if ((await studio.projects.ensureWritableProject()) && !studio.readOnly)
+      setEditingValues(studio, true);
+  }
+  async function openBuilder() {
+    await studio.navigate({ space: builderSpace });
+    const configs = studio.project?.configs ?? {};
+    const name = Object.keys(configs).find((key) =>
+      configs[key].inputs.includes(row.id),
+    );
+    if (name) studio.set({ config: name });
+  }
+  return (
+    <>
+      <div className="control-row">
+        <Button
+          icon={isEditing ? "Check" : "Pencil"}
+          disabled={studio.readOnly}
+          onClick={() =>
+            isEditing ? setEditingValues(studio, false) : start()
+          }
+        >
+          {isEditing ? "Done editing" : "Edit values"}
+        </Button>
+        {count > 0 && (
+          <>
+            <Button
+              disabled={studio.busy || studio.readOnly}
+              onClick={() =>
+                studio.edit(`Script ${row.native} · Restore original`, [
+                  { target: row.id, value: null },
+                ])
+              }
+            >
+              Restore original script
+            </Button>
+            {!studio.panel && !studio.secondary && (
+              <Button icon="Package" onClick={openBuilder}>
+                Build a mod…
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      {isEditing && (
+        <p>
+          Select a number to change it. Numbers with a dashed outline control
+          how the script runs. Changes stay in the project until you build a
+          mod.
+        </p>
+      )}
+    </>
+  );
+}
 
 function args(row: Awaited<ReturnType<typeof commands>>[number]) {
   return row.args
@@ -99,13 +161,19 @@ function Branches({
 
 export function Program({ row }: { row: Asset }) {
   const studio = useStudio();
-  const { value: list, error } = useResource(
-    () => commands(row, readViewerBytes),
-    [row],
-  );
   const [filter, set] = useState(""),
     [root, select] = useState<number | null>(null),
     [view, show] = useState<(typeof views)[number]>("Pseudocode");
+  const request = studio.valueEditing?.open;
+  useEffect(() => {
+    if (request?.script === row.id) show("Pseudocode");
+  }, [request, row.id]);
+  const edit = studio.edited[row.id];
+  const { value: list, error } = useResource(
+    () => commands(row, readViewerBytes, edit),
+    // Reading them again would close an open value in the pseudocode.
+    [row, view === "Pseudocode" ? null : (edit ?? null)],
+  );
   if (error) return <p className="warning-message">{error}</p>;
   if (!list) return <p>Reading commands…</p>;
   const build = studio.testBuild,
@@ -116,7 +184,9 @@ export function Program({ row }: { row: Asset }) {
     test.package === build.sha256 &&
     build.source === studio.catalog.source &&
     build.project === studio.project?.id &&
-    row.kind === "program"
+    row.kind === "program" &&
+    // An edited script can run at other offsets than the ones shown here.
+    !build.files.some((file) => file.id === row.id)
       ? test.report.branches.filter((branch) => branch.program === row.native)
       : [];
   const observed = observedBranches(row, list, edges);
@@ -131,7 +201,12 @@ export function Program({ row }: { row: Asset }) {
     <>
       <h4>{row.label}</h4>
       <small>
-        {row.id} · {list.length} records · Read only
+        {row.id} · {list.length} records
+        {row.kind !== "program"
+          ? " · Read only"
+          : edit?.values
+            ? ` · ${edit.values.length} edited`
+            : ""}
       </small>
       {row.kind === "program" && (
         <SegmentedControl values={views} value={view} onChange={show} />
@@ -171,9 +246,11 @@ export function Program({ row }: { row: Asset }) {
           that the actor played it.
         </p>
       )}
+      {isReadable && <EditControls row={row} />}
       {isReadable ? (
         <EventPseudocode
           row={row}
+          isEditing={isEditingValues(studio)}
           onOffset={(offset) => {
             select(offset);
             show("Stored commands");
@@ -249,6 +326,8 @@ export function Program({ row }: { row: Asset }) {
                       ? "Track " + item.track + " · Record " + item.position
                       : "#" + item.index}{" "}
                   {item.op != null ? "· Op " + item.op : ""}
+                  {edit?.values?.some(([offset]) => offset === item.offset) &&
+                    " · Edited"}
                 </small>
                 <b>{item.meaning}</b>
                 {item.when && <p>{item.when}</p>}

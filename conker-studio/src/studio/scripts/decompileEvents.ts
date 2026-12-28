@@ -1,4 +1,5 @@
 import { requireThat } from "../catalog.ts";
+import type { ValuePlace } from "./eventProgram.ts";
 import {
   binaryOperators,
   operationNames,
@@ -8,8 +9,14 @@ import {
 /** Offset, operation, wide flag and [mode, value] operands, as the reader stores them. */
 export type StoredRow = [number, number, boolean, number[][]];
 
+export interface NumberExpression {
+  kind: "number";
+  value: number;
+  /** The stored operand that holds it. Missing when nothing does. */
+  place?: ValuePlace;
+}
 export type Expression =
-  | { kind: "number"; value: number }
+  | NumberExpression
   | { kind: "text"; address: number }
   | { kind: "local"; offset: number }
   | { kind: "state"; offset: number }
@@ -47,7 +54,7 @@ export type Statement = { offset: number } & (
 );
 /** As in C, a case without a break runs on into the next one. */
 export interface SwitchCase {
-  values: number[];
+  values: NumberExpression[];
   otherwise: boolean;
   body: Statement[];
 }
@@ -78,6 +85,7 @@ const LOCAL = 0,
   STATE = 1,
   TEXT = 2,
   PROGRAM = 3,
+  LITERAL = 4,
   RESULT = 5,
   NATIVE = 6;
 const RESULT_SLOT = "result";
@@ -169,7 +177,13 @@ function buildItems(rows: StoredRow[]) {
   const starts = new Map<number, number>();
   let barrier = 0;
 
-  const plain = ([mode, value]: number[]): Expression => {
+  const places = new Map(
+    rows.flatMap(([offset, , , args]) =>
+      args.map((arg, operand) => [arg, { offset, operand }] as const),
+    ),
+  );
+  const plain = (arg: number[]): Expression => {
+    const [mode, value] = arg;
     switch (mode) {
       case LOCAL:
         return { kind: "local", offset: value };
@@ -179,6 +193,8 @@ function buildItems(rows: StoredRow[]) {
         return { kind: "text", address: value };
       case RESULT:
         return { kind: "result" };
+      case LITERAL:
+        return { kind: "number", value, place: places.get(arg) };
       default:
         return { kind: "number", value };
     }
@@ -373,7 +389,7 @@ function structure(items: Item[], starts: Map<number, number>) {
     if (entry.kind !== "branch" || entry.when !== "always") return null;
     const tests = goal(entry);
     if (tests <= index + 1 || tests >= end) return null;
-    const starts = new Map<number, { values: number[]; otherwise: boolean }>();
+    const starts = new Map<number, Omit<SwitchCase, "body">>();
     const starting = (at: number) => {
       if (!starts.has(at)) starts.set(at, { values: [], otherwise: false });
       return starts.get(at)!;
@@ -407,7 +423,7 @@ function structure(items: Item[], starts: Map<number, number>) {
         return null;
       subject = left;
       seen.add(right.value);
-      starting(goal(item)).values.push(right.value);
+      starting(goal(item)).values.push(right);
     }
     const last = items[tests - 1];
     const closed =

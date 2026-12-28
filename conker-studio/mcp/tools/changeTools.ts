@@ -3,7 +3,8 @@ import {
   maxCaptionBytes,
 } from "../../src/studio/audio/subtitles.ts";
 import { compareGlb } from "../../src/studio/models/mesh.ts";
-import type { Asset, Change } from "../../src/studio/types.ts";
+import { editValue, maxValues } from "../../src/studio/scripts/eventProgram.ts";
+import type { Asset, Change, ScriptEdit } from "../../src/studio/types.ts";
 
 import { z } from "zod";
 import { request } from "../attach.ts";
@@ -79,6 +80,20 @@ const change = z.discriminatedUnion("op", [
     op: z.literal("transform"),
     target: text,
     fields: z.record(z.string(), z.array(z.number()).length(3)),
+  }),
+  z.object({
+    op: z.literal("script"),
+    target: text,
+    values: z
+      .array(
+        z.object({
+          offset: index,
+          operand: z.number().int().min(0).max(2),
+          value: z.number().int(),
+        }),
+      )
+      .min(1)
+      .max(maxValues),
   }),
   z.object({ op: z.literal("remove"), target: text }),
   z.object({
@@ -209,6 +224,13 @@ export function registerChangeTools({
                 ? overrideKeys(override)
                 : chooseKeys(row, item),
             });
+          } else if (operation === "script") {
+            const { rows } = await catalog.program(id);
+            let edit: ScriptEdit | null =
+              (project.edits[id] as ScriptEdit | undefined) ?? null;
+            for (const { value, ...place } of item.values)
+              edit = editValue(rows, edit ?? undefined, place, value);
+            value = edit;
           } else if (operation === "transform") {
             requireThat(
               ["placement", "trigger", "scenery"].includes(

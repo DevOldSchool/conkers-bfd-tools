@@ -870,7 +870,7 @@ try {
   await positionY.press("Escape");
   await click("Inspect");
   await click("Mod Builder");
-  assert(await page.getByRole("button", { name: "Recomp code" }).isDisabled());
+  assert(await page.getByRole("button", { name: "Scene patch" }).isDisabled());
   await nativeMenu("undo");
   await wait(() => studio.revision === 3 && !studio.busy);
   assert.equal(
@@ -2102,6 +2102,98 @@ try {
     ),
     [false, false],
   );
+  // A number in a script opens its editor below the line. The edit goes into a
+  // script mod, never into the texture pack.
+  await page.evaluate(() => studio.go("program:0"));
+  const drunkLine = page
+    .locator(".event-pseudocode li", { hasText: "setDrunk(" })
+    .first();
+  await drunkLine.waitFor();
+  assert.equal(await page.locator(".code-value").count(), 0);
+  await click("Edit values");
+  const drunkButton = drunkLine.locator(".code-value").last();
+  await drunkButton.click();
+  const amount = page.getByRole("spinbutton", { name: "setDrunk value" });
+  const hasFocus = (locator: typeof amount) =>
+    locator.evaluate((element) => element === document.activeElement);
+  assert(await hasFocus(amount));
+  await amount.fill("3000000000");
+  await amount.press("Enter");
+  await page.getByText("Enter a whole number from").waitFor();
+  await amount.fill("0");
+  await amount.press("Enter");
+  await wait(() => !studio.busy && studio.edited["program:0"]?.values);
+  assert.deepEqual(
+    await page.evaluate(() => studio.edited["program:0"].values),
+    [[62, 0, 0]],
+  );
+  assert.match((await drunkLine.textContent())!, /setDrunk\(0\)/);
+  await page.getByText("Original: 2").waitFor();
+  // The keyboard stays on the number, and Escape goes back to the code.
+  await wait(() => document.activeElement?.matches(".value-editor input"));
+  await page.keyboard.press("Escape");
+  await wait(() => document.activeElement?.matches(".code-value"));
+  assert.equal(await page.locator(".value-editor").count(), 0);
+  assert(await hasFocus(drunkButton));
+  await page.keyboard.press("ArrowDown");
+  assert(
+    await hasFocus(
+      page
+        .locator(".event-pseudocode li", { hasText: "disableJump(" })
+        .first()
+        .locator(".code-value")
+        .first(),
+    ),
+  );
+  // Editing stays on in the next script. Changes leads back to the number.
+  await page.evaluate(() => studio.go("program:1"));
+  await page.locator(".code-value").first().waitFor();
+  await click("Changes");
+  await page
+    .locator(".script-edits")
+    .getByRole("button", { name: "setDrunk value 2 → 0" })
+    .click();
+  await wait(
+    () =>
+      studio.tab.id === "program:0" &&
+      document.activeElement?.matches(".value-editor input"),
+  );
+  await click("Properties");
+  // Records are picked by name, from the scenes that load the script.
+  const spawnLine = page
+    .locator(".event-pseudocode li", { hasText: "Birdy" })
+    .first();
+  await spawnLine.locator(".code-value").first().click();
+  const names = page.locator(".value-editor select");
+  const choice = (await names.locator("option").allTextContents()).findIndex(
+    (text) => text.includes("Skeleton hand"),
+  );
+  await names.selectOption({ index: choice });
+  await wait(
+    () => !studio.busy && studio.edited["program:0"].values!.length === 2,
+  );
+  await click("Restore original");
+  await wait(
+    () => !studio.busy && studio.edited["program:0"].values!.length === 1,
+  );
+  await click("Build a mod…");
+  await page.getByText("Ready to build").waitFor();
+  assert.equal(await page.evaluate(() => studio.tab.config), "Scripts");
+  await page.getByText("mod_binary.bin").waitFor();
+  assert(
+    !(await page.evaluate(() =>
+      studio.project!.configs.Release.inputs.includes("program:0"),
+    )),
+  );
+  const scriptMod = await page.evaluate(() => studio.packages.buildPackage());
+  assert.equal(scriptMod, true);
+  await page.getByText("Then: put it in the game").waitFor();
+  await click("Recomp playtest…");
+  await page.getByText("Hungover · Scene 41").last().waitFor();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => studio.go("program:0"));
+  await click("Restore original script");
+  await wait(() => !studio.busy && !studio.edited["program:0"]);
   const restored = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await modeButton("Full mix").waitFor();

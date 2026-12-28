@@ -83,12 +83,18 @@ export interface MeshEdit {
   sha256: string;
   points: number[][];
 }
+export interface ScriptEdit {
+  kind: "script";
+  /** The command's stored offset, the operand's index and its new number. */
+  values: number[][];
+}
 export interface Transform extends Pose {
   scale: number[];
   dimensions: number[];
 }
 type EditFields =
   | keyof MeshEdit
+  | keyof ScriptEdit
   | keyof TextureEdit
   | keyof AudioEdit
   | keyof Transform
@@ -97,6 +103,7 @@ type Only<T> = T & Partial<Record<Exclude<EditFields, keyof T>, never>>;
 // A persisted override belongs to one family only. The asset ID and validation determine which fields are present.
 export type Edit =
   | Only<MeshEdit>
+  | Only<ScriptEdit>
   | Only<TextureEdit>
   | Only<AudioEdit>
   | Only<Partial<Transform>>
@@ -107,6 +114,7 @@ export type Change = {
     | Partial<Transform>
     | Draft
     | MeshEdit
+    | ScriptEdit
     | TextureEdit
     | AudioEdit
     | Config
@@ -384,6 +392,10 @@ export interface Asset extends AudioInfo, Transform {
   title?: string;
   scriptRequests: number[][];
   entrypoints: number[];
+  /** Bytes of memory an event program keeps for its variables. */
+  stateBytes: number;
+  /** Identifies the stored bytes of an event program. */
+  sum: number;
   count: number;
   file: string;
   tracks: number;

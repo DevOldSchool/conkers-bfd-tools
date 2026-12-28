@@ -1,3 +1,4 @@
+import type { ValueEditing } from "../scripts/valueEditing.ts";
 import type { IconName } from "../../components/Icon/Icon.tsx";
 import type { PixelImage } from "../textures/pixelEdits.ts";
 import type { DialogName, PromptName } from "../dialogs/dialogTitles.ts";
@@ -47,6 +48,7 @@ export interface PlaytestSettings {
   isolated: boolean;
   skipIntro: boolean;
   textures: boolean;
+  mods: boolean;
   trace: boolean;
   inspect: boolean;
 }
@@ -156,6 +158,7 @@ export class StudioController {
   place!: { target: string; value: Draft; expected?: Project; tab: Tab };
   timeout?: ReturnType<typeof setTimeout>;
   testTimer?: ReturnType<typeof setTimeout>;
+  valueEditing: ValueEditing | null = null;
   runtime?: PlaytestSettings;
   test?: PlaytestState | null;
   testBuild?: PackageBuild | null;
@@ -287,6 +290,7 @@ export class StudioController {
       data,
       index,
       await readViewerBytes("sequence-bank"),
+      readViewerBytes,
     );
     this.layerStamp = null;
     if (this.project) await this.texturePacks.relinkTexturePacks(this.project);

@@ -8,6 +8,7 @@ import type {
   Change,
   Transaction,
   HistoryEntry,
+  ScriptEdit,
 } from "./types.ts";
 import { validateMesh } from "./models/mesh.ts";
 import { checkAudio, hasAudio } from "./audio/audio-edits.ts";
@@ -18,6 +19,7 @@ import {
 } from "./scenes/placements.ts";
 import { requireThat } from "./catalog.ts";
 import { digest, unbase64, validateTexture } from "./pack/pack.ts";
+import { checkScriptEdit } from "./scripts/eventProgram.ts";
 import { overrideKeys } from "./textures/textureKeys.ts";
 const same = (left: unknown, right: unknown) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
@@ -54,9 +56,11 @@ function checkKeys(value: object, allowed: string[]) {
     "INVALID_INPUT",
   );
 }
-export const profile = (): Config => ({
+/** Holds script edits by default. They cannot go in a texture pack. */
+export const scriptProfile = "Scripts";
+export const profile = (target = "rtz"): Config => ({
   version: "1.0.0",
-  target: "rtz",
+  target,
   dependencies: [],
   inputs: [],
 });
@@ -188,6 +192,10 @@ async function checkEdit(catalog: Catalog, id: string, value: Edit | null) {
   if (value === null) return;
   if (row.kind === "model") return validateMesh(catalog, row, value);
   if (hasAudio(row)) return checkAudio(catalog.audioSource(id), value);
+  if (row.kind === "program") {
+    requireThat(plain(value), "Invalid script edit", "INVALID_INPUT", id);
+    return checkScriptEdit(id, await catalog.program(id), value as ScriptEdit);
+  }
   if (row.kind === "texture") {
     checkKeys(value, [
       "hash",
@@ -450,13 +458,18 @@ export class Session {
         for (const config of Object.values(configs))
           config.inputs = config.inputs.filter((input) => input !== target);
       } else {
-        if (
-          !isDraft(target) &&
-          !edits[target] &&
-          this.catalog.get(target).kind === "texture" &&
-          !configs.Release.inputs.includes(target)
-        )
-          configs.Release.inputs.push(target);
+        if (!isDraft(target) && !edits[target]) {
+          const { kind } = this.catalog.get(target);
+          if (kind === "program") configs[scriptProfile] ??= profile("nrm");
+          const config =
+            kind === "texture"
+              ? configs.Release
+              : kind === "program" && configs[scriptProfile].target === "nrm"
+                ? configs[scriptProfile]
+                : null;
+          if (config && !config.inputs.includes(target))
+            config.inputs.push(target);
+        }
         edits[target] = structuredClone(value);
         authors[target] = author;
       }

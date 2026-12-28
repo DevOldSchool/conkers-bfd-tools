@@ -5,7 +5,6 @@ import {
   type StoredRow,
 } from "../src/studio/scripts/decompileEvents.ts";
 import {
-  readProgram,
   readableProgram,
   type ReadableFunction,
 } from "../src/studio/scripts/pseudocode.ts";
@@ -500,8 +499,6 @@ assert.deepEqual(
   list.flatMap((row) => (row.op === 25 ? [row.handler] : [])),
   ["150A04D8", "15097A8C", "15097A8C"],
 );
-const [direct] = await readProgram({ file: "sample", entrypoints: [32] }, file);
-assert.deepEqual(code(direct), code(read(conditional)[0]));
 
 assert.throws(
   () =>

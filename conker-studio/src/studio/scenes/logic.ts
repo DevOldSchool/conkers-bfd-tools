@@ -1,5 +1,6 @@
 import type { Asset, Catalog } from "../types.ts";
 import { requireThat } from "../catalog.ts";
+import { withValues } from "../scripts/eventProgram.ts";
 import { operationNames } from "../scripts/eventOperations.ts";
 import { nativeHandler } from "../scripts/gameCalls.ts";
 
@@ -188,13 +189,15 @@ type CommandSource = Pick<Asset, "kind" | "id"> &
 export async function commands(
   source: CommandSource,
   read?: (key: string) => Promise<Uint8Array>,
+  /** A project's edit of an event program. */
+  edit?: { values?: number[][] },
 ) {
   let rows: Command[] = [];
   if (source.file) {
     const raw = JSON.parse(new TextDecoder().decode(await read!(source.file)));
     switch (source.kind) {
       case "program":
-        rows = program(raw);
+        rows = program([withValues(raw[0], edit), raw[1]]);
         break;
       case "behavior":
         rows = (raw as [number, number, number[], number[]][]).map(

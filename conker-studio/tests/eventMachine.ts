@@ -216,7 +216,7 @@ function lay(body: Statement[]) {
           const end = { at: -1 };
           const starts = statement.cases.map(() => ({ at: -1 }));
           statement.cases.forEach((item, i) => {
-            for (const value of item.values)
+            for (const { value } of item.values)
               steps.push({
                 kind: "jump",
                 to: starts[i],

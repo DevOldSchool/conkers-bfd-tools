@@ -1,6 +1,6 @@
 import { scoped, existing, output } from "../files.ts";
 import { buildPack, verifyPack } from "../pack.ts";
-import { plan } from "../../src/studio/pack/pack.ts";
+import { packageType, plan } from "../../src/studio/pack/pack.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
 import { text, revision, destination } from "../toolSchemas.ts";
 
@@ -25,13 +25,17 @@ export function registerBuildTools({
     ),
     registerTool(
       "build_verify",
-      "Verify a Studio RTZ in the input directory against the exact revision and configuration without writing or installing",
+      "Verify a Studio RTZ or NRM in the input directory against the exact revision and configuration without writing or installing",
       { ...revision, configuration: text, file: text },
       "read",
       async (input, catalog, signal, progress) => {
         const project = projects.requireRevision(input);
         const data = await existing(
-          await scoped(options.input, input.file, "rtz"),
+          await scoped(
+            options.input,
+            input.file,
+            packageType(project, input.configuration),
+          ),
           192 * 1024 * 1024,
         );
         const result = await verifyPack(
@@ -48,7 +52,7 @@ export function registerBuildTools({
     ),
     registerTool(
       "build_package",
-      "Build and verify the named RTZ. Does not install or save the project.",
+      "Build and verify the named package: an RTZ of textures, or an NRM mod of script edits. Does not install or save the project.",
       { ...revision, configuration: text, ...destination },
       "build",
       async (input, catalog, signal, progress) => {
@@ -68,7 +72,7 @@ export function registerBuildTools({
           ...(await output(
             options,
             input.file,
-            "rtz",
+            packageType(project, input.configuration),
             result.bytes,
             input.overwrite,
             signal,

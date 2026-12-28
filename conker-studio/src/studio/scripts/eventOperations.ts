@@ -55,3 +55,9 @@ export const operationNames: Record<number, string> = {
   29: "Read array element",
   30: "Write array element",
 };
+
+export function operandCount(operation: number) {
+  if (operation in binaryOperators || operation >= 29) return 3;
+  if (operation in unaryOperators || [14, 16, 17].includes(operation)) return 2;
+  return operation === 28 ? 0 : 1;
+}

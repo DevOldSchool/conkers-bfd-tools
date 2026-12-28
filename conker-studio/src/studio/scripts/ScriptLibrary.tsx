@@ -56,7 +56,10 @@ export function ScriptLibrary() {
     >
       <span>
         {row.label}
-        <small>{whereUsed(row)}</small>
+        <small>
+          {whereUsed(row)}
+          {studio.edited[row.id] ? " · Edited" : ""}
+        </small>
       </span>
     </Button>
   );

@@ -109,7 +109,7 @@ export async function createStudioPage(browser: Browser, library: Library) {
             }
             break;
           }
-          case "texture_pack_folder":
+          case "package_folder":
             return "/recomp/conker-recomp-data/texture_packs";
           case "choose_runtime":
             return {
@@ -117,6 +117,7 @@ export async function createStudioPage(browser: Browser, library: Library) {
               digest: "0".repeat(64),
               isolated: false,
               textures: true,
+              mods: true,
               inspect: false,
               skipIntro: false,
               trace: false,

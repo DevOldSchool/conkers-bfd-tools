@@ -9,6 +9,8 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import { requireThat } from "../catalog.ts";
 import { buildPack } from "../pack/desktop-pack.ts";
+import { packageType } from "../pack/pack.ts";
+import { modId } from "../pack/scriptMod.ts";
 
 // A live prop slot need not have the same index as a placement. Only suggest
 // records supported by the captured scene, transform and draw material.
@@ -84,8 +86,11 @@ export async function startTest(
   const project = studio.project!,
     config = build.configuration,
     runtime = studio.runtime;
+  const isMod = packageType(project, config) === "nrm";
   requireThat(
-    !studio.secondary && runtime?.isolated && runtime.textures,
+    !studio.secondary &&
+      runtime?.isolated &&
+      (isMod ? runtime.mods : runtime.textures),
     "Choose a supported runtime in the main window.",
   );
   studio.session!.assert(build.project, build.revision);
@@ -116,6 +121,7 @@ export async function startTest(
         "x-runtime": runtime.digest,
         "x-skip": skip ? "1" : "0",
         "x-trace": trace ? "1" : "0",
+        ...(isMod && { "x-mod": modId(project) }),
       },
     });
     studio.testBuild = build;
