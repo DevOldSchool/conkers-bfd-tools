@@ -11,14 +11,15 @@ import { openValue } from "../scripts/valueEditing.ts";
 export function ScriptEdits({ row, edit }: { row: Asset; edit: ScriptEdit }) {
   const studio = useStudio(),
     { catalog } = studio;
-  const { value: program, error } = useResource(
-    () => catalog.program(row.id),
+  const { value: loaded, error } = useResource(
+    () => Promise.all([catalog.program(row.id), catalog.valueNames(row.id)]),
     [row],
   );
-  const changes = useMemo(
-    () => program && scriptChanges(catalog, row, program, edit),
-    [catalog, row, program, edit],
-  );
+  const changes = useMemo(() => {
+    if (!loaded) return undefined;
+    const [program, values] = loaded;
+    return scriptChanges(catalog, row, program, values, edit);
+  }, [catalog, row, loaded, edit]);
   async function show({ offset, operand }: ScriptChange) {
     if (!studio.panel) openValue(studio, { script: row.id, offset, operand });
     await studio.navigate({ id: row.id });

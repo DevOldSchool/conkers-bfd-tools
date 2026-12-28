@@ -1,4 +1,6 @@
 // Synthetic programs only. No local assets needed.
+import { loadBehaviors } from "../src/studio/scripts/behaviorNames.ts";
+import { valueNames } from "../src/studio/scripts/valueNames.ts";
 import assert from "node:assert/strict";
 import {
   decompile,
@@ -486,6 +488,116 @@ assert.deepEqual(
     parts.map((part) => part.text).join(""),
   ),
 );
+
+// A plain number is named by what it is used for. A behavior is one that the
+// actor's own character has, so it follows a variable to where it was spawned.
+const TABLE = "behaviors";
+for (const row of [
+  { id: "behavior:139", file: TABLE },
+  { id: "model:09-0021-00", label: "09-0021-00" },
+  { id: "model:09-0065-00", label: "Revolver" },
+  { id: "script:1:3", scene: 1, texts: ["oh no !\xbdit's  gonna be\n one"] },
+  { id: "sequence:4", label: "Sequence 4 · WaspChase" },
+  { id: "sequence:5", label: "Sequence 5 · Unknown" },
+  {
+    id: "route:birdy",
+    kind: "route",
+    model: "01-0139-00",
+    table: 139,
+    logical: 4,
+    key: "none",
+  },
+] as Partial<Asset>[])
+  records.set(row.id!, row as Asset);
+const script = { kind: "program", scenes: [1] } as Asset;
+const behaviors = await loadBehaviors({ records, actors }, script, async () =>
+  new TextEncoder().encode(
+    JSON.stringify([
+      [0, 1, [200, 0, 0, 0], [1]],
+      [5, 7, [200, 0, 8, 4], [3]],
+      [10, 98, [1, 0, 0, 0], [4, 5]],
+      [15, 102, [200, 0, 20, 1], [4]],
+      [20, 1, [200, 0, 0, 4], [5]],
+      [25, 7, [200, 0, 0, 4], [6]],
+      [30, 72, [0, 0, 0, 0], [7]],
+    ]),
+  ),
+);
+assert.deepEqual(
+  [...behaviors.get(139)!],
+  [
+    [1, "awake"],
+    [3, "chase"],
+    [4, "follow a path"],
+    [5, "stay, animation 4"],
+    [6, "face a target"],
+    [7, ""],
+  ],
+);
+const values = valueNames({ records, actors }, script, behaviors);
+const act = (
+  subject: Operand,
+  action: number,
+  ...args: number[]
+): [number, ...Operand[]][] => [
+  ...[...args].reverse().map((n): [number, Operand] => [24, value(n)]),
+  [24, value(action)],
+  [24, subject],
+  [25, native(6)],
+];
+const acting = assemble(
+  ENTER,
+  [24, value(ACTORS + 8)],
+  [25, native(3)],
+  [14, state(0), result],
+  ...act(state(0), 20, 3),
+  ...act(state(0), 56, 9),
+  ...act(state(4), 56, 3),
+  ...act(value(ACTORS), 36, 2),
+  ...act(value(ACTORS), 29, 1),
+  ...act(value(ACTORS), 75, 22),
+  ...act(value(ACTORS), 75, 13),
+  ...act(value(ACTORS), 108, 59),
+  ...act(value(ACTORS), 128, 5, 1, 50),
+  ...act(value(0x1003), 1),
+  ...act(value(0xa004), 1),
+  ...act(value(0xa005), 1),
+  END,
+);
+const [named] = readableProgram(acting, {}, [32], nameIn(1), values);
+const nameNotes = notes(named)
+  .slice(1)
+  .map((text) => text.replace(" /* player */", ""));
+assert.deepEqual(nameNotes, [
+  " /* chase */",
+  "",
+  "",
+  " /* hung over */",
+  " /* on */",
+  " /* Revolver */",
+  "",
+  " /* shotgun */",
+  " /* Wasp */",
+  ' /* "oh no! it\'s gonna be one" */',
+  " /* WaspChase */",
+  "",
+]);
+const edits = named.lines.flatMap(({ parts }) =>
+  parts.flatMap(({ edit }) => (edit?.form === "behavior" ? [edit] : [])),
+);
+// Only the character's own behaviors can take the place of one it has.
+assert.deepEqual(
+  edits.map(({ form, value, actors }) =>
+    values.choices(form, value, actors).map((choice) => choice.value),
+  ),
+  [[1, 3, 4, 5, 6, 7], [1, 3, 4, 5, 6, 7], []],
+);
+assert.deepEqual(values.behaviorOwners(3, edits[0].actors), ["Birdy"]);
+assert.deepEqual(values.choices("drunk", 2), [
+  { value: 0, text: "sober" },
+  { value: 1, text: "drunk" },
+  { value: 2, text: "hung over" },
+]);
 
 // The command list names operations and picks a handler by reference class.
 const file = async () =>

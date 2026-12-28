@@ -12,6 +12,7 @@
   label,
   .value-field {
     display: grid;
+    grid-template-columns: 1fr;
     gap: 4px;
     font-size: 12px;
   }

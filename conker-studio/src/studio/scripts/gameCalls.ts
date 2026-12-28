@@ -7,7 +7,16 @@ export type Evidence = "decoded" | "inferred";
 
 /** How a stored argument is shown. Position 0 is the first value after the action. */
 export type ArgumentForm =
-  "number" | "fixed" | "reference" | "keep" | "scene" | "hex";
+  "number" | "fixed" | "reference" | "keep" | "scene" | "hex" | NamedForm;
+/** A plain number that stands for one of a list of things. */
+export type NamedForm =
+  | "behavior"
+  // Looks for a behavior without running it, so any number is safe.
+  | "behaviorKey"
+  | "nearBehavior"
+  | "attachment"
+  | "character"
+  | keyof typeof numberNames;
 
 export interface GameCall {
   name: string;
@@ -15,12 +24,47 @@ export interface GameCall {
   forms?: ArgumentForm[];
   /** The handler ignores which record the reference selects. */
   global?: boolean;
+  /** The reference holds the ID an actor spawns with, not its position. */
+  byId?: boolean;
   /** How to show a number this answer is compared with. */
   answer?: ArgumentForm;
   /** The class of the reference this query returns. */
   refersTo?: number;
 }
 type Calls = Record<number, GameCall>;
+
+const weapons = { 9: "Uzis", 59: "shotgun" };
+/**
+ * What the player can do with the B button. 15065A5C handles each one. The
+ * names come from the clips it plays and the props it adds.
+ */
+const playerActions: Record<number, string> = {
+  0: "none",
+  3: "pee",
+  4: "press B",
+  7: "brick attack",
+  11: "blowtorch",
+  15: "gold chain",
+  21: "flamethrower",
+  22: "rocket launcher",
+  34: "chainsaw",
+  35: "revolver",
+  36: "sniper rifle",
+  40: "press B, stays on",
+  55: "shotgun",
+  56: "Tommy gun",
+  57: "rifle",
+  ...weapons,
+};
+/** Lists of numbers with fixed names, by the form that uses them. */
+export const numberNames = {
+  switch: { 0: "off", 1: "on" },
+  drunk: { 0: "sober", 1: "drunk", 2: "hung over" },
+  weapon: weapons,
+  playerAction: playerActions,
+  // 150642AC handles these.
+  instantAction: { 0: "none", 3: "put on gas mask", 4: "remove gas mask" },
+} satisfies Record<string, Record<number, string>>;
 
 const decoded = (name: string, ...forms: ArgumentForm[]): GameCall => ({
   name,
@@ -47,6 +91,8 @@ export const ACTOR = 2;
 export const SCENE_OBJECT = 3;
 export const ZONE = 4;
 export const EVENT = 5;
+export const CUTSCENE = 1;
+export const MUSIC = 10;
 const ENTRANCE = 13;
 const EFFECT = 14;
 /** No other class handles an action above 27 or a query above 45. */
@@ -82,7 +128,7 @@ const actions: Record<number, Calls> = {
     6: everywhere(inferred("preventSkip")),
   },
   2: {
-    1: decoded("setTaskAttributes", "number", "hex"),
+    1: decoded("setTaskAttributes", "switch", "hex"),
     2: inferred("allowPickUp"),
     3: inferred("preventPickUp"),
     4: inferred("halt"),
@@ -100,26 +146,26 @@ const actions: Record<number, Calls> = {
     17: decoded("setFacing", "fixed"),
     18: inferred("setTargetFacing", "fixed"),
     19: decoded("setImmune"),
-    20: decoded("runBehavior"),
+    20: decoded("runBehavior", "behavior"),
     21: inferred("setPitch", "fixed"),
     22: inferred("setTimeScale", "fixed"),
-    23: decoded("setAttachedEffect"),
+    23: decoded("setAttachedEffect", "switch"),
     24: inferred("setAcceleration"),
     25: inferred("setTargetActor", "reference"),
     26: inferred("setExtraWidth"),
-    27: inferred("hideJoints", "number", "hex"),
+    27: inferred("hideJoints", "switch", "hex"),
     28: inferred("scaleTo", "fixed", "fixed", "fixed"),
-    29: inferred("disableMovement"),
-    30: inferred("keepUpdating"),
+    29: inferred("disableMovement", "switch"),
+    30: inferred("keepUpdating", "switch"),
     31: decoded("setEntrance", "reference"),
     32: decoded("setHealth"),
     33: decoded("setPlayerRecord"),
     34: decoded("setDecimals", "fixed", "fixed", "fixed"),
     35: decoded("setValues", "keep", "keep", "keep"),
-    36: inferred("setDrunk"),
+    36: inferred("setDrunk", "drunk"),
     37: inferred("setDrunkTime"),
-    38: inferred("setSecondPadAction"),
-    39: inferred("setPadAction"),
+    38: inferred("setSecondPadAction", "playerAction"),
+    39: inferred("setPadAction", "playerAction"),
     41: inferred("setScriptValue"),
     42: inferred("hit", "hex"),
     43: inferred("hit", "hex"),
@@ -131,29 +177,29 @@ const actions: Record<number, Calls> = {
     50: inferred("setLastHitBy"),
     51: everywhere(inferred("setTimeScalePreset", "number", "fixed")),
     52: decoded("placeBehindCamera"),
-    53: inferred("runBehaviorOnce"),
-    54: inferred("setBreathesUnderwater", "number", "hex"),
+    53: inferred("runBehaviorOnce", "behavior"),
+    54: inferred("setBreathesUnderwater", "switch", "hex"),
     55: inferred("stayInZone"),
-    56: decoded("setBehavior"),
+    56: decoded("setBehavior", "behavior"),
     57: inferred("setPathStep"),
     58: decoded("setScale", "fixed"),
     59: decoded("setWalkAttributes", "hex"),
-    60: decoded("setInjured"),
+    60: decoded("setInjured", "switch"),
     61: inferred("changeHiddenParts", "number", "hex"),
     63: decoded("disableJump"),
-    64: decoded("setNoShoveFlags", "number", "hex"),
+    64: decoded("setNoShoveFlags", "switch", "hex"),
     65: inferred("setFallStart"),
     66: inferred("setAnimationRate", "hex"),
     67: decoded("movePathPoint"),
     68: decoded("movePathPointTo"),
-    69: decoded("setInstantContext"),
-    70: inferred("setNearBehavior"),
+    69: decoded("setInstantContext", "instantAction"),
+    70: inferred("setNearBehavior", "nearBehavior"),
     71: decoded("setPlayerValue1B"),
     72: inferred("startAttackMove"),
     73: decoded("selectModel"),
     74: decoded("setDefaultExpression"),
-    75: decoded("addAttachment"),
-    76: decoded("removeAttachment"),
+    75: decoded("addAttachment", "attachment"),
+    76: decoded("removeAttachment", "attachment"),
     77: decoded("setAttachmentValue"),
     78: inferred("attachTo"),
     79: decoded("setId"),
@@ -183,9 +229,9 @@ const actions: Record<number, Calls> = {
     104: inferred("setDrawDistance"),
     105: everywhere(inferred("addIdleFlags", "hex")),
     106: inferred("skipVisibilityCheck"),
-    107: decoded("setFlags101", "number", "hex"),
-    108: decoded("giveWeapon"),
-    109: decoded("takeWeapon"),
+    107: decoded("setFlags101", "switch", "hex"),
+    108: decoded("giveWeapon", "weapon"),
+    109: decoded("takeWeapon", "weapon"),
     110: decoded("setBlink"),
     111: decoded("setTexture"),
     112: decoded("setPlayerFlags128", "hex"),
@@ -193,18 +239,18 @@ const actions: Record<number, Calls> = {
     114: inferred("setTargetSlot"),
     115: decoded("setInteractionState"),
     116: inferred("setJumpStage"),
-    117: decoded("setFlags2F8", "number", "hex"),
+    117: decoded("setFlags2F8", "switch", "hex"),
     118: inferred("setAmmo"),
     119: everywhere(inferred("setLookPoint")),
     120: decoded("applyEffect", "number", "reference"),
-    121: inferred("setMatrixPhysics"),
+    121: inferred("setMatrixPhysics", "switch"),
     122: inferred("pickUp"),
     123: inferred("setPickupReach"),
     124: inferred("setArrivalDistance"),
     125: inferred("setRadarTeam"),
-    126: inferred("setAlternateAction"),
+    126: inferred("setAlternateAction", "playerAction"),
     127: decoded("setSpawnFlags", "hex"),
-    128: inferred("respawnAs"),
+    128: inferred("respawnAs", "character"),
     129: inferred("setTouchedSlot"),
     130: inferred("respawn"),
     131: decoded("setValue238"),
@@ -259,7 +305,7 @@ const actions: Record<number, Calls> = {
     6: decoded("start"),
     7: everywhere(decoded("changeScene", "scene", "reference")),
     8: everywhere(inferred("sendPlayerTo", "scene", "reference")),
-    9: everywhere(decoded("setActionKnown")),
+    9: everywhere(decoded("setActionKnown", "switch")),
     10: everywhere(inferred("finishLevel")),
     11: inferred("completeAndFinishLevel"),
     13: everywhere(inferred("skipFadeIn")),
@@ -370,7 +416,7 @@ const queries: Record<number, Calls> = {
     5: everywhere(inferred("cutsceneWasSkipped")),
   },
   2: {
-    145: decoded("behavior"),
+    145: answers("behaviorKey", decoded("behavior")),
     146: inferred("behaviorTimer"),
     147: decoded("health"),
     148: inferred("isBeingCarried"),
@@ -385,7 +431,7 @@ const queries: Record<number, Calls> = {
     157: answers("fixed", inferred("angleToPoint")),
     159: inferred("timeScale"),
     160: inferred("movementMode"),
-    161: inferred("nearBehavior"),
+    161: answers("behaviorKey", inferred("nearBehavior")),
     162: inferred("hasSlammed"),
     163: answers("hex", decoded("taskAttribute40")),
     164: inferred("facingAngle"),
@@ -393,14 +439,14 @@ const queries: Record<number, Calls> = {
     166: decoded("isHighAboveGround"),
     167: refersTo(ENTRANCE, inferred("entrance")),
     168: decoded("isStunned"),
-    170: inferred("currentAction"),
+    170: answers("playerAction", inferred("currentAction")),
     172: refersTo(
       4,
       decoded("zoneContaining", "reference", "reference", "reference"),
     ),
     173: inferred("scriptValue"),
     174: decoded("speed"),
-    175: inferred("drunk"),
+    175: answers("drunk", inferred("drunk")),
     176: decoded("isMissing"),
     177: inferred("isGone"),
     178: decoded("value"),
@@ -408,7 +454,7 @@ const queries: Record<number, Calls> = {
     180: inferred("lastHitBy"),
     181: inferred("stateOfLastHitter"),
     182: answers("hex", inferred("takeLastAttacker")),
-    183: decoded("slotOfId"),
+    183: { ...decoded("slotOfId"), byId: true },
     184: inferred("lookYaw"),
     185: decoded("pathPointXZ"),
     186: decoded("pathPointY"),
@@ -436,7 +482,7 @@ const queries: Record<number, Calls> = {
     209: inferred("takeRespawned"),
     210: inferred("takePlaced"),
     211: inferred("weaponKind"),
-    212: inferred("currentActionOrNone"),
+    212: answers("playerAction", inferred("currentActionOrNone")),
     213: everywhere(inferred("isFreeForAll")),
     214: everywhere(inferred("isMatchOver")),
     215: inferred("isFallingFar"),
@@ -454,7 +500,7 @@ const queries: Record<number, Calls> = {
     227: everywhere(inferred("deathKind")),
     228: everywhere(inferred("isRespawning")),
     229: inferred("touchedSlot"),
-    230: inferred("takeTouchedByModel"),
+    230: inferred("takeTouchedByModel", "character"),
     231: inferred("pathPointNearest", "reference"),
     232: decoded("animation"),
     233: decoded("playerValue51"),

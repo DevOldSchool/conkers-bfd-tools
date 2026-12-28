@@ -2116,7 +2116,14 @@ try {
   const amount = page.getByRole("spinbutton", { name: "setDrunk value" });
   const hasFocus = (locator: typeof amount) =>
     locator.evaluate((element) => element === document.activeElement);
-  assert(await hasFocus(amount));
+  // A number with named choices starts on their list.
+  const amounts = page.locator(".value-editor select");
+  assert(await hasFocus(amounts));
+  assert.deepEqual(await amounts.locator("option").allTextContents(), [
+    "0 · sober",
+    "1 · drunk",
+    "2 · hung over",
+  ]);
   await amount.fill("3000000000");
   await amount.press("Enter");
   await page.getByText("Enter a whole number from").waitFor();
@@ -2127,8 +2134,11 @@ try {
     await page.evaluate(() => studio.edited["program:0"].values),
     [[62, 0, 0]],
   );
-  assert.match((await drunkLine.textContent())!, /setDrunk\(0\)/);
-  await page.getByText("Original: 2").waitFor();
+  assert.match(
+    (await drunkLine.textContent())!,
+    /setDrunk\(0 \/\* sober \*\/\)/,
+  );
+  await page.getByText("Original: 2 · hung over").waitFor();
   // The keyboard stays on the number, and Escape goes back to the code.
   await wait(() => document.activeElement?.matches(".value-editor input"));
   await page.keyboard.press("Escape");
@@ -2151,12 +2161,12 @@ try {
   await click("Changes");
   await page
     .locator(".script-edits")
-    .getByRole("button", { name: "setDrunk value 2 → 0" })
+    .getByRole("button", { name: "setDrunk value 2 hung over → 0 sober" })
     .click();
   await wait(
     () =>
       studio.tab.id === "program:0" &&
-      document.activeElement?.matches(".value-editor input"),
+      document.activeElement?.matches(".value-editor select"),
   );
   await click("Properties");
   // Records are picked by name, from the scenes that load the script.
@@ -2176,6 +2186,28 @@ try {
   await wait(
     () => !studio.busy && studio.edited["program:0"].values!.length === 1,
   );
+  // Only the behaviors an actor has are offered. Another one stops the game.
+  await page.evaluate(() => studio.go("program:3"));
+  const behaviorLine = page
+    .locator(".event-pseudocode li", { hasText: "runBehavior(1 /* awake */)" })
+    .first();
+  await behaviorLine.locator(".code-value").last().click();
+  assert.deepEqual(await amounts.locator("option").allTextContents(), [
+    "1 · awake",
+    "2 · asleep",
+  ]);
+  const behaviorNumber = page.getByRole("spinbutton", {
+    name: "runBehavior value",
+  });
+  await behaviorNumber.fill("5");
+  await behaviorNumber.press("Enter");
+  await page
+    .getByText("Birdy has no behavior 5. The game would freeze")
+    .waitFor();
+  assert(!(await page.evaluate(() => studio.edited["program:3"])));
+  await behaviorNumber.press("Escape");
+  await click("Close");
+  await page.evaluate(() => studio.go("program:0"));
   await click("Build a mod…");
   await page.getByText("Ready to build").waitFor();
   assert.equal(await page.evaluate(() => studio.tab.config), "Scripts");

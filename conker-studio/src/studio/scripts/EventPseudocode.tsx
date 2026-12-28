@@ -171,10 +171,11 @@ export function EventPseudocode({
         operand: place.operand,
       },
     );
-  const { value: program, error } = useResource(
-    () => catalog.program(row.id),
+  const { value: loaded, error } = useResource(
+    () => Promise.all([catalog.program(row.id), catalog.valueNames(row.id)]),
     [row],
   );
+  const [program, values] = loaded ?? [];
   const functions = useMemo(
     () =>
       program &&
@@ -183,8 +184,9 @@ export function EventPseudocode({
         program.strings,
         row.entrypoints,
         referenceNames(catalog, row),
+        values,
       ),
-    [program, edit, catalog, row],
+    [program, values, edit, catalog, row],
   );
   const isReady = !!functions;
   // Each request is a new object, so asking for an open number shows it again.
@@ -214,7 +216,7 @@ export function EventPseudocode({
     );
   }
   if (error) return <p className="warning-message">{error}</p>;
-  if (!program || !functions) return <p>Reading program…</p>;
+  if (!program || !values || !functions) return <p>Reading program…</p>;
   const changed = new Set(
     edit?.values?.map(([offset, operand]) => offset + ":" + operand),
   );
@@ -297,6 +299,7 @@ export function EventPseudocode({
                         key={placeOf(chosen)}
                         row={row}
                         program={program}
+                        values={values}
                         item={chosen}
                         onClose={close}
                       />

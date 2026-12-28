@@ -1,7 +1,14 @@
 import type { Asset, Catalog } from "../types.ts";
 import { sceneName } from "../catalog.ts";
 import { triggerKindLabel } from "../scenes/triggerKinds.ts";
-import { ACTOR, EVENT, SCENE_OBJECT, ZONE } from "./gameCalls.ts";
+import {
+  ACTOR,
+  CUTSCENE,
+  EVENT,
+  MUSIC,
+  SCENE_OBJECT,
+  ZONE,
+} from "./gameCalls.ts";
 import { scriptScenes } from "./scriptScenes.ts";
 
 export interface ReferenceName {
@@ -21,7 +28,29 @@ export type ReferenceNames = (
   spawning?: boolean,
 ) => ReferenceName[];
 
-const NO_MODEL = 255;
+/** Stored for an actor that has no model. */
+export const NO_MODEL = 255;
+const MAX_SPEECH = 32;
+
+export function recordTitle(records: Catalog["records"], id: string) {
+  const record = records.get(id);
+  return record && (record.review?.name || record.label);
+}
+/** The first words spoken in a cutscene, without the game's control symbols. */
+function firstWords(texts: string[] = []) {
+  const words = texts
+    .join(" ")
+    .replace(/[^\x20-\x7e]+/g, " ")
+    .replace(/\s+(?=[.,!?])/g, "")
+    .trim()
+    .split(/\s+/);
+  let text = words[0];
+  for (const word of words.slice(1)) {
+    if (text.length + word.length >= MAX_SPEECH) return `"${text}…"`;
+    text += " " + word;
+  }
+  return text && `"${text}"`;
+}
 
 /** The game takes the first object with an ID and never looks for 0. */
 function sceneObjects({ records }: Pick<Catalog, "records">, scenes: number[]) {
@@ -48,10 +77,7 @@ export function referenceNames(
 ): ReferenceNames {
   const scenes = scriptScenes(script);
   const { records, actors } = catalog;
-  const title = (id: string) => {
-    const record = records.get(id);
-    return record && (record.review?.name || record.label);
-  };
+  const title = (id: string) => recordTitle(records, id);
   const objects = sceneObjects(catalog, scenes);
 
   function actor(scene: number, index: number, spawning?: boolean) {
@@ -78,6 +104,11 @@ export function referenceNames(
     spawning?: boolean,
   ): Omit<ReferenceName, "scenes"> | undefined {
     if (kind === ACTOR) return actor(scene, index, spawning);
+    if (kind === CUTSCENE) {
+      const script = records.get(["script", scene, index].join(":"));
+      const text = script && (script.review?.name || firstWords(script.texts));
+      return text ? { text, asset: script.id } : undefined;
+    }
     if (kind === ZONE) {
       const zone = records.get(["trigger", scene, index].join(":"));
       return (
@@ -101,6 +132,14 @@ export function referenceNames(
       const event = records.get("program:" + index);
       return event?.title
         ? [{ text: event.title, asset: event.id, scenes: [] }]
+        : [];
+    }
+    if (kind === MUSIC) {
+      const id = "sequence:" + index;
+      // Its label is its number, then a listening name.
+      const text = title(id)?.replace(/^Sequence \d+ · /, "");
+      return text && text !== "Unknown"
+        ? [{ text, asset: id, scenes: [] }]
         : [];
     }
     const names = new Map<string, ReferenceName>();
@@ -135,7 +174,14 @@ export function referenceChoices(
   if (kind === EVENT)
     for (const row of records.values())
       if (row.kind === "program") numbers.add(row.native);
+  if (kind === MUSIC)
+    for (const row of records.values())
+      if (row.kind === "sequence") numbers.add(row.native);
   for (const scene of scenes) {
+    if (kind === CUTSCENE)
+      for (const row of records.values())
+        if (row.kind === "script" && row.scene === scene)
+          numbers.add(row.native);
     if (kind === ACTOR)
       (actors[scene] ?? []).forEach(({ id }, position) =>
         numbers.add(spawning ? id : position),

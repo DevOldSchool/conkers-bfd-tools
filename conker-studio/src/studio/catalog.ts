@@ -18,6 +18,8 @@ import { motionInfo } from "../models/animationNames.ts";
 // Descriptive listening labels from the MIT US decomp audio sequence map.
 import sequenceNames from "./audio/sequenceNames.json" with { type: "json" };
 // Event names from the same decomp. Its source is a list in the debug build.
+import { loadBehaviors } from "./scripts/behaviorNames.ts";
+import { valueNames } from "./scripts/valueNames.ts";
 import { loadProgram } from "./scripts/eventProgram.ts";
 import eventNames from "./scripts/eventNames.json" with { type: "json" };
 export const spaces = [
@@ -780,6 +782,13 @@ export function createCatalog(
     requireThat(read, "This catalog cannot read scripts");
     return loadProgram(row, read);
   }
+  /** Names the plain numbers of an event program. */
+  async function valueNamesFor(id: string) {
+    const row = get(id);
+    requireThat(read, "This catalog cannot read scripts");
+    const scene = { records, actors: index.actors };
+    return valueNames(scene, row, await loadBehaviors(scene, row, read));
+  }
   const catalog = {
     source: index.source,
     levelFaces: index.level_faces ?? {},
@@ -798,6 +807,7 @@ export function createCatalog(
     syncDrafts,
     audioSource,
     program,
+    valueNames: valueNamesFor,
     instruments,
     data,
   };

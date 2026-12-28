@@ -190,10 +190,14 @@ assert.deepEqual(
 
 // Each edited number is listed by its use, with its old and new value.
 assert.deepEqual(
-  scriptChanges(catalog, catalog.get("program:7"), program, wide).map(
-    ({ title, before, after }) => [title, before, after],
-  ),
-  [["setDrunk value", "2", "100000"]],
+  scriptChanges(
+    catalog,
+    catalog.get("program:7"),
+    program,
+    await catalog.valueNames("program:7"),
+    wide,
+  ).map(({ title, before, after }) => [title, before, after]),
+  [["setDrunk value", "2 hung over", "100000"]],
 );
 
 // The first edit makes a configuration that can hold scripts.

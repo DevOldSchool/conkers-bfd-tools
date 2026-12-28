@@ -18,7 +18,16 @@ import {
   type Evidence,
 } from "./gameCalls.ts";
 import type { ValuePlace } from "./eventProgram.ts";
-import { nameScenes, type ReferenceNames } from "./referenceNames.ts";
+import {
+  nameScenes,
+  type ReferenceName,
+  type ReferenceNames,
+} from "./referenceNames.ts";
+import {
+  isNamedForm,
+  type ActorSource,
+  type ValueNames,
+} from "./valueNames.ts";
 
 export type NameEvidence = Evidence | "unknown";
 /** A stored number that a script edit can replace. */
@@ -27,6 +36,8 @@ export interface EditableValue extends ValuePlace {
   form?: ArgumentForm;
   /** Set when the number asks for a new record. Actors are spawned by ID. */
   spawning?: boolean;
+  /** The actors a behavior is for. */
+  actors?: ActorSource[];
   /** What the script uses the number for, such as the call it is given to. */
   use?: string;
   /** Set when a wrong number can break the script, such as a loop's limit. */
@@ -348,8 +359,77 @@ function referenceKinds(functions: EventFunction[]) {
   }
   for (const key of new Set([...sources.keys(), ...usedAsActor]))
     known.set(key, slotClass(key, new Set()) ?? undefined);
-  return (scope: string, value: Expression) =>
-    classOf(scope, value, new Set()) ?? undefined;
+  /** How each actor a value can hold was chosen. Undefined when unclear. */
+  function actorsOf(
+    scope: string,
+    value: Expression,
+    path: Set<unknown> = new Set(),
+  ): ActorSource[] | undefined {
+    const all = (list: [string, Expression][], key: unknown) => {
+      const next = new Set(path).add(key);
+      const found = list.map(([from, item]) => actorsOf(from, item, next));
+      return found.length && found.every((item) => item !== undefined)
+        ? found.flat()
+        : undefined;
+    };
+    switch (value.kind) {
+      case "number":
+        return referenceClass(value.value) === ACTOR && value.value <= 0xffff
+          ? [{ index: value.value & 0xfff, spawning: false }]
+          : // Anything else marks an empty variable.
+            [];
+      case "call": {
+        const [first] = value.args;
+        if (value.target != null) {
+          const key = "return:" + value.target;
+          return path.has(key) ? [] : all(sources.get(key) ?? [], key);
+        }
+        const operation = value.args[1];
+        const isById =
+          value.native === CREATE ||
+          (value.native === QUERY &&
+            operation?.kind === "number" &&
+            gameCall(QUERY, ACTOR, operation.value)?.byId);
+        return isById && first
+          ? actorsOf(scope, first, path)?.map(({ index }) => ({
+              index,
+              spawning: true,
+            }))
+          : undefined;
+      }
+      case "binary": {
+        // An actor's class is added to its position to make a reference.
+        const { operator, left, right } = value;
+        return ["|", "+"].includes(operator) &&
+          right.kind === "number" &&
+          right.value === ACTOR << 12
+          ? actorsOf(scope, left, path)
+          : undefined;
+      }
+      case "local":
+      case "state":
+      case "element": {
+        const key = slot(scope, value)!;
+        if (path.has(value) || path.has(key)) return [];
+        const values = held.get(value);
+        return (
+          (values &&
+            all(
+              values.map((item) => [scope, item]),
+              value,
+            )) ??
+          all(sources.get(key) ?? [], key)
+        );
+      }
+      default:
+        return undefined;
+    }
+  }
+  return {
+    kindOf: (scope: string, value: Expression) =>
+      classOf(scope, value, new Set()) ?? undefined,
+    actorsOf: (scope: string, value: Expression) => actorsOf(scope, value),
+  };
 }
 
 function visitStatements(
@@ -377,9 +457,10 @@ export function readableProgram(
   strings: Record<number, string>,
   entrypoints: number[],
   names: ReferenceNames = () => [],
+  values?: ValueNames,
 ): ReadableFunction[] {
   const functions = decompile(rows, entrypoints);
-  const kindOf = referenceKinds(functions);
+  const { kindOf, actorsOf } = referenceKinds(functions);
   // A switch on one of these picks what the script does next.
   const switched = new Set<string>();
   const variable = (scope: string, value: Expression) =>
@@ -401,19 +482,19 @@ export function readableProgram(
     const lines: CodeLine[] = [];
 
     /** What a reference stands for, such as a character. Empty if unknown. */
-    const notes = (value: number, spawning?: boolean): CodePart[] =>
-      names(referenceClass(value), value & 0xfff, spawning).flatMap(
-        (name, i, all) => [
-          { text: i ? " or " : " /* ", note: true },
-          {
-            text: name.text,
-            note: true,
-            asset: name.asset,
-            scenes: nameScenes(name),
-          },
-          ...(i === all.length - 1 ? [{ text: " */", note: true }] : []),
-        ],
-      );
+    const notes = (value: number, spawning?: boolean) =>
+      comment(names(referenceClass(value), value & 0xfff, spawning));
+    const comment = (list: ReferenceName[]): CodePart[] =>
+      list.flatMap((name, i, all) => [
+        { text: i ? " or " : " /* ", note: true },
+        {
+          text: name.text,
+          note: true,
+          asset: name.asset,
+          scenes: nameScenes(name),
+        },
+        ...(i === all.length - 1 ? [{ text: " */", note: true }] : []),
+      ]);
     const editable = (
       { value, place }: NumberExpression,
       form?: ArgumentForm,
@@ -421,15 +502,18 @@ export function readableProgram(
     ): Pick<CodePart, "edit"> | undefined =>
       place && { edit: { ...place, value, form, spawning } };
     /** `actor(3)`, or null when the number holds no reference. */
-    function reference(stored: NumberExpression): CodePart[] | null {
+    function reference(
+      stored: NumberExpression,
+      spawning?: boolean,
+    ): CodePart[] | null {
       const { value } = stored;
       if (value < 0x1000 || value > 0xffff) return null;
       const kind = referenceClass(value),
         index = value & 0xfff;
       const name = referenceClasses[kind];
       const start = (name ?? "class" + kind) + "(";
-      const known = notes(value),
-        edit = editable(stored, "reference");
+      const known = notes(value, spawning),
+        edit = editable(stored, "reference", spawning);
       if (known.length)
         return [
           plain(start),
@@ -446,9 +530,21 @@ export function readableProgram(
         },
       ];
     }
-    function number(stored: NumberExpression, form?: ArgumentForm): CodePart[] {
+    function number(
+      stored: NumberExpression,
+      form?: ArgumentForm,
+      actors?: ActorSource[],
+    ): CodePart[] {
       const { value } = stored,
         edit = editable(stored, form);
+      if (isNamedForm(form))
+        return [
+          {
+            text: String(value),
+            ...(edit && { edit: { ...edit.edit!, actors } }),
+          },
+          ...comment(values?.names(form, value, actors) ?? []),
+        ];
       if (form && keepValues[form] === value)
         return [{ text: "keep", ...edit }];
       if (form === "fixed")
@@ -468,13 +564,14 @@ export function readableProgram(
       values: Expression[],
       forms: ArgumentForm[] = [],
       before = 0,
+      actors?: ActorSource[],
     ) =>
       values.flatMap((value, i) => {
         const total = before + values.length;
         return [
           ...(i ? [plain(", ")] : []),
           ...describe(
-            print(value, forms[i]),
+            print(value, forms[i], 0, actors),
             name +
               " value" +
               (total > 1 ? ` ${before + i + 1} of ${total}` : ""),
@@ -542,7 +639,7 @@ export function readableProgram(
           : "inferred"
         : "unknown";
       const target =
-        (subject.kind === "number" && reference(subject)) ||
+        (subject.kind === "number" && reference(subject, known?.byId)) ||
         print(subject, "reference", acts || !known ? 11 : 0);
       if (!acts) {
         if (!known) {
@@ -575,7 +672,11 @@ export function readableProgram(
           ...(known.global && literal
             ? []
             : [...describe(target, known.name), plain(".")]),
-          ...named(known.name, evidence, list(known.name, rest, known.forms)),
+          ...named(
+            known.name,
+            evidence,
+            list(known.name, rest, known.forms, 0, actorsOf(scope, subject)),
+          ),
         ];
       const verb = (native === QUERY ? "query" : "action") + (number ?? "");
       return [
@@ -590,18 +691,31 @@ export function readableProgram(
     }
 
     /** A number beside a query is shown the way its answer is stored. */
-    const answerForm = (operator: string, other: Expression) =>
-      other.kind === "call" && !["*", "/", "%", "<<", ">>"].includes(operator)
-        ? resolve(other)?.known?.answer
+    function answerForm(operator: string, other: Expression) {
+      if (
+        other.kind !== "call" ||
+        ["*", "/", "%", "<<", ">>"].includes(operator)
+      )
+        return undefined;
+      const form = resolve(other)?.known?.answer;
+      // Only a whole answer has a name.
+      return isNamedForm(form) && !["==", "!="].includes(operator)
+        ? undefined
+        : form;
+    }
+    const answerActors = (other: Expression) =>
+      other.kind === "call" && other.args.length
+        ? actorsOf(scope, other.args[0])
         : undefined;
     function print(
       value: Expression,
       form?: ArgumentForm,
       within = 0,
+      actors?: ActorSource[],
     ): CodePart[] {
       switch (value.kind) {
         case "number":
-          return number(value, form);
+          return number(value, form, actors);
         case "text":
           return [plain(JSON.stringify(strings[value.address] ?? ""))];
         case "local":
@@ -633,13 +747,21 @@ export function readableProgram(
         case "binary": {
           const level = precedence[value.operator];
           const { left, right } = value;
+          // Part of a sum is not the number that a name belongs to.
+          const outer = isNamedForm(form) ? undefined : form;
           const parts = [
-            ...print(left, form ?? answerForm(value.operator, right), level),
+            ...print(
+              left,
+              outer ?? answerForm(value.operator, right),
+              level,
+              answerActors(right),
+            ),
             plain(" " + value.operator + " "),
             ...print(
               right,
-              form ?? answerForm(value.operator, left),
+              outer ?? answerForm(value.operator, left),
               level + 1,
+              answerActors(left),
             ),
           ];
           return level < within ? [plain("("), ...parts, plain(")")] : parts;
@@ -748,7 +870,16 @@ export function readableProgram(
             for (const item of statement.cases) {
               const names = item.values.flatMap((value, i) => [
                 plain((i ? " " : "") + "case "),
-                ...describe(print(value), "Case", true),
+                ...describe(
+                  print(
+                    value,
+                    answerForm("==", statement.value),
+                    0,
+                    answerActors(statement.value),
+                  ),
+                  "Case",
+                  true,
+                ),
                 plain(":"),
               ]);
               if (item.otherwise)

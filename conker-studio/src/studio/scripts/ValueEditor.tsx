@@ -17,6 +17,11 @@ import {
   type EditableValue,
 } from "./pseudocode.ts";
 import { referenceChoices } from "./referenceNames.ts";
+import {
+  DEFAULT_BEHAVIORS,
+  runsBehavior,
+  type ValueNames,
+} from "./valueNames.ts";
 
 const MAX_INDEX = 0xfff;
 
@@ -34,11 +39,13 @@ function storedValue(shown: number, { form, value }: EditableValue) {
 export function ValueEditor({
   row,
   program,
+  values,
   item,
   onClose,
 }: {
   row: Asset;
   program: StoredProgram;
+  values: ValueNames;
   /** The number as the project has it now. */
   item: EditableValue;
   onClose: () => void;
@@ -69,7 +76,8 @@ export function ValueEditor({
             referenceClass(item.value),
             item.spawning,
           )
-        : [];
+        : values.choices(form, original, item.actors);
+  const isBehavior = runsBehavior(form);
   const nameOf = (value: number | null) =>
     choices.find((choice) => choice.value === value)?.text;
   // A scene's name already ends with its number.
@@ -78,6 +86,16 @@ export function ValueEditor({
   const originalShown = shownValue(original, form);
 
   function problem(shown: number) {
+    if (
+      isBehavior &&
+      choices.length &&
+      shown !== original &&
+      !DEFAULT_BEHAVIORS.includes(shown) &&
+      !choices.some((choice) => choice.value === shown)
+    ) {
+      const owners = values.behaviorOwners(original, item.actors);
+      return `${owners.join(" or ")} has no behavior ${shown}. The game would freeze. Choose one from the list.`;
+    }
     if (
       form === "reference" &&
       !(Number.isInteger(shown) && shown >= 0 && shown <= MAX_INDEX)
@@ -172,6 +190,12 @@ export function ValueEditor({
           ? "keep"
           : labelled(originalShown, nameOf(originalShown))}
       </small>
+      {isBehavior && !choices.length && (
+        <p className="warning-message">
+          Studio cannot tell which behaviors this actor has. The game freezes if
+          it does not have the one you enter.
+        </p>
+      )}
       {item.isControl && (
         <p className="warning-message">
           This number controls how the script runs. A wrong one can stop the

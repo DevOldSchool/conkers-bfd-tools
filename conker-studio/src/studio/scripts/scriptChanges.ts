@@ -13,6 +13,7 @@ import {
   type CodePart,
 } from "./pseudocode.ts";
 import { referenceNames } from "./referenceNames.ts";
+import type { ValueNames } from "./valueNames.ts";
 
 export interface ScriptChange extends ValuePlace {
   title: string;
@@ -26,6 +27,7 @@ export function scriptChanges(
   catalog: Pick<Catalog, "records" | "actors">,
   script: Asset,
   program: StoredProgram,
+  values: ValueNames,
   edit: Pick<ScriptEdit, "values">,
 ): ScriptChange[] {
   const names = referenceNames(catalog, script);
@@ -36,6 +38,7 @@ export function scriptChanges(
       program.strings,
       script.entrypoints,
       names,
+      values,
     ))
       for (const part of lines.flatMap((line) => line.parts))
         if (part.edit) parts.set(placeKey(part.edit), part);
@@ -43,11 +46,12 @@ export function scriptChanges(
   }
   function describe({ text, edit }: CodePart) {
     if (edit?.form === "scene") return sceneName(edit.value);
-    if (edit?.form !== "reference") return text;
-    const name = names(
-      referenceClass(edit.value),
-      edit.value & 0xfff,
-      edit.spawning,
+    if (!edit) return text;
+    const { form, value, spawning, actors } = edit;
+    const name = (
+      form === "reference"
+        ? names(referenceClass(value), value & 0xfff, spawning)
+        : values.names(form, value, actors)
     )
       .map((item) => item.text)
       .join(" or ");
