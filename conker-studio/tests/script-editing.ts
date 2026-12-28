@@ -9,7 +9,7 @@ import {
   plan,
   verifyPack,
 } from "../src/studio/pack/pack.ts";
-import { modId } from "../src/studio/pack/scriptMod.ts";
+import { buildScriptMod, modId } from "../src/studio/pack/scriptMod.ts";
 import {
   Session,
   createProject,
@@ -21,6 +21,7 @@ import {
   withValues,
   type StoredProgram,
 } from "../src/studio/scripts/eventProgram.ts";
+import loaders from "../src/studio/pack/scriptLoader.json" with { type: "json" };
 import { readableProgram } from "../src/studio/scripts/pseudocode.ts";
 import { scriptChanges } from "../src/studio/scripts/scriptChanges.ts";
 import type { Change, NativeIndex, ScriptEdit } from "../src/studio/types.ts";
@@ -233,6 +234,27 @@ const manifest = JSON.parse(
 );
 assert.equal(manifest.id, "studio_tr_s_drunk_1");
 assert.equal(manifest.version, "1.0.0");
+
+// A playtest makes the same edits and also names the event to open. A package
+// to share cannot do that.
+const playtest = await buildScriptMod(
+  catalog,
+  session.current,
+  plan(catalog, session.current, "Scripts"),
+  undefined,
+  undefined,
+  0,
+);
+assert.deepEqual(load(playtest.bytes, 7, original), widened);
+const endOfEdits = (mod: Uint8Array) => {
+  const code = Buffer.from(unzipSync(mod)["mod_binary.bin"]);
+  return code.subarray(code.indexOf("CST1") + 8 + loaders.editBytes);
+};
+assert.equal(endOfEdits(playtest.bytes).readUInt32BE(), 1);
+assert.deepEqual(
+  endOfEdits(build.bytes),
+  Buffer.from(loaders.mod.after, "base64"),
+);
 
 // Texture packs and script mods stay apart.
 const { configs } = session.current;

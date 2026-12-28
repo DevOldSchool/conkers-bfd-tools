@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { isEditingValues, setEditingValues } from "./valueEditing.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 import { EventPseudocode } from "./EventPseudocode.tsx";
+import { canTest, TestStatus, TryButtons } from "./ScriptTest.tsx";
 import { commands, observedBranches } from "../scenes/logic.ts";
 
 const views = ["Pseudocode", "Stored commands"] as const;
@@ -22,7 +23,8 @@ const hex = (value: number) => "0x" + value.toString(16).toUpperCase();
 function EditControls({ row }: { row: Asset }) {
   const studio = useStudio(),
     isEditing = isEditingValues(studio),
-    count = studio.edited[row.id]?.values?.length ?? 0;
+    count = studio.edited[row.id]?.values?.length ?? 0,
+    isTestable = canTest(studio, row);
   async function start() {
     if ((await studio.projects.ensureWritableProject()) && !studio.readOnly)
       setEditingValues(studio, true);
@@ -47,33 +49,33 @@ function EditControls({ row }: { row: Asset }) {
         >
           {isEditing ? "Done editing" : "Edit values"}
         </Button>
+        {isTestable && <TryButtons row={row} />}
+        {count > 0 && !studio.panel && !studio.secondary && (
+          <Button icon="Package" onClick={openBuilder}>
+            Build a mod…
+          </Button>
+        )}
         {count > 0 && (
-          <>
-            <Button
-              disabled={studio.busy || studio.readOnly}
-              onClick={() =>
-                studio.edit(`Script ${row.native} · Restore original`, [
-                  { target: row.id, value: null },
-                ])
-              }
-            >
-              Restore original script
-            </Button>
-            {!studio.panel && !studio.secondary && (
-              <Button icon="Package" onClick={openBuilder}>
-                Build a mod…
-              </Button>
-            )}
-          </>
+          <Button
+            disabled={studio.busy || studio.readOnly}
+            onClick={() =>
+              studio.edit(`Script ${row.native} · Restore original`, [
+                { target: row.id, value: null },
+              ])
+            }
+          >
+            Restore original script
+          </Button>
         )}
       </div>
       {isEditing && (
         <p>
           Select a number to change it. Numbers with a dashed outline control
-          how the script runs. Changes stay in the project until you build a
-          mod.
+          how the script runs. Changes reach the game when you try them or build
+          a mod.
         </p>
       )}
+      {isTestable && <TestStatus row={row} />}
     </>
   );
 }

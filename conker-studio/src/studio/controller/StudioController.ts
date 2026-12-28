@@ -8,6 +8,7 @@ import {
   updateStoredList,
 } from "../storedList.ts";
 import type {
+  Asset,
   Tab,
   Mesh,
   Project,
@@ -97,7 +98,7 @@ export interface WindowActionRequest {
 }
 // Work whose error message is cleared once the same work succeeds.
 export type RetryableAction =
-  "save" | "edit" | "project" | "import" | "package" | "packs";
+  "save" | "edit" | "project" | "import" | "package" | "packs" | "playtest";
 type PromptAnswer = string | boolean;
 export interface AssetCollection {
   name: string;
@@ -162,6 +163,8 @@ export class StudioController {
   runtime?: PlaytestSettings;
   test?: PlaytestState | null;
   testBuild?: PackageBuild | null;
+  /** The script that the test was started from, if any. */
+  testScript?: Asset | null;
   missingSelection!: { entry: Tab; direction?: "forward" | "back" | "closed" };
   stopAudio?: (() => void) | null;
   stopCues?: (() => void) | null;

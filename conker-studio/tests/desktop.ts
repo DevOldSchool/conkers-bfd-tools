@@ -2192,6 +2192,85 @@ try {
   await page.getByText("Hungover · Scene 41").last().waitFor();
   await page.keyboard.press("Escape");
   await page.evaluate(() => studio.go("program:0"));
+  // One button builds a temporary mod and starts it. The project stays as it is.
+  const beforeTest = await page.evaluate(() => [
+    JSON.stringify(studio.project),
+    studio.packages.buildHistory.length,
+  ]);
+  const started = (count: number) =>
+    page.waitForFunction(
+      (count) =>
+        window.playtest!.starts.length === count &&
+        studio.test?.running &&
+        !studio.job,
+      count,
+    );
+  // A Recomp that cannot run it is named, and the next try asks again.
+  await click("Try it in the game");
+  await wait(() => studio.isError && studio.message.includes("too old"));
+  await page.evaluate(() => {
+    studio.issues = [];
+    window.playtest = { starts: [], state: null };
+  });
+  await click("Try it in the game");
+  await started(1);
+  assert.equal(await page.evaluate(() => studio.isError), false);
+  await page.getByText("The game is running with your changes.").waitFor();
+  await page
+    .getByText("It goes straight to this script in Hungover · Scene 41")
+    .waitFor();
+  // Some events cannot be opened, and then the way to their script is shown.
+  const directions = (id: string) =>
+    page.evaluate((id) => {
+      studio.testScript = studio.catalog.get(id);
+      studio.update();
+    }, id);
+  await directions("program:184");
+  await page.getByText("belongs to a multiplayer match").waitFor();
+  await directions("program:140");
+  await page.getByText("Set SCENE to 4 and choose GO.").waitFor();
+  await directions("program:78");
+  await page.getByText("The game opens at its menu").waitFor();
+  await directions("program:0");
+  // The keyboard stays on the button, which now stops the game.
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.textContent),
+    "Stop playtest",
+  );
+  assert.deepEqual(
+    await page.evaluate(() => [
+      JSON.stringify(studio.project),
+      studio.packages.buildHistory.length,
+    ]),
+    beforeTest,
+  );
+  // The dialog describes this test, whatever configuration Builder shows.
+  await click("Playtest");
+  await page.getByText("Script test · r").first().waitFor();
+  await page.keyboard.press("Escape");
+  // A number still being typed is applied first, and the old test makes way.
+  if (await page.getByRole("button", { name: "Edit values" }).count())
+    await click("Edit values");
+  await drunkButton.click();
+  await amount.fill("1");
+  await amount.press("Enter");
+  await page.getByText("The game still has the earlier values.").waitFor();
+  await amount.fill("3");
+  await click("Restart with changes");
+  await started(2);
+  assert.deepEqual(
+    await page.evaluate(() => studio.edited["program:0"].values),
+    [[62, 0, 3]],
+  );
+  const runs = await page.evaluate(() => window.playtest!.starts);
+  assert.match(runs[1].mod, /^studio_/);
+  assert.notDeepEqual(runs[0].bytes, runs[1].bytes);
+  // A game that stops by itself says so beside the script.
+  await page.evaluate(() => {
+    window.playtest!.state!.running = false;
+    window.playtest!.state!.exit = "Runtime exited with an error";
+  });
+  await page.getByText("The game stopped with an error.").waitFor();
   await click("Restore original script");
   await wait(() => !studio.busy && !studio.edited["program:0"]);
   const restored = Date.now();

@@ -2,7 +2,7 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import type { Catalog, Project, ScriptEdit } from "../types.ts";
 import { requireThat } from "../catalog.ts";
 import { patchProgram, type ProgramPatch } from "../scripts/eventProgram.ts";
-import loader from "./scriptLoader.json" with { type: "json" };
+import loaders from "./scriptLoader.json" with { type: "json" };
 import { digest, unbase64, type plan } from "./pack.ts";
 
 /** A mod ID follows the rules of a C identifier. */
@@ -40,27 +40,36 @@ function tableEntry(id: number, patch: ProgramPatch) {
   return bytes;
 }
 
-/** Puts the edits in the loader's empty table. */
-function modCode(entries: Uint8Array[]) {
+/** Only a playtest's loader can open an event by itself. */
+const loaderFor = (startEvent?: number) =>
+  startEvent === undefined ? loaders.mod : loaders.playtest;
+
+/** Fills in the loader's empty table. */
+function modCode(entries: Uint8Array[], startEvent?: number) {
+  const loader = loaderFor(startEvent);
   const before = unbase64(loader.before),
     after = unbase64(loader.after);
   const used = entries.reduce((total, entry) => total + entry.length, 0);
   requireThat(
-    used <= loader.editBytes,
+    used <= loaders.editBytes,
     "This mod has too many script changes",
     "OUT_OF_RANGE",
   );
   const code = new Uint8Array(
-    before.length + 4 + loader.editBytes + after.length,
+    before.length + 4 + loaders.editBytes + after.length,
   );
   code.set(before);
-  new DataView(code.buffer).setUint32(before.length, entries.length);
+  const view = new DataView(code.buffer);
+  view.setUint32(before.length, entries.length);
   let at = before.length + 4;
   for (const entry of entries) {
     code.set(entry, at);
     at += entry.length;
   }
   code.set(after, code.length - after.length);
+  // The word after the edits, where 0 stands for no event.
+  if (startEvent !== undefined)
+    view.setUint32(code.length - after.length, startEvent + 1);
   return code;
 }
 
@@ -71,6 +80,8 @@ export async function buildScriptMod(
   preview: ReturnType<typeof plan>,
   signal?: AbortSignal,
   progress: (done: number, total: number) => void = () => {},
+  /** The event a playtest opens with. Its number is that of its program. */
+  startEvent?: number,
 ) {
   const entries: Uint8Array[] = [];
   for (const file of preview.files) {
@@ -101,8 +112,8 @@ export async function buildScriptMod(
   };
   const files: Record<string, Uint8Array> = {
     "mod.json": strToU8(JSON.stringify(manifest, null, 2)),
-    "mod_syms.bin": unbase64(loader.symbols),
-    "mod_binary.bin": modCode(entries),
+    "mod_syms.bin": unbase64(loaderFor(startEvent).symbols),
+    "mod_binary.bin": modCode(entries, startEvent),
   };
   const bytes = zipSync(files, { level: 9, mtime: new Date(2000, 0, 1) });
   const check = unzipSync(bytes);

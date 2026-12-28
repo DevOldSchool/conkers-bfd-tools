@@ -1,0 +1,12 @@
+.script-test {
+  display: grid;
+  gap: 6px;
+
+  &:empty {
+    display: none;
+  }
+
+  p {
+    margin: 0;
+  }
+}

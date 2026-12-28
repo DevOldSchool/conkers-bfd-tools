@@ -1,5 +1,4 @@
 import { builderSpace, sceneName } from "../catalog.ts";
-import { scriptScenes } from "../scripts/scriptScenes.ts";
 import { useStudio } from "../StudioContext.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
@@ -7,12 +6,21 @@ import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type {
   PackageBuild,
-  PlaytestSettings,
   RuntimePick,
 } from "../controller/StudioController.ts";
 import { useId, useState } from "react";
 import { packageType } from "../pack/pack.ts";
-import { chooseRuntime, resolvePick, startTest, stopTest } from "./runtime.ts";
+import { SceneDirections } from "./SceneDirections.tsx";
+import { TestDirections } from "./TestDirections.tsx";
+import {
+  chooseRuntime,
+  resolvePick,
+  runtimeProblem,
+  opensEvent,
+  startTest,
+  stopTest,
+  testScenes,
+} from "./runtime.ts";
 
 const shownScenes = 5;
 
@@ -54,16 +62,6 @@ function Pick({ pick, build }: { pick: RuntimePick; build: PackageBuild }) {
     </section>
   );
 }
-function runtimeProblem(runtime: PlaytestSettings, isMod: boolean) {
-  if (!runtime.isolated)
-    return "This Recomp is too old for playtests. It cannot keep a test separate from your saves. Choose a version newer than v0.1.3-beta.1.";
-  if (isMod && !runtime.mods)
-    return "This Recomp cannot load code mods. Choose a newer version.";
-  if (!isMod && !runtime.textures)
-    return "This Recomp cannot load texture packs. Choose a newer version.";
-  return null;
-}
-
 export function Runtime() {
   const studio = useStudio(),
     runtime = studio.runtime,
@@ -83,19 +81,14 @@ export function Runtime() {
     report = current?.report,
     testBuild = studio.testBuild;
   const blocked = active || studio.job || studio.busy;
-  const isMod =
-    !!studio.project && packageType(studio.project, config) === "nrm";
+  // A test started from a script can run while another target is selected.
+  const isMod = active
+    ? build?.target === "nrm"
+    : !!studio.project && packageType(studio.project, config) === "nrm";
   const isTestedMod = testBuild?.target === "nrm";
   const problem = runtime && runtimeProblem(runtime, isMod);
   const scripts = isMod ? (build?.files ?? []) : [];
-  const scenes = [
-    ...new Set(
-      scripts.flatMap(({ id }) => {
-        const script = studio.catalog.records.get(id);
-        return script ? scriptScenes(script) : [];
-      }),
-    ),
-  ];
+  const scenes = isMod && build ? testScenes(studio.catalog, build) : [];
   const missing = !verified
     ? "Build or verify the selected configuration at the current revision first."
     : !runtime
@@ -133,11 +126,11 @@ export function Runtime() {
                     : "")
                 : "No scene loads it directly"}
             </PropertyRow>
-            <p>
-              Studio cannot start the game in a scene. The test has fresh saves,
-              so play from a new game until you reach{" "}
-              {scenes.length > 1 ? "one of them" : "it"}.
-            </p>
+            {active && studio.testScript ? (
+              <TestDirections />
+            ) : (
+              <SceneDirections scenes={scenes} />
+            )}
           </>
         )
       ) : (
@@ -179,7 +172,11 @@ export function Runtime() {
             </PropertyRow>
           </>
         )}
-        <PropertyRow label="Select scene">No direct scene control</PropertyRow>
+        <PropertyRow label="Select scene">
+          {active && studio.testScript && opensEvent(studio.testScript)
+            ? "Opens the script's event"
+            : "No direct scene control"}
+        </PropertyRow>
         <PropertyRow label="Live reload">Restart required</PropertyRow>
       </details>
       {runtime?.skipIntro && (

@@ -35,6 +35,8 @@ This is a set of up to 512 distinct transitions per interpreter thread, capped a
 
 [script-loader](script-loader) is the small mod that Studio puts in every NRM it builds. It replaces `func_1509B8FC`, which loads an event program, and applies the changes stored in its table to the program from the player's ROM. It checks the size and a checksum first, and leaves the program alone when either differs or when there is no memory for the edited copy.
 
+**Try it in the game** uses a second build of the same source, with `PLAYTEST` defined. It also names an event. Once the title menu has loaded, it calls `func_151E30C4`, which the game's Chapters page uses to open an event with the ones before it done. An event script has the same number as its event. Packages you build never contain this part.
+
 Studio only fills in the table, so building a mod needs no compiler. To change the loader, build RecompModTool in a Conker Recomp checkout, then regenerate `src/studio/pack/scriptLoader.json`. `--check` compares without writing. Different compiler versions can give different code.
 
 ```bash
