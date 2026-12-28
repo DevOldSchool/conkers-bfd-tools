@@ -138,11 +138,21 @@ try {
       invocations++;
     }
   });
+  // Chromium keeps tabbed windows at least 500 px wide. Popups can be as narrow
+  // as the detached inspector, which has no tabs either.
+  async function openPopup() {
+    const popup = pages.main.waitForEvent("popup");
+    await pages.main.evaluate(() => {
+      window.open("about:blank", "_blank", "popup");
+    });
+    return popup;
+  }
   async function windowAt(
     label: string,
     bounds: { left: number; top: number; width: number; height: number },
   ) {
-    const page = (pages[label] = await ctx.newPage());
+    const page = (pages[label] =
+      label === "main" ? await ctx.newPage() : await openPopup());
     check(page);
     const session = (control[label] = await ctx.newCDPSession(page));
     const { windowId } = await session.send("Browser.getWindowForTarget");
@@ -238,6 +248,7 @@ try {
   };
   const before = await coords();
   assert(before[0] > 800);
+  assert.deepEqual(before.slice(2), [410, 730]);
   console.log(
     "6 workspaces and keyboard splitter, saved layout and detached inspector",
     before,
