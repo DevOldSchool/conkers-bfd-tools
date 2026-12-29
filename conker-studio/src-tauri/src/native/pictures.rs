@@ -130,6 +130,20 @@ impl Pictures {
         Ok(images)
     }
 
+    /// Whether a picture has this format, width, height, start and palette.
+    pub(super) fn reads(&self, key: &str, format: &str, layout: [usize; 4]) -> bool {
+        self.0.get(key).is_some_and(|picture| {
+            let Picture {
+                width,
+                height,
+                offset,
+                palette,
+                ..
+            } = *picture;
+            picture.format == format && [width, height, offset, palette] == layout
+        })
+    }
+
     pub(super) fn png(&self, key: &str) -> Option<Result<Vec<u8>>> {
         self.0.get(key).map(Picture::png)
     }

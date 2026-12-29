@@ -13,6 +13,7 @@ use std::{
 mod animations;
 mod characters;
 mod cutscenes;
+mod faces;
 mod motions;
 mod output;
 mod pack;
@@ -181,6 +182,9 @@ struct FaceMode {
     blend: bool,
     decal: bool,
     combine: u64,
+    // The segments of the last picture named and of the one loaded.
+    named: u8,
+    picture: u8,
 }
 impl FaceMode {
     fn model_side(self) -> char {
@@ -280,6 +284,9 @@ fn faces(
                 // also blend but must keep their normal depth test.
                 mode.decal = low & 0x0c10 == 0x0c10;
             }
+            0xfd => mode.named = command[4],
+            // Not 0xf0, which loads a palette.
+            0xf3 | 0xf4 => mode.picture = mode.named,
             0xfc => mode.combine = u64::from_be_bytes(command.try_into().unwrap()),
             0xda => matrix = addr / 64,
             0xdc => normal = addr,
@@ -419,6 +426,30 @@ fn model_faces(
     faces(data, commands, bank, base, layout.start, emit);
     Ok(base)
 }
+type Corner = (usize, usize, usize);
+/// Corners share a vertex if they have the same data, joint and normal.
+/// Returns the first corner of each vertex and the vertex of each corner.
+fn distinct(corners: &[Corner], rigged: bool) -> (Vec<usize>, Vec<usize>) {
+    let mut seen = HashMap::new();
+    let mut first = vec![];
+    let indices = corners
+        .iter()
+        .enumerate()
+        .map(|(index, &(vertex, matrix, normal))| {
+            let matrix = if rigged { matrix } else { 0 };
+            let normal = if normal == 0 {
+                0x1000000 + index / 3
+            } else {
+                normal
+            };
+            *seen.entry((vertex, matrix, normal)).or_insert_with(|| {
+                first.push(index);
+                first.len() - 1
+            })
+        })
+        .collect();
+    (first, indices)
+}
 fn model(
     rom: &[u8],
     payload: &[u8],
@@ -450,17 +481,13 @@ fn model(
     for &(count, mapping) in &layout.runs {
         let end = cursor + count * 3;
         ensure!(end <= corners.len(), "face count {id}");
-        let mut seen = HashMap::new();
-        let mut vertices = vec![];
-        let mut indices = vec![];
-        for (index, &(vertex, matrix, normal_key)) in corners[cursor..end].iter().enumerate() {
-            let matrix = if joints.is_empty() { 0 } else { matrix };
-            let normal = if normal_key == 0 {
-                0x1000000 + index / 3
-            } else {
-                normal_key
-            };
-            indices.push(*seen.entry((vertex, matrix, normal)).or_insert_with(|| {
+        let run = &corners[cursor..end];
+        let (first, indices) = distinct(run, !joints.is_empty());
+        let vertices: Vec<_> = first
+            .into_iter()
+            .map(|index| {
+                let (vertex, matrix, _) = run[index];
+                let matrix = if joints.is_empty() { 0 } else { matrix };
                 let mut position = point(data, vertex);
                 if !joints.is_empty() {
                     for (axis, offset) in position.iter_mut().zip(joints[matrix].global) {
@@ -479,7 +506,7 @@ fn model(
                     }
                     tex[1] = 1. - tex[1]
                 }
-                vertices.push((
+                (
                     position[0],
                     position[1],
                     position[2],
@@ -489,10 +516,9 @@ fn model(
                     data[vertex + 13],
                     data[vertex + 14],
                     matrix,
-                ));
-                vertices.len() - 1
-            }));
-        }
+                )
+            })
+            .collect();
         let mut offset = 0;
         while offset < indices.len() {
             let &Span(count, color, image, wrap, texture) = spans.next().unwrap();

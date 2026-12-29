@@ -1,4 +1,4 @@
-import type { Asset } from "../types.ts";
+import type { Asset, AudioEdit } from "../types.ts";
 import { eventKind, ticksPerSecond, type Cutscene } from "./cutscene.ts";
 
 /** What a speech event does, by its first argument (150265CC). */
@@ -15,21 +15,33 @@ export interface Voice {
   /** 0 to 1. */
   level: number;
 }
-interface Playing {
-  stream: number;
+/** A change of level, evenly from one to the other. */
+interface Fade {
   from: number;
-  /** Ticks that it spent paused. */
-  lost: number;
-  paused: number | null;
-  /** Its level goes evenly from one to the other. */
-  fade: { from: number; until: number; before: number; after: number };
+  until: number;
+  before: number;
+  after: number;
+}
+/** A part of a voice between two pauses. */
+interface Stretch {
+  stream: number;
+  /** The time of the event that started the voice. */
+  from: number;
+  /** When the stream would have started for all of it to be on time. */
+  origin: number;
+  begin: number;
+  end: number;
+  /** Those of the whole voice. */
+  fades: Fade[];
 }
 
 /** The stored volume. 0 means the usual one, and 128 is full already. */
 const levelOf = (volume: number) =>
   volume ? Math.min(1, Math.floor((volume * 65536) / 255) / 32767) : 1;
-function levelAt({ fade }: Playing, time: number) {
-  const { from, until, before, after } = fade;
+function levelAt(fades: Fade[], time: number) {
+  const { from, until, before, after } = fades.findLast(
+    (fade) => fade.from <= time,
+  )!;
   return time >= until
     ? after
     : before + ((after - before) * (time - from)) / (until - from);
@@ -54,39 +66,38 @@ export const streamsOf = (cutscene: Cutscene) => [
 ];
 
 /**
- * What the game's one voice says at a time. A new stream replaces the last, and
- * neither a cut nor the end of the cutscene stops it.
+ * When the game's one voice speaks. A new stream replaces the last, and neither
+ * a cut nor the end of the cutscene stops it.
  */
-export function voiceAt(
-  cutscene: Cutscene,
-  /** Seconds. 0 for an empty stream, which the game skips. */
-  duration: (stream: number) => number,
-  time: number,
-): Voice | null {
-  let playing: Playing | null = null;
-  const events = speechEvents(cutscene);
+function readSpeech(cutscene: Cutscene, duration: (stream: number) => number) {
+  const stretches: Stretch[] = [],
+    events = speechEvents(cutscene);
+  let voice: Stretch | null = null,
+    paused: number | null = null;
   // At the same time, the game runs the events of the last track first.
-  for (const event of events
-    .filter((event) => event.time <= time)
-    .toReversed()
-    .toSorted((a, b) => a.time - b.time)) {
-    const { value, track, time: at } = event,
+  for (const event of events.toReversed().toSorted((a, b) => a.time - b.time)) {
+    const { value, track, time } = event,
       [what, , volume] = event.arguments,
-      level = levelOf(volume);
+      level = levelOf(volume),
+      begin = time + LEAD;
     if (what === action.play) {
       if (duration(value) <= 0) continue;
-      playing = {
+      if (voice) voice.end = Math.min(voice.end, time);
+      paused = null;
+      voice = {
         stream: value,
-        from: at,
-        lost: 0,
-        paused: null,
-        fade: { from: at, until: at, before: level, after: level },
+        from: time,
+        origin: begin,
+        begin,
+        end: Infinity,
+        fades: [{ from: time, until: time, before: level, after: level }],
       };
-    } else if (!playing) continue;
+      stretches.push(voice);
+    } else if (!voice) continue;
     else if (what === action.fade)
       // It fades whatever plays, even if it names another stream.
-      playing.fade = {
-        from: at,
+      voice.fades.push({
+        from: time,
         until:
           events.find(
             (end) =>
@@ -95,19 +106,72 @@ export function voiceAt(
               end.position > event.position &&
               end.arguments[0] === action.endOfFade,
           )?.time ?? cutscene.length,
-        before: levelAt(playing, at),
+        before: levelAt(voice.fades, time),
         after: level,
+      });
+    else if (what === action.stop) {
+      voice.end = Math.min(voice.end, time);
+      voice = null;
+    } else if (what === action.pause && paused === null) {
+      paused = time;
+      voice.end = time;
+    } else if (what === action.resume && paused !== null) {
+      const heard = Math.max(0, paused - voice.origin);
+      const resumed: Stretch = {
+        ...(voice as Stretch),
+        origin: begin - heard,
+        begin,
+        end: Infinity,
       };
-    else if (what === action.stop) playing = null;
-    else if (what === action.pause) playing.paused ??= at;
-    else if (what === action.resume && playing.paused !== null) {
-      playing.lost += at + LEAD - playing.paused;
-      playing.paused = null;
+      voice = resumed;
+      paused = null;
+      stretches.push(voice);
     }
   }
-  if (!playing || playing.paused !== null) return null;
-  const { stream, from, lost } = playing,
-    elapsed = (time - from - LEAD - lost) / ticksPerSecond;
-  if (elapsed < 0 || elapsed >= duration(stream)) return null;
-  return { stream, from, elapsed, level: levelAt(playing, time) };
+  return stretches;
+}
+
+/** What is heard at a time. */
+export function voiceAt(
+  cutscene: Cutscene,
+  /** Seconds. 0 for an empty stream, which the game skips. */
+  duration: (stream: number) => number,
+  time: number,
+): Voice | null {
+  const voice = readSpeech(cutscene, duration).find(
+    ({ begin, end }) => begin <= time && time < end,
+  );
+  if (!voice) return null;
+  const { stream, from, origin, fades } = voice,
+    elapsed = (time - origin) / ticksPerSecond;
+  return elapsed < duration(stream)
+    ? { stream, from, elapsed, level: levelAt(fades, time) }
+    : null;
+}
+
+export interface MouthCue {
+  time: number;
+  expression: number;
+  ticks: number;
+}
+/** What the speech of a cutscene does to the mouth of who says it. */
+export function mouthCues(
+  cutscene: Cutscene,
+  records: Map<string, Asset>,
+  edited: Record<string, Partial<Pick<AudioEdit, "trim">>> = {},
+): MouthCue[] {
+  return readSpeech(cutscene, (stream) =>
+    streamLength(records, stream),
+  ).flatMap(({ stream, origin, begin, end }) => {
+    const id = "stream:" + stream,
+      row = records.get(id),
+      // An edit keeps the records of the part that it keeps.
+      [first, last] = edited[id]?.trim ?? [0, Infinity];
+    return (row?.mouth ?? []).flatMap(([sample, expression, ticks]) => {
+      const time = origin + ((sample - first) * ticksPerSecond) / row!.rate;
+      return sample >= first && sample < last && time >= begin && time < end
+        ? [{ time, expression, ticks }]
+        : [];
+    });
+  });
 }

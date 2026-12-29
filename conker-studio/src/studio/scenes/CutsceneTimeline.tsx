@@ -15,6 +15,7 @@ import { getAudioContext } from "../audio/audioBuffers.ts";
 import { displayText } from "../audio/dialogue.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 import { cutsceneName } from "../scripts/referenceNames.ts";
+import type { StudioController } from "../controller/StudioController.ts";
 import { useStudio } from "../StudioContext.ts";
 import { useResource } from "../useResource.ts";
 import {
@@ -25,10 +26,14 @@ import {
   shots,
   ticksPerSecond,
   trackKind,
+  type Cutscene,
 } from "./cutscene.ts";
 import { eventLabel, eventsNotShown, trackLabel } from "./cutsceneEvents.ts";
 import type { CutsceneFrame } from "./cutsceneOverlay.ts";
 import { bubbleAt, readBubbles } from "./cutsceneSubtitles.ts";
+import { soundDelay } from "./cutsceneClips.ts";
+import { streamsOf } from "./cutsceneSpeech.ts";
+import { createEffectPlayer } from "./effectPlayer.ts";
 import { createSpeechPlayer } from "./speechPlayer.ts";
 
 const views = ["Camera", "Outside"] as const;
@@ -37,6 +42,42 @@ const views = ["Camera", "Outside"] as const;
  * the picture catches up with the sound.
  */
 const LONGEST_STEP = 1000;
+
+/** Everything that a cutscene lets you hear. */
+function createSound(
+  studio: StudioController,
+  cutscene: Cutscene,
+  scene: number | undefined,
+) {
+  const speech = createSpeechPlayer(studio, cutscene),
+    effects = createEffectPlayer(studio, cutscene, scene),
+    players = [speech, effects];
+  return {
+    /** Returns the names of what it cannot play. */
+    async load() {
+      const [streams, sounds] = await Promise.all(
+        players.map((player) => player.load()),
+      );
+      return [
+        ...streams.map((stream) => `speech ${stream}`),
+        ...sounds.map((sound) => `sound effect ${sound}`),
+      ];
+    },
+    follow(time: number, muted: boolean) {
+      for (const player of players) player.follow(time, muted);
+    },
+    mute(time: number, muted: boolean) {
+      speech.mute(muted);
+      effects.mute(time, muted);
+    },
+    stop() {
+      for (const player of players) player.stop();
+    },
+    close() {
+      for (const player of players) player.close();
+    },
+  };
+}
 
 export function CutsceneTimeline({
   id,
@@ -60,9 +101,16 @@ export function CutsceneTimeline({
       () => (cutscene ? readBubbles(cutscene, script.texts) : []),
       [cutscene, script],
     ),
-    speech = useRef<ReturnType<typeof createSpeechPlayer> | null>(null),
-    [silent, setSilent] = useState<number[]>([]),
+    edits = JSON.stringify(
+      cutscene &&
+        streamsOf(cutscene).map(
+          (stream) => studio.edited["stream:" + stream]?.trim,
+        ),
+    ),
+    sound = useRef<ReturnType<typeof createSound> | null>(null),
+    [silent, setSilent] = useState<string[]>([]),
     [playing, setPlaying] = useState(false),
+    frame = useRef(0),
     [, redraw] = useReducer((count: number) => count + 1, 0),
     framed = useRef(false);
   // The tab holds the time, because opening a cutscene and going back set it.
@@ -74,28 +122,30 @@ export function CutsceneTimeline({
     redraw();
   }
   function pause() {
-    speech.current?.stop();
+    // Another window can pause it too, and then a frame could still follow.
+    cancelAnimationFrame(frame.current);
+    sound.current?.stop();
     setPlaying(false);
   }
   /** A voice can go on after the end, but not when the time changes. */
   function jump(next: number) {
-    if (!playing) speech.current?.stop();
+    if (!playing) sound.current?.stop();
     seek(next);
   }
 
   useEffect(() => () => show(null), []);
   useEffect(() => {
     if (!cutscene) return;
-    const player = createSpeechPlayer(studio, cutscene);
+    const player = createSound(studio, cutscene, script.scene);
     let open = true;
-    speech.current = player;
+    sound.current = player;
     player.load().then((failed) => open && setSilent(failed));
     return () => {
       open = false;
       player.close();
-      speech.current = null;
+      sound.current = null;
     };
-    // An edited stream in the project replaces the original.
+    // What the project has in place of a recording is played instead.
   }, [cutscene, studio.project?.id, studio.revision]);
   useEffect(() => {
     studio.stopAudio = pause;
@@ -106,40 +156,48 @@ export function CutsceneTimeline({
   useLayoutEffect(() => {
     if (cutscene)
       show({
+        id,
+        edits,
         cutscene,
         time: tick,
         live: liveCamera(cutscene, tick),
         through: view === "Camera",
         subtitles,
       });
-  }, [cutscene, tick, view, subtitles]);
+  }, [cutscene, edits, tick, view, subtitles]);
   useEffect(() => {
     if (!playing || !cutscene) return;
     let last = performance.now(),
-      frame = requestAnimationFrame(function step(now) {
-        const elapsed = Math.max(0, Math.min(now - last, LONGEST_STEP));
-        last = now;
-        seek(
-          Math.min(
-            cutscene.length,
-            (tab.cutsceneTime ?? cutscene.start) +
-              (elapsed * ticksPerSecond) / 1000,
-          ),
-        );
-        if (!document.hidden)
-          speech.current?.follow(tab.cutsceneTime!, !!tab.mute);
-        if (tab.cutsceneTime! < cutscene.length)
-          frame = requestAnimationFrame(step);
-        else setPlaying(false);
-      });
+      /** Ticks that the sound is ahead, so that it is heard on time. */
+      ahead = 0;
+    frame.current = requestAnimationFrame(function step(now) {
+      const elapsed =
+          (Math.max(0, Math.min(now - last, LONGEST_STEP)) * ticksPerSecond) /
+          1000,
+        // The picture waits for it, as no word may be cut short.
+        wait = Math.min(elapsed, Math.max(0, soundDelay() - ahead));
+      last = now;
+      ahead += wait;
+      seek(
+        Math.min(
+          cutscene.length,
+          (tab.cutsceneTime ?? cutscene.start) + elapsed - wait,
+        ),
+      );
+      if (!document.hidden)
+        sound.current?.follow(tab.cutsceneTime! + ahead, !!tab.mute);
+      if (tab.cutsceneTime! < cutscene.length)
+        frame.current = requestAnimationFrame(step);
+      else setPlaying(false);
+    });
     // The picture stops while the window is hidden, so the sound does too.
     const visibility = () => {
       last = performance.now();
-      if (document.hidden) speech.current?.stop();
+      if (document.hidden) sound.current?.stop();
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(frame.current);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [playing, cutscene]);
@@ -215,7 +273,7 @@ export function CutsceneTimeline({
           active={!!tab.mute}
           icon="Volume2"
           onClick={() => {
-            speech.current?.mute(!tab.mute);
+            sound.current?.mute(time, !tab.mute);
             studio.set({ mute: !tab.mute });
           }}
         >
@@ -273,7 +331,7 @@ export function CutsceneTimeline({
       </p>
       {silent.length > 0 && (
         <p className="cutscene-warning" role="alert">
-          Speech {silent.join(", ")} could not be read and stays silent.
+          Studio could not read {silent.join(", ")}, so you will not hear it.
         </p>
       )}
       <details>
@@ -282,10 +340,11 @@ export function CutsceneTimeline({
           shown
         </summary>
         <p>
-          Studio plays the cameras, characters, objects, speech and subtitles,
-          without music or sound effects. Characters that the cutscene does not
-          move are hidden, as in the game. Faces do not move yet, and items such
-          as gloves are missing.
+          Studio plays the cameras, characters, objects, speech, subtitles and
+          sound effects, without music, echoes or the background sounds of the
+          scene. Characters that the cutscene does not move are hidden, as in
+          the game. Eyes do not look around yet, and items such as gloves are
+          missing.
           {cutscene.tracks.some(
             (track) => track.kind === trackKind.set && isPlaced(track),
           ) &&

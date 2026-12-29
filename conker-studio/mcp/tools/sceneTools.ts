@@ -25,6 +25,12 @@ import {
   readCast,
 } from "../../src/studio/scenes/cutsceneActors.ts";
 import {
+  faceAt,
+  readFace,
+  speakerCues,
+} from "../../src/studio/scenes/cutsceneFaces.ts";
+import {
+  mouthCues,
   streamLength,
   voiceAt,
 } from "../../src/studio/scenes/cutsceneSpeech.ts";
@@ -124,7 +130,7 @@ export function registerSceneTools({
     ),
     registerTool(
       "cutscene_tracks",
-      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, and the text of each subtitle. Edits to audio are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second) and the actor and joint that hold it, which replace its own position. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
+      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, and the text of each subtitle. Edits to audio, sound effects and music are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second), its face and the actor and joint that hold it, which replace its own position. A face has the mouth shapes it changes between and how far from 0 to 1, the numbers of its two eye pictures and two others, and the degrees that a command opens its jaw. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
       {
         ...asset,
         track: index.optional(),
@@ -224,6 +230,24 @@ export function registerSceneTools({
             catalog.actors[record.scene],
             catalog.motions,
           );
+        const member =
+            track.kind === trackKind.actor
+              ? cast.get(track.subject)
+              : undefined,
+          faceModel = catalog.faces[member?.actor.body ?? -1],
+          face =
+            member && faceModel
+              ? readFace(
+                  member,
+                  faceModel,
+                  cutscene,
+                  speakerCues(
+                    record.id,
+                    cutscene,
+                    mouthCues(cutscene, catalog.records),
+                  ).get(track.subject),
+                )
+              : null;
         const placement = (time: number) => {
           if (track.kind === trackKind.actor) {
             const state = actorAt(cast, track.subject, time);
@@ -235,6 +259,7 @@ export function registerSceneTools({
               ...place,
               ...motion,
               fadingFrom: old,
+              face: face && faceAt(face, time),
               heldBy: carrier,
             };
           }

@@ -53,19 +53,30 @@ export const channel = {
 };
 export const eventKind = {
   time: 0,
+  bodyVersion: 1,
   animation: 2,
   cut: 3,
+  mouthShape: 4,
   command: 5,
+  sound: 6,
   subtitle: 7,
+  music: 8,
+  eyes: 9,
+  loop: 10,
   speech: 11,
+  expression: 12,
   turn: 17,
 };
 /** Commands of 1502460C that Studio plays. */
 export const command = {
   showEveryone: 0x08,
   remove: 0x14,
+  jaw: 0x17,
   showObject: 0x1d,
   attach: 0x3d,
+  effectsVolume: 0x63,
+  facePicture: 0x6f,
+  speaker: 0x7e,
 };
 /** The game's single-player view, in degrees (view_layout, 1501A8A0). */
 const fieldOfView = { x: 60.6, y: 50 };

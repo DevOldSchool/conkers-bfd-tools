@@ -53,12 +53,15 @@ import {
   objectSwitches,
   showsEveryone,
   trackOf,
-  type Cutscene,
   type CutsceneTrack,
 } from "./cutscene.ts";
 import { movedRecord, objectAt } from "./cutsceneActors.ts";
 import { createSubtitleOverlay } from "./subtitleOverlay.ts";
-import { createCutsceneStage, type Body } from "./cutsceneStage.ts";
+import {
+  createCutsceneStage,
+  type Body,
+  type SolidMesh,
+} from "./cutsceneStage.ts";
 import {
   createCutsceneOverlay,
   lookThrough,
@@ -70,6 +73,17 @@ import {
 const NODE_MARGIN = 100;
 /** What the game itself draws. The rest are Studio's markers. */
 const GAME_LAYERS = ["initial", "scenery", "placement", "character", "draft"];
+
+interface SurfaceUse {
+  material: THREE.MeshBasicMaterial;
+  part: Pick<Part, "wrap">;
+  /** What it shows. A cutscene adds some uses later. */
+  stamp: string;
+}
+
+/** Whether two frames show the same cutscene with the same speech. */
+const isSamePlay = (a: CutsceneFrame | null, b: CutsceneFrame | null) =>
+  a?.cutscene === b?.cutscene && a?.edits === b?.edits;
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
@@ -159,11 +173,18 @@ export function createSceneRenderer(
   const surfaces = new Map<
     string,
     {
-      /** Each use has a stamp, as a cutscene adds some later. */
-      uses: { material: THREE.MeshBasicMaterial; part: Part; stamp: string }[];
+      uses: SurfaceUse[];
       original: Part["original"];
     }
   >();
+  function addSurface(
+    image: string,
+    original: Part["original"],
+    use: Omit<SurfaceUse, "stamp">,
+  ) {
+    if (!surfaces.has(image)) surfaces.set(image, { uses: [], original });
+    surfaces.get(image)!.uses.push({ ...use, stamp: "Original" });
+  }
   const cullable = new Set<THREE.MeshBasicMaterial>();
   // Every clone of a model uses the same material. Replace its texture once,
   // leaving unrelated buffers, draw order, camera and sibling instances intact.
@@ -272,7 +293,11 @@ export function createSceneRenderer(
     setSpeed,
     isFrozen: () => !!cutsceneFrame?.through,
   });
-  const bodies = new Map<string, Promise<Body | null>>(),
+  const facePictures = new Map<
+      string,
+      Promise<THREE.MeshBasicMaterial | null>
+    >(),
+    bodies = new Map<string, Promise<Body | null>>(),
     stage = createCutsceneStage(studio, root, (model) => {
       if (!bodies.has(model)) bodies.set(model, castBody(model));
       return bodies.get(model)!;
@@ -289,7 +314,28 @@ export function createSceneRenderer(
     if (!model || closed) return null;
     const { group, source } = await createTemplate(model);
     templates.set("cast:" + id, group);
-    return { model: source, template: group };
+    return { model: source, template: group, material: facePicture };
+  }
+  /** Shared by every figure, and drawn as edited like any other surface. */
+  function facePicture(mesh: SolidMesh, image: string) {
+    if (image === mesh.userData.image) return Promise.resolve(mesh.material);
+    const key = mesh.material.uuid + ":" + image;
+    if (!facePictures.has(key))
+      facePictures.set(
+        key,
+        (async () => {
+          const original = await modelViewer()
+            .texture(image)
+            .catch(() => null);
+          if (!original || closed) return null;
+          const { wrap } = mesh.userData,
+            material = mesh.material.clone();
+          material.map = createSceneTexture({ wrap }, original);
+          addSurface(image, original, { material, part: { wrap } });
+          return material;
+        })(),
+      );
+    return facePictures.get(key)!;
   }
   function clearStage() {
     stage.close();
@@ -297,11 +343,12 @@ export function createSceneRenderer(
     replaced.clear();
     moved.clear();
   }
-  async function setStage(cutscene: Cutscene) {
+  async function setStage(wanted: CutsceneFrame) {
+    const { id, cutscene } = wanted;
     clearStage();
     // Bodies are cloned and entries replaced, so the scene has to be there.
     await ready;
-    if (closed || cutsceneFrame?.cutscene !== cutscene) return;
+    if (closed || !isSamePlay(cutsceneFrame, wanted)) return;
     for (const track of cutscene.tracks) {
       const row =
         trackOf(cutscene, track.kind, track.subject) === track &&
@@ -309,7 +356,7 @@ export function createSceneRenderer(
       if (row) moved.set(row.id, track);
     }
     sync();
-    if (!(await stage.open(cutscene, rows[0]?.scene)) || closed) return;
+    if (!(await stage.open(id, cutscene, rows[0]?.scene)) || closed) return;
     for (const [actor, object] of stage.objects()) {
       const row = rows.find(
           ({ id, spawn }) => spawn?.id === actor && moved.has(id),
@@ -670,15 +717,12 @@ export function createSceneRenderer(
   function showCutscene(frame: CutsceneFrame | null) {
     const before = cutsceneFrame;
     cutsceneFrame = frame;
-    if (before?.cutscene !== frame?.cutscene) {
-      if (frame) setStage(frame.cutscene).catch(studio.fail);
+    if (!isSamePlay(before, frame)) {
+      if (frame) setStage(frame).catch(studio.fail);
       else clearStage();
     }
     // What the cutscene moved or hid goes back before the next frame.
-    if (
-      before?.cutscene !== frame?.cutscene ||
-      before?.through !== frame?.through
-    )
+    if (!isSamePlay(before, frame) || before?.through !== frame?.through)
       sync();
     else draw();
   }
@@ -725,14 +769,10 @@ export function createSceneRenderer(
         wrap: part.wrap,
       });
       if (part.image) {
-        if (!surfaces.has(part.image))
-          surfaces.set(part.image, {
-            uses: [],
-            original: part.original,
-          });
-        surfaces
-          .get(part.image)!
-          .uses.push({ material: mesh.material, part, stamp: "Original" });
+        addSurface(part.image, part.original, {
+          material: mesh.material,
+          part,
+        });
       }
       group.add(mesh);
     }
@@ -916,6 +956,11 @@ export function createSceneRenderer(
       handles.dispose();
       disposeSceneResources(scene);
       templates.forEach(disposeSceneResources);
+      for (const { uses } of surfaces.values())
+        for (const { material } of uses) {
+          material.map?.dispose();
+          material.dispose();
+        }
       renderer.dispose();
     },
   };

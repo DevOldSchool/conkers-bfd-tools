@@ -4,7 +4,14 @@ import { triggerOrientation } from "../src/studio/scenes/volumes.ts";
 import { PerspectiveCamera, Vector3 } from "three";
 declare const studio: import("../src/studio/controller/StudioController.ts").StudioController;
 /** Each sound that started, once a test listens for them. */
-declare const heard: { offset: number; frames: number; stops: number }[];
+declare const heard: {
+  offset: number;
+  frames: number;
+  rate: number;
+  loop: boolean;
+  stops: number;
+}[];
+declare const usualFace: import("../src/studio/types.ts").FaceModel;
 import { displayText } from "../src/studio/audio/dialogue.ts";
 // Release-webview integration test. Chromium intercepts all requests locally.
 // Use the actual native reader and application, with memory-only file dialogs.
@@ -743,7 +750,7 @@ try {
   await timeline.getByRole("button", { name: "Pause" }).click();
   const played = +(await slider.inputValue());
   assert(played > paused && played < paused + 200, `${paused} to ${played}`);
-  await timeline.getByText(/103 events not shown/).click();
+  await timeline.getByText(/36 events not shown/).click();
   // Its speech plays along, from the right place and until it is paused.
   await page.evaluate(() => {
     Object.assign(globalThis, { heard: [] });
@@ -753,6 +760,8 @@ try {
       const sound = {
         offset: args[1]!,
         frames: this.buffer!.length,
+        rate: this.playbackRate.value,
+        loop: this.loop,
         stops: 0,
       };
       sounds.set(this, sound);
@@ -760,22 +769,51 @@ try {
       start.apply(this, args);
     };
     AudioBufferSourceNode.prototype.stop = function (...args) {
-      sounds.get(this)!.stops++;
+      // The others are the ends that a sound effect has by itself.
+      if (!args[0]) sounds.get(this)!.stops++;
       stop.apply(this, args);
     };
     studio.set({ cutsceneTime: 122.5 });
   });
   await timeline.getByRole("button", { name: "Play" }).click();
-  await page.waitForFunction(() => heard.length > 0);
+  const speechFrames = await page.evaluate(
+      () => studio.catalog.get("stream:116").frames,
+    ),
+    hears = (frames: number) =>
+      page
+        .waitForFunction(
+          (frames) => heard.find((sound) => sound.frames === frames),
+          frames,
+        )
+        .then((sound) => sound.jsonValue());
+  const spoken = (await hears(speechFrames))!;
+  assert(spoken.offset >= 1 && spoken.offset < 1.3);
   await page.waitForTimeout(400);
   await timeline.getByRole("button", { name: "Pause" }).click();
   const sounds = await page.evaluate(() => heard);
-  assert(sounds[0].offset >= 1 && sounds[0].offset < 1.3);
   // A slow frame can restart the sound, but nothing may play on.
   assert(sounds.every(({ stops }) => stops === 1));
-  assert.equal(
-    sounds[0].frames,
-    await page.evaluate(() => studio.catalog.get("stream:116").frames),
+  // Slow speakers get the sound early, without losing the start of a word.
+  await page.evaluate(() => {
+    Object.defineProperty(AudioContext.prototype, "outputLatency", {
+      configurable: true,
+      get: () => 0.2,
+    });
+    heard.length = 0;
+    studio.set({ cutsceneTime: 62 });
+  });
+  await timeline.getByRole("button", { name: "Play" }).click();
+  const early = {
+    offset: (await hears(speechFrames))!.offset,
+    time: await page.evaluate(() => studio.tab.cutsceneTime!),
+  };
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  assert(early.offset < 0.1, `Starts ${early.offset} s into the speech`);
+  assert(early.time < 70, `The picture is at ${early.time}`);
+  await page.evaluate(
+    () =>
+      delete (AudioContext.prototype as { outputLatency?: number })
+        .outputLatency,
   );
   await timeline.getByRole("button", { name: "Outside" }).click();
   assert.notDeepEqual(await sceneFrame(), editorView);
@@ -820,6 +858,44 @@ try {
   );
   await cutsceneRow.click();
   await slider.waitFor();
+  // A mouth, eyes and a jaw move. Without each one the picture is different.
+  const looks = await page.evaluate(() => {
+    const { faces } = studio.catalog,
+      [eye1, eyes] = faces[0].slots[34],
+      [eye2] = faces[0].slots[35];
+    return [eye1, eye2, eyes[26], faces[58].jaw];
+  });
+  assert.deepEqual(looks, [0, 1, "flat-1939-0.png", 10]);
+  for (const [script, time, body, without] of [
+    ["script:6:2", 786, 0, { shapes: undefined }],
+    ["script:10:9", 535, 0, { slots: {} }],
+    ["script:2:2", 790, 22, { jaw: undefined }],
+  ] as const) {
+    const watch = async () => {
+      await page.evaluate((id) => studio.go(id), script);
+      await page.getByRole("button", { name: "Watch in Scenes" }).click();
+      await slider.waitFor();
+      await acting(time);
+      await page.waitForTimeout(500);
+      const pixels = await acting(time);
+      await timeline.getByRole("button", { name: "Close cutscene" }).click();
+      return pixels;
+    };
+    const complete = await watch();
+    assert((await watch()) === complete, `${script} varies`);
+    await page.evaluate(
+      ([body, without]) => {
+        const { faces } = studio.catalog;
+        Object.assign(globalThis, { usualFace: faces[body] });
+        faces[body] = { ...faces[body], ...without };
+      },
+      [body, without] as const,
+    );
+    assert((await watch()) !== complete, `${script} stays the same`);
+    await page.evaluate((body) => {
+      studio.catalog.faces[body] = usualFace;
+    }, body);
+  }
   // A subtitle has its bubble in the picture, and its text below it.
   await page.evaluate(() => studio.go("script:6:8"));
   await page.getByRole("button", { name: "Watch in Scenes" }).click();
@@ -849,6 +925,41 @@ try {
     bubbleColor.every((value) => value > 200),
     `${bubbleColor}`,
   );
+  // The bees in this one talk in sound effects, which play slower than stored.
+  await page.evaluate(() => {
+    studio.go("script:1:13");
+    heard.length = 0;
+  });
+  await page.getByRole("button", { name: "Watch in Scenes" }).click();
+  await slider.waitFor();
+  const [firstWord, buzz] = await page.evaluate(() =>
+    ["bank:0:115", "bank:0:571"].map((id) => studio.catalog.get(id).frames),
+  );
+  const talk = async () => {
+    await page.evaluate(() => {
+      heard.length = 0;
+      studio.set({ cutsceneTime: 26 });
+    });
+    await timeline.getByRole("button", { name: "Play" }).click();
+  };
+  // The first time, the sounds may still be loading.
+  await talk();
+  await hears(firstWord);
+  await hears(buzz);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  await talk();
+  const word = (await hears(firstWord))!;
+  assert(word.offset < 0.05 && Math.abs(word.rate - 0.7236) < 1e-3);
+  const { rate, loop } = (await hears(buzz))!;
+  assert.deepEqual([rate, loop], [1, true]);
+  // Another window can take the sound over, at any time in a frame.
+  await page.evaluate(
+    () =>
+      new Promise((done) => setTimeout(() => done(studio.stopAudio!()), 30)),
+  );
+  await page.waitForTimeout(200);
+  assert(await page.evaluate(() => heard.every(({ stops }) => stops === 1)));
+  await timeline.getByRole("button", { name: "Play" }).waitFor();
   await page.evaluate(() => studio.go("scene:5"));
   await timeline.waitFor({ state: "detached" });
   await page.evaluate(() => studio.go("scene:29"));

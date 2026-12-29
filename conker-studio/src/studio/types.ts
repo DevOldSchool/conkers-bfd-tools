@@ -314,7 +314,16 @@ export interface AudioInfo {
   offset: number;
   channels: number;
   cues: number[];
+  mouth: MouthRecord[];
 }
+/** What a speech stream does to the mouth of who says it. */
+export type MouthRecord = [
+  /** The sample it applies at. */
+  sample: number,
+  /** An expression. 0 is the usual face, and 1 holds the last. */
+  expression: number,
+  ticks: number,
+];
 // Flattened catalog projection. Consumers select by kind before accessing family-specific metadata.
 export interface Asset extends AudioInfo, Transform {
   bank: number;
@@ -457,6 +466,29 @@ export type Motion = [
   /** Its file, if the clips of its model lack it. */
   file: string | null,
 ];
+/** What the game changes in the face of a character model. */
+export interface FaceModel {
+  /** The joint of a jaw that commands open. */
+  jaw?: number;
+  /** The picture of each eye without an expression. */
+  eyes: [number, number];
+  /** Two more pictures that expressions change. */
+  pictures: [number, number];
+  expressions: Expression[];
+  /** By part: which of the four pictures it shows, and each one by number. */
+  slots: Record<number, [slot: number, pictures: Record<number, string>]>;
+  /** The file of its mouth shapes. */
+  shapes?: string;
+}
+export type Expression = [
+  eye1: number,
+  eye2: number,
+  shape: number,
+  ticks: number,
+  /** 0 for the usual one of the model. */
+  picture1: number,
+  picture2: number,
+];
 /** The other stored fields of a character's spawn record. */
 export interface SpawnFields {
   spawnFlags: number;
@@ -522,6 +554,8 @@ export interface NativeIndex {
   tables: Record<number, Record<number, [number, number[][]]>>;
   /** By model and animation, for what cutscenes play. */
   motions: Record<number, Record<number, Motion>>;
+  /** By model. */
+  faces: Record<number, FaceModel>;
   attachments: Record<number, number[][]>;
   level_faces: Record<string, number[]>;
   level_decals: Record<string, number[]>;

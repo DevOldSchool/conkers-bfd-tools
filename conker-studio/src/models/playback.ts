@@ -104,6 +104,8 @@ export function bindChannels([, translation]: SkeletonJoint) {
   };
 }
 type Channels = ReturnType<typeof bindChannels>;
+/** Where each joint is, from its parent. */
+export type Pose = Channels[];
 function interpolate(
   path: AnimationTrack[1],
   before: number[],

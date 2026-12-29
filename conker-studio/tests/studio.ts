@@ -1,4 +1,6 @@
 import type {
+  FaceModel,
+  MouthRecord,
   Asset,
   Change,
   NativeIndex,
@@ -74,12 +76,31 @@ import {
 } from "../src/studio/scenes/cutsceneActors.ts";
 import { jointMatrices, mixPoses, poseAt } from "../src/models/playback.ts";
 import { headTurns } from "../src/models/headTurn.ts";
+import { openJaw, slideJaw } from "../src/models/jaw.ts";
 import {
   layPage,
   measurePage,
   type Glyph,
 } from "../src/studio/scenes/bubbleText.ts";
-import { streamsOf, voiceAt } from "../src/studio/scenes/cutsceneSpeech.ts";
+import {
+  faceAt,
+  readFace,
+  speakerCues,
+} from "../src/studio/scenes/cutsceneFaces.ts";
+import {
+  mouthCues,
+  type MouthCue,
+  streamsOf,
+  voiceAt,
+} from "../src/studio/scenes/cutsceneSpeech.ts";
+import {
+  effectsVolume,
+  readSounds,
+  soundLevel,
+  soundSide,
+  waveTime,
+  type CutsceneSound,
+} from "../src/studio/scenes/cutsceneSounds.ts";
 import {
   bubbleAt,
   readBubbles,
@@ -130,6 +151,7 @@ const catalog = createCatalog(
     logic: [],
     actors: [],
     motions: {},
+    faces: {},
     attachments: {},
     level_faces: {},
     level_decals: {},
@@ -164,6 +186,7 @@ const catalog = createCatalog(
         offset: 0,
         channels: 1,
         cues: [],
+        mouth: [],
         instrument: 0,
         slot: 1597,
         sample: "wave-1-9",
@@ -1301,6 +1324,31 @@ assert.deepEqual(attachmentModels(0), []);
   );
   assert.equal(following.roll, 3);
   assert.equal(cameraAt(cutscene, 2, 0), null);
+  // At 90 the live camera looks along -X, so what lies along -Z is on its right.
+  const sideOf = (x: number, z: number) =>
+    soundSide(
+      {
+        ...cutscene,
+        tracks: [
+          cutscene.tracks[0],
+          {
+            ...cutscene.tracks[2],
+            points: [[x, 0, z, 1]],
+            path: measurePath([[x, 0, z, 1]]),
+          },
+        ],
+      },
+      { track: 1, pan: 0 } as CutsceneSound,
+      90,
+    );
+  near(
+    [sideOf(-500, 0), sideOf(-500, -500), sideOf(0, -500), sideOf(500, 0)],
+    [0, 1, 0.5, 0],
+  );
+  near(
+    [sideOf(-500, 200), sideOf(0, -20)],
+    [-Math.atan(0.4) / (Math.PI / 4), 0],
+  );
   assert.equal(cameraAt(cutscene, 3, 0), null);
   assert.deepEqual(
     eventsNotShown(cutscene).map((event) => eventLabel(event)),
@@ -1604,6 +1652,300 @@ assert.deepEqual(attachmentModels(0), []);
     null,
   );
 
+  // A sound effect has its own pitch, volume and end. A looping one lasts
+  // until its end event, and none cuts another off.
+  const effect = (
+      number: number,
+      keys: [flags: number, key: number, detune: number],
+      envelope: number[],
+      [volume, pan]: number[] = [127, 64],
+    ) =>
+      [
+        "bank:0:" + (number - 1),
+        fixtureAsset({
+          keys: [0, 0, 0, ...keys],
+          gain: [127, 64, volume, pan],
+          envelope,
+        }),
+      ] as const,
+    second = 1e6,
+    endless = 0xffffffff,
+    effects = new Map([
+      effect(1, [0, 48, 0], [0, second / 4, second / 10, 127, 127]),
+      effect(2, [0, 60, 0], [0, endless, 0, 127, 127]),
+      effect(3, [0, 60, 0], [0, second / 2, 0, 127, 0]),
+      // Half a tone below its stored key, slow to rise, quiet and on the left.
+      effect(4, [0, 61, 156], [second / 2, endless, 0, 127, 127], [64, 32]),
+      effect(5, [0x20, 60, 206], [0, second, 0, 127, 127]),
+    ]),
+    soundsOf = (rows: number[][], start = 0) =>
+      readSounds({ ...spoken(rows), start }, effects),
+    soundOf = (...rows: number[][]) => soundsOf(rows)[0],
+    levelAt = (rows: number[][], time: number) =>
+      soundLevel(soundOf(...rows), time) * (256 / 255);
+  const slow = soundOf([0, 100, 6, 1]);
+  // An octave down, it also takes twice as long to fade.
+  near([slow.rate, slow.from, slow.end], [0.5, 100, 142]);
+  near([waveTime(slow, null, 130), waveTime(slow, null, 100)], [0.25, 0]);
+  near([waveTime(slow, [0.05, 0.15], 124)], [0.1]);
+  near([waveTime(slow, [0.05, 0.15], 133)], [0.075]);
+  near([levelAt([[0, 100, 6, 1]], 136)], [0.5]);
+  near([levelAt([[0, 100, 6, 1, 0, 0, 51]], 120)], [0.2]);
+  near([levelAt([[0, 100, 6, 3]], 115)], [0.5]);
+  assert.equal(levelAt([[0, 100, 6, 1]], 99), 0);
+  // An event bends it by half tones, up to twice the speed.
+  near([soundOf([0, 100, 6, 1, 0, 24]).rate], [1]);
+  const fast = soundOf([0, 100, 6, 3, 0, 48]);
+  near([fast.rate, fast.end], [2, 107.5]);
+  const rising = soundOf([0, 100, 10, 4], [0, 200, 10, 4, 1]);
+  near([rising.rate, rising.pan, rising.end], [1, -0.5, 200]);
+  near(
+    [110, 115, 190].map(
+      (time) => soundLevel(rising, time) * (256 / 255) * (127 / 64),
+    ),
+    [1 / 3, 0.5, 1],
+  );
+  // This one falls by 50 cents every other tick.
+  const falling = soundOf([0, 100, 6, 5]);
+  near([falling.rate, falling.glide], [1, -25]);
+  near([waveTime(falling, null, 148)], [(24 / 60) * 2 * (0.5 / Math.LN2)]);
+  const looped = [
+    [0, 100, 10, 2],
+    [0, 110, 6, 1],
+    [1, 120, 10, 2, 1],
+    [0, 130, 10, 4, 1],
+    [0, 140, 10, 2, 2],
+    [0, 160, 10, 2, 3],
+    [0, 200, 10, 2, 1],
+    [0, 300, 10, 2],
+    [0, 320, 10, 2, 1],
+  ];
+  assert.equal(soundsOf(looped).length, 3);
+  near(
+    [120, 150, 180, 200].map((time) => levelAt(looped, time)),
+    [0.5, 1, 0.5, 0],
+  );
+  near([soundsOf(looped)[2].end], [320]);
+  // Those from before the start of the cutscene all play when it starts, and
+  // one that nothing stops lasts until its end.
+  const [early] = soundsOf(looped, 105);
+  near([early.from, early.end], [105, 205]);
+  near([soundOf([0, 100, 6, 2]).end], [1000]);
+  for (const row of [
+    [0, 100, 6, 0],
+    [0, 100, 6, 9],
+    [0, -1, 6, 1],
+    [0, 100, 10, 2, 1],
+  ])
+    assert.equal(soundsOf([row]).length, 0);
+  // An actor that was removed makes none, except on that same tick.
+  assert.equal(cutscene.tracks[2].kind, 2);
+  assert.deepEqual(
+    soundsOf([
+      [2, 100, 5, 0x14, 1],
+      [2, 100, 6, 1],
+      [2, 110, 6, 1],
+      [0, 110, 6, 1],
+    ]).map(({ track }) => track),
+    [2, 0],
+  );
+  // The volume of all of them goes a tenth of the way every other tick.
+  const quiet = spoken([[0, 100, 5, 0x63, 0, 0, 0]]);
+  near(
+    [
+      effectsVolume(quiet, 1, 100),
+      effectsVolume(quiet, 1, 102),
+      effectsVolume(quiet, 49, 0),
+    ],
+    [23000 / 32767, 20700 / 32767, 14000 / 32767],
+  );
+  assert.deepEqual(
+    eventsNotShown({
+      ...quiet,
+      events: [...quiet.events, ...spoken(looped).events],
+    }),
+    [],
+  );
+
+  // Records in the speech open the mouth of one actor. A pause holds them back,
+  // and those that are left when the voice stops never come.
+  const row = (stream: number, mouth: MouthRecord[]) =>
+      [
+        "stream:" + stream,
+        fixtureAsset({ frames: 22050 * 5, rate: 22050, mouth }),
+      ] as const,
+    records = new Map([
+      row(4, [
+        [0, 2, 10],
+        [22050, 3, 6],
+        [22050 * 2, 0, 5],
+      ]),
+    ]),
+    timesOf = (rows: number[][]) =>
+      mouthCues(spoken(rows), records).map(({ time }) => time);
+  near(timesOf([[0, 100, 11, 4]]), [102.5, 162.5, 222.5]);
+  near(
+    timesOf([
+      [0, 100, 11, 4],
+      [0, 132.5, 11, 4, 4],
+      [0, 200, 11, 4, 5],
+      [0, 250, 11, 4, 3],
+    ]),
+    [102.5, 232.5],
+  );
+  // An edit keeps the records of what it keeps.
+  near(
+    mouthCues(spoken([[0, 100, 11, 4]]), records, {
+      "stream:4": { trim: [22050, 22050 * 2] },
+    }).map(({ time }) => time),
+    [102.5],
+  );
+
+  const faceModel: FaceModel = {
+      jaw: 0,
+      eyes: [1, 2],
+      pictures: [8, 9],
+      shapes: "shapes.json",
+      slots: {},
+      expressions: [
+        [5, 5, 0, 6, 0, 0],
+        [5, 5, 1, 6, 0, 0],
+        [6, 7, 2, 4, 0, 3],
+        [5, 5, 3, 4, 0, 0],
+      ],
+    },
+    faceOf = (rows: number[][], cues: MouthCue[] = []) => {
+      const events = spoken(rows).events.map((event) => ({
+        ...event,
+        track: 0,
+      }));
+      return readFace(
+        { ...cast.get(1)!, events },
+        faceModel,
+        { ...cutscene, start: 0, length: 1000 },
+        cues,
+      );
+    },
+    said = faceOf(
+      [],
+      [
+        { time: 100, expression: 2, ticks: 10 },
+        { time: 105, expression: 3, ticks: 4 },
+        { time: 200, expression: 1, ticks: 9 },
+        { time: 300, expression: 0, ticks: 9 },
+      ],
+    );
+  assert.deepEqual(faceAt(said, 0).pictures, [5, 5, 8, 9]);
+  assert.deepEqual(faceAt(said, 102), {
+    pictures: [6, 7, 8, 3],
+    mouth: { from: 0, to: 2, amount: 0.2 },
+    jaw: 0,
+  });
+  // The next shape starts from the whole of the last one.
+  assert.deepEqual(faceAt(said, 107).mouth, { from: 2, to: 3, amount: 0.5 });
+  // Record 1 holds the face for as long as it takes.
+  assert.deepEqual(faceAt(said, 299).mouth, { from: 2, to: 3, amount: 1 });
+  assert.deepEqual(faceAt(said, 305).mouth, { from: 3, to: 0, amount: 0.5 });
+
+  // Expressions last until the next event of their kind, then restore the eyes.
+  const shown = faceOf([
+    [0, 100, 12, 2],
+    [0, 140, 12, 0],
+    [0, 200, 9, 20, 1],
+    [0, 300, 4, 3],
+    [0, 320, 4, 0],
+    [0, 400, 5, 0x6f, 1, 30],
+    [0, 500, 12, 1, 0, 1],
+  ]);
+  assert.deepEqual(faceAt(shown, 139).pictures, [6, 7, 8, 3]);
+  assert.deepEqual(faceAt(shown, 150), {
+    pictures: [1, 2, 8, 9],
+    mouth: { from: 2, to: 0, amount: 1 },
+    jaw: 0,
+  });
+  assert.deepEqual(faceAt(shown, 250).pictures, [1, 20, 8, 9]);
+  // A shape takes half the time to the next one.
+  near([faceAt(shown, 305).mouth.amount], [0.5]);
+  assert.deepEqual(faceAt(shown, 450).pictures, [1, 20, 8, 30]);
+  assert.equal(faceAt(shown, 1000).mouth.to, 1);
+
+  // Some models take their other pictures from the eyes, or from the game.
+  const bodyFace = (body: number, rows: number[][]) => {
+    const member = cast.get(1)!;
+    return readFace(
+      {
+        ...member,
+        actor: { ...member.actor, body },
+        events: spoken(rows).events,
+      },
+      { ...faceModel, expressions: [] },
+      { ...cutscene, start: 0, length: 1000 },
+    );
+  };
+  const rodent = bodyFace(91, [
+    [0, 100, 9, 9, 1],
+    [0, 200, 5, 0x6f, 1, 19],
+  ]);
+  assert.deepEqual(faceAt(rodent, 0).pictures, [1, 2, 18, 18]);
+  assert.deepEqual(faceAt(rodent, 300).pictures, [1, 9, 18, 9]);
+  const haybot = bodyFace(69, [
+    [0, 100, 9, 4, 0],
+    [0, 200, 9, 6, 1],
+    [0, 300, 5, 0x6f, 1, 5],
+  ]);
+  assert.deepEqual(faceAt(haybot, 400).pictures, [4, 6, 6, 5]);
+  assert.deepEqual(faceAt(bodyFace(123, []), 0).pictures, [1, 2, 12, 19]);
+
+  // A jaw opens, holds, closes and flaps, however the time gets there.
+  const jaw = faceOf([
+    [0, 100, 5, 0x17, 0, 1, 30],
+    [0, 200, 5, 0x17, 1],
+    [0, 300, 5, 0x17, 0, 0, 0],
+  ]);
+  near(
+    [99, 106.375, 150, 206.375, 250, 315, 330].map(
+      (time) => faceAt(jaw, time).jaw,
+    ),
+    [0, 15, 30, 15, 0, 45, 0],
+  );
+
+  // A command can hand the mouth to another actor.
+  const talking = {
+      ...spoken([[0, 200, 5, 0x7e]]),
+      tracks: [{ ...acted.tracks[0], kind: 2, subject: 7 }],
+    },
+    speakersOf = (id: string) =>
+      [
+        ...speakerCues(
+          id,
+          talking,
+          [100, 300].map((time) => ({ time, expression: 0, ticks: 1 })),
+        ),
+      ].map(([actor, cues]) => [actor, cues[0].time]);
+  assert.deepEqual(speakersOf("script:1:1"), [
+    [1, 100],
+    [7, 300],
+  ]);
+  assert.deepEqual(speakersOf("script:60:5")[0], [11, 100]);
+
+  // The jaw turns about the X axis of its own joint.
+  const halfRoot = Math.SQRT1_2,
+    still = {
+      translation: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    };
+  near(openJaw(1, [still], 0, 90)[0].rotation, [halfRoot, 0, 0, halfRoot]);
+  near(openJaw(124, [still], 0, 90)[0].rotation, [0, 0, halfRoot, halfRoot]);
+  near(
+    openJaw(1, [{ ...still, rotation: [0, 0, halfRoot, halfRoot] }], 0, 90)[0]
+      .rotation,
+    [0.5, 0.5, 0.5, 0.5],
+  );
+  const sliding = Array.from({ length: 12 }, () => Array(12).fill(0));
+  slideJaw(112, sliding, 10);
+  near([sliding[9][7], sliding[10][7], sliding[11][7]], [0, -1.389, -1.389]);
+
   // A subtitle fades in, turns its pages and closes.
   const bubbles = readBubbles(
       spoken([
@@ -1800,6 +2142,7 @@ assert.deepEqual(attachmentModels(0), []);
       logic: [fixtureAsset({ kind: "behavior", native: 0, file: "table" })],
       actors: [],
       motions: {},
+      faces: {},
       attachments: {},
       level_faces: {},
       level_decals: {},

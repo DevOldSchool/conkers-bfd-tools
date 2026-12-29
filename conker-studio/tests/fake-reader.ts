@@ -56,6 +56,7 @@ if (mode === "hang") {
     tables: {},
     actors: [],
     motions: {},
+    faces: {},
     attachments: {},
     level_faces: {},
     level_decals: {},

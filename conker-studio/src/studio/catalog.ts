@@ -383,7 +383,8 @@ export function createCatalog(
   }
   const instruments = new Map<number, AudioInfo[]>();
   for (const [i, audio] of index.audio.entries()) {
-    if (audio.keys) {
+    // Instrument 0 holds the sound effects, which no sequence plays.
+    if (audio.keys && audio.instrument) {
       if (!instruments.has(audio.instrument))
         instruments.set(audio.instrument, []);
       instruments.get(audio.instrument)!.push(audio);
@@ -420,7 +421,8 @@ export function createCatalog(
             ? "music"
             : audio.instrument
               ? "instrument"
-              : "effect"),
+              : // The game counts its sounds from one.
+                "effect sound " + (audio.slot + 1)),
     );
     if (!sequence && !stream) {
       const sample = "sample:" + audio.sample;
@@ -852,6 +854,7 @@ export function createCatalog(
     records,
     actors: index.actors,
     motions: index.motions ?? {},
+    faces: index.faces ?? {},
     list,
     categories,
     issues,

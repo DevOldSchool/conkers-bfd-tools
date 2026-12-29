@@ -340,6 +340,21 @@ try {
   const riding = rider.placements![0].placement!;
   assert("animation" in riding && riding.animation === 90);
   assert.deepEqual(riding.heldBy, { id: 10, joint: 0 });
+  // Conker speaks here, and the records in the stream shape his mouth.
+  const speaker = await call("cutscene_tracks", {
+    source,
+    id: "script:6:2",
+    track: 1,
+    times: [559, 745],
+  });
+  assert("placements" in speaker && speaker.subject === 1);
+  const mouths = speaker.placements!.map(({ placement }) => {
+    assert(placement && "face" in placement && placement.face);
+    return placement.face.mouth;
+  });
+  assert.deepEqual(mouths[0], { from: 0, to: 4, amount: 1 });
+  assert.deepEqual([mouths[1].from, mouths[1].to], [0, 3]);
+  assert(mouths[1].amount > 0.4 && mouths[1].amount < 0.5);
   const moved = await call("cutscene_tracks", {
     source,
     id: "script:33:1",

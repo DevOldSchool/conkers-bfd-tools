@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 pub(super) fn real(bytes: &[u8], offset: usize) -> f32 {
     f32::from_bits(u32be(bytes, offset) as u32)
 }
-fn xyz(bytes: &[u8], offset: usize) -> [i16; 3] {
+pub(super) fn xyz(bytes: &[u8], offset: usize) -> [i16; 3] {
     std::array::from_fn(|axis| word(bytes, offset + axis * 2) as i16)
 }
 fn vector(bytes: &[u8], offset: usize) -> [f32; 3] {
@@ -265,6 +265,7 @@ pub(super) struct StudioIndex {
     scenes: Vec<Value>,
     actors: Vec<Vec<Value>>,
     motions: Motions,
+    faces: BTreeMap<usize, Value>,
     #[serde(flatten)]
     materials: SceneMaterials,
     audio: Vec<Value>,
@@ -277,7 +278,7 @@ pub(super) struct StudioIndex {
 
 #[derive(Default)]
 pub struct Studio {
-    pictures: pictures::Pictures,
+    pub(super) pictures: pictures::Pictures,
     pub index: Vec<u8>,
     pub model_culling: BTreeMap<String, String>,
     pub files: HashMap<String, Vec<u8>>,
@@ -464,6 +465,7 @@ impl Studio {
             }
         }
         let motions = motions(rom, &layouts, &tables, &played, &mut out)?;
+        let faces = faces::faces(rom, &layouts, &images, &mut out)?;
         let index = StudioIndex {
             source: US,
             tables,
@@ -471,6 +473,7 @@ impl Studio {
             scenes,
             actors: spawns,
             motions,
+            faces,
             audio,
             textures: images,
             pictures,
@@ -512,24 +515,22 @@ impl Studio {
                 let loop_offset = u32be(external_data, wave + 12);
                 let sample = format!("wave-{offset}-{length}");
                 let mut row = json!({"instrument":instrument,"slot":slot,"sample":sample,"rate":rate,"format":if codec==0{"VADPCM"}else{"PCM16"},"frames":if codec==0{length/9*16}else{length/2}});
-                if instrument != 0 {
-                    let key = relative + u32be(external_data, sound + 4);
-                    let envelope = relative + u32be(external_data, sound);
-                    row["keys"] = json!(&external_data[key..key + 6]);
-                    row["gain"] = json!([
-                        src[start],
-                        src[start + 1],
-                        external_data[sound + 13],
-                        external_data[sound + 12]
-                    ]);
-                    row["envelope"] = json!([
-                        u32be(external_data, envelope),
-                        u32be(external_data, envelope + 4),
-                        u32be(external_data, envelope + 8),
-                        external_data[envelope + 12] as usize,
-                        external_data[envelope + 13] as usize
-                    ]);
-                }
+                let key = relative + u32be(external_data, sound + 4);
+                let envelope = relative + u32be(external_data, sound);
+                row["keys"] = json!(&external_data[key..key + 6]);
+                row["gain"] = json!([
+                    src[start],
+                    src[start + 1],
+                    external_data[sound + 13],
+                    external_data[sound + 12]
+                ]);
+                row["envelope"] = json!([
+                    u32be(external_data, envelope),
+                    u32be(external_data, envelope + 4),
+                    u32be(external_data, envelope + 8),
+                    external_data[envelope + 12] as usize,
+                    external_data[envelope + 13] as usize
+                ]);
                 if loop_offset != 0 {
                     let loop_start = relative + loop_offset;
                     row["loop"] = json!([
@@ -572,6 +573,7 @@ impl Studio {
             // copyright-marked frames. Keep its sample time, never feed it to MPEG.
             let mut stream = Vec::with_capacity(bytes.len());
             let mut cues = Vec::new();
+            let mut mouth = Vec::new();
             let mut position = 0;
             let mut frames = 0;
             let mut channels = 1;
@@ -599,10 +601,12 @@ impl Studio {
                         "Invalid cue"
                     );
                     cues.push(frames);
+                    let record = &bytes[position..position + 9];
+                    mouth.push(faces::mouth(frames - 576, record));
                     position += 9;
                 }
             }
-            audio.push(json!({"format":"MP3","slot":i,"sample":sample,"bytes":stream.len(),"rate":22050,"channels":channels,"frames":frames,"cues":cues}));
+            audio.push(json!({"format":"MP3","slot":i,"sample":sample,"bytes":stream.len(),"rate":22050,"channels":channels,"frames":frames,"cues":cues,"mouth":mouth}));
             self.files.insert(sample, stream);
         }
         Ok(audio)

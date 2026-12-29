@@ -23,17 +23,19 @@ const kinds: Record<number, Label> = {
   2: ({ value, arguments: [end] }) =>
     `${end ? "End of animation" : "Animation"} ${value}`,
   3: ({ value }) => `Cut to track ${value}`,
-  6: ({ value }) => `Sound effect ${value}`,
+  [eventKind.sound]: ({ value }) => `Sound effect ${value}`,
   7: ({ value, arguments: [action] }, texts) =>
     action === 0
       ? `Subtitle: ${displayText(texts[value] ?? "") || value}`
       : action === 1
         ? "Close subtitle"
         : "Next subtitle page",
-  8: ({ value, arguments: [action] }) =>
+  [eventKind.music]: ({ value, arguments: [action] }) =>
     `${{ 0: "Music", 9: "Stop music" }[action] ?? "Adjust music"} ${value}`,
+  4: ({ value, arguments: [end] }) =>
+    end ? "End of mouth shape" : `Mouth shape ${value}`,
   9: () => "Eyes",
-  10: ({ value, arguments: [marker] }) =>
+  [eventKind.loop]: ({ value, arguments: [marker] }) =>
     [
       `Looping sound ${value}`,
       `End of looping sound ${value}`,
@@ -57,8 +59,13 @@ const commands: Record<number, Label> = {
     remove ? "Remove character" : "Character dies",
   [command.attach]: ({ arguments: [end, , actor] }) =>
     end ? "Let go" : `Held by actor ${actor}`,
+  [command.jaw]: ({ arguments: [closes, how] }) =>
+    closes ? "Close jaw" : how === 1 ? "Open jaw" : "Move jaw",
+  [command.facePicture]: () => "Face picture",
+  [command.speaker]: () => "Speech moves this mouth",
   [command.showObject]: ({ arguments: [on] }) =>
     on ? "Show object" : "Hide object",
+  [command.effectsVolume]: () => "Volume of sound effects",
   0x1e: ({ arguments: [slot] }) => `Continue with script ${slot}`,
   0x25: () => "Near view limit",
   0x44: () => "Change scene",
@@ -86,9 +93,18 @@ export const eventLabel = (event: Described, texts: string[] = []) =>
 /** What Studio plays of an actor's events. A turn has two known values. */
 const actorEvents = ({ kind, value }: CutsceneEvent) =>
   kind === eventKind.animation ||
+  kind === eventKind.mouthShape ||
+  kind === eventKind.eyes ||
+  kind === eventKind.expression ||
   (kind === eventKind.turn && value <= 1) ||
-  (kind === eventKind.command &&
-    (value === command.remove || value === command.attach));
+  (kind === eventKind.command && actorCommands.includes(value));
+const actorCommands = [
+  command.remove,
+  command.jaw,
+  command.attach,
+  command.facePicture,
+  command.speaker,
+];
 
 /** Events that change what the game shows or plays, but Studio does not. */
 export function eventsNotShown({ events, tracks }: Cutscene) {
@@ -98,11 +114,18 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
     if (
       kind === eventKind.cut ||
       kind === eventKind.subtitle ||
-      kind === eventKind.speech
+      kind === eventKind.speech ||
+      kind === eventKind.sound ||
+      kind === eventKind.loop
     )
       return false;
     if (kind === eventKind.command) {
-      if (value === START || value === command.showEveryone) return false;
+      if (
+        value === START ||
+        value === command.showEveryone ||
+        value === command.effectsVolume
+      )
+        return false;
       if (value === command.showObject) return subject !== trackKind.prop;
     }
     return subject !== trackKind.actor || !actorEvents(event);

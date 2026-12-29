@@ -3,7 +3,9 @@ import { requireThat } from "../catalog.ts";
 import { withValues } from "../scripts/eventProgram.ts";
 import { operationNames } from "../scripts/eventOperations.ts";
 import { nativeHandler } from "../scripts/gameCalls.ts";
+import { eventKind } from "./cutscene.ts";
 import { eventLabel, eventName } from "./cutsceneEvents.ts";
+import { soundRecord } from "./cutsceneSounds.ts";
 
 const modes = [
   "frame-word",
@@ -183,6 +185,15 @@ function triggers(row: Asset) {
   return result;
 }
 
+/** The record of what an event of a scene script plays. */
+function eventAudio(kind: number, value: number) {
+  if (kind === eventKind.speech) return "stream:" + value;
+  if (kind === eventKind.music) return "sequence:" + value;
+  // No sound has the number 0.
+  if (value && (kind === eventKind.sound || kind === eventKind.loop))
+    return soundRecord(value);
+}
+
 type CommandSource = Pick<Asset, "kind" | "id"> &
   Partial<Omit<Asset, "events">> & {
     events?: { op: number; arg: number; time: number }[];
@@ -237,10 +248,7 @@ export async function commands(
               selector,
               args,
               meaning: position < 4 ? "Track header" : eventLabel(event),
-              audio:
-                position >= 4 && (operation === 11 || operation === 8)
-                  ? (operation === 11 ? "stream:" : "sequence:") + selector
-                  : undefined,
+              audio: position < 4 ? undefined : eventAudio(operation, selector),
               subtitle:
                 position >= 4 && operation === 7 && args[0] === 0
                   ? source.texts?.[selector]
