@@ -355,6 +355,8 @@ export interface Asset extends AudioInfo, Transform {
   frame: number;
   family: string;
   character: string;
+  /** Where a glyph starts, right of the pen and below the top of its line. */
+  bearing: [number, number];
   bottom: boolean;
   scene: number;
   index: number;

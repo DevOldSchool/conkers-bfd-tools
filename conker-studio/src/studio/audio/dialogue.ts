@@ -7,6 +7,9 @@ export const displayText = (text: string) =>
       /[\xb2-\xb5]/g,
       (character) => "@#!%"[character.charCodeAt(0) - 178],
     )
+    // The pictures of two buttons.
+    .replaceAll("\xa9", " B ")
+    .replaceAll("\xaf", " L ")
     .replace(/[\xa1-\xaf\xbe\xbf]/g, "")
     .replaceAll("\xbd", " / ")
     .replace(/\s+/g, " ")

@@ -24,6 +24,15 @@ import {
   objectAt,
   readCast,
 } from "../../src/studio/scenes/cutsceneActors.ts";
+import {
+  streamLength,
+  voiceAt,
+} from "../../src/studio/scenes/cutsceneSpeech.ts";
+import {
+  bubbleAt,
+  readBubbles,
+} from "../../src/studio/scenes/cutsceneSubtitles.ts";
+import { displayText } from "../../src/studio/audio/dialogue.ts";
 import { sceneRecords } from "../../src/studio/scenes/sceneRecords.ts";
 
 const trackKinds: Record<number, string> = Object.fromEntries(
@@ -115,7 +124,7 @@ export function registerSceneTools({
     ),
     registerTool(
       "cutscene_tracks",
-      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second) and the actor and joint that hold it, which replace its own position. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
+      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, and the text of each subtitle. Edits to audio are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second) and the actor and joint that hold it, which replace its own position. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
       {
         ...asset,
         track: index.optional(),
@@ -134,6 +143,21 @@ export function registerSceneTools({
           (input.times ?? []).every((time) => time <= cutscene.length),
           `This cutscene ends at ${cutscene.length}`,
         );
+        const bubbles = readBubbles(cutscene, record.texts),
+          speech = (time: number) => {
+            const voice = voiceAt(
+              cutscene,
+              (stream) => streamLength(catalog.records, stream),
+              time,
+            );
+            return (
+              voice && {
+                stream: "stream:" + voice.stream,
+                seconds: voice.elapsed,
+                level: voice.level,
+              }
+            );
+          };
         const describe = (index: number) => {
           const track = cutscene.tracks[index];
           return {
@@ -161,6 +185,24 @@ export function registerSceneTools({
           cameras: input.times?.map((time) => ({
             time,
             camera: cameraAt(cutscene, liveCamera(cutscene, time), time),
+          })),
+          heard: input.times?.map((time) => ({
+            time,
+            speech: speech(time),
+            subtitles: bubbles.flatMap((bubble) => {
+              const state = bubbleAt(bubble, time);
+              return state
+                ? [
+                    {
+                      text: displayText(bubble.pages[state.page]),
+                      shape: bubble.shape,
+                      page: state.page,
+                      pages: bubble.pages.length,
+                      opacity: state.text,
+                    },
+                  ]
+                : [];
+            }),
           })),
           coverage,
         };

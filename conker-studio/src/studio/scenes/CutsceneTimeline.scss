@@ -69,6 +69,24 @@
   }
 }
 
+.cutscene-subtitle {
+  // One line stays free, so that the picture keeps its size.
+  min-height: calc(1.45em + 4px);
+  margin: 0;
+  padding: 0 14px 4px;
+  line-height: 1.45;
+  text-align: center;
+
+  span + span {
+    margin-left: 24px;
+  }
+}
+
+.cutscene-warning {
+  margin: 0;
+  padding: 0 14px 4px;
+}
+
 .cutscene-event {
   display: flex;
   width: 100%;

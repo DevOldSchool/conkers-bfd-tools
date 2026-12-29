@@ -3,6 +3,8 @@ import { pickupRadius } from "../src/studio/scenes/collision.ts";
 import { triggerOrientation } from "../src/studio/scenes/volumes.ts";
 import { PerspectiveCamera, Vector3 } from "three";
 declare const studio: import("../src/studio/controller/StudioController.ts").StudioController;
+/** Each sound that started, once a test listens for them. */
+declare const heard: { offset: number; frames: number; stops: number }[];
 import { displayText } from "../src/studio/audio/dialogue.ts";
 // Release-webview integration test. Chromium intercepts all requests locally.
 // Use the actual native reader and application, with memory-only file dialogs.
@@ -741,8 +743,40 @@ try {
   await timeline.getByRole("button", { name: "Pause" }).click();
   const played = +(await slider.inputValue());
   assert(played > paused && played < paused + 200, `${paused} to ${played}`);
-  await timeline.getByText(/110 events not shown/).click();
-  await timeline.getByText("Speech 116").first().waitFor();
+  await timeline.getByText(/103 events not shown/).click();
+  // Its speech plays along, from the right place and until it is paused.
+  await page.evaluate(() => {
+    Object.assign(globalThis, { heard: [] });
+    const { start, stop } = AudioBufferSourceNode.prototype,
+      sounds = new Map<AudioBufferSourceNode, (typeof heard)[number]>();
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sound = {
+        offset: args[1]!,
+        frames: this.buffer!.length,
+        stops: 0,
+      };
+      sounds.set(this, sound);
+      heard.push(sound);
+      start.apply(this, args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      sounds.get(this)!.stops++;
+      stop.apply(this, args);
+    };
+    studio.set({ cutsceneTime: 122.5 });
+  });
+  await timeline.getByRole("button", { name: "Play" }).click();
+  await page.waitForFunction(() => heard.length > 0);
+  await page.waitForTimeout(400);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  const sounds = await page.evaluate(() => heard);
+  assert(sounds[0].offset >= 1 && sounds[0].offset < 1.3);
+  // A slow frame can restart the sound, but nothing may play on.
+  assert(sounds.every(({ stops }) => stops === 1));
+  assert.equal(
+    sounds[0].frames,
+    await page.evaluate(() => studio.catalog.get("stream:116").frames),
+  );
   await timeline.getByRole("button", { name: "Outside" }).click();
   assert.notDeepEqual(await sceneFrame(), editorView);
   const outside = await scenePixels();
@@ -786,6 +820,35 @@ try {
   );
   await cutsceneRow.click();
   await slider.waitFor();
+  // A subtitle has its bubble in the picture, and its text below it.
+  await page.evaluate(() => studio.go("script:6:8"));
+  await page.getByRole("button", { name: "Watch in Scenes" }).click();
+  await slider.waitFor();
+  const subtitle = timeline.getByLabel("Subtitle");
+  await acting(1259);
+  assert.equal(await subtitle.innerText(), "");
+  await acting(1300);
+  assert.equal(await subtitle.innerText(), "EAT LEAD, MUTHER BUZZER!");
+  await timeline.getByRole("button", { name: "Camera", exact: true }).click();
+  await page.waitForTimeout(500);
+  // Its white box is in the top left corner, over the grass.
+  const bubbleColor = await page
+    .getByLabel("Scene viewport")
+    .evaluate((canvas) => {
+      const { width, height } = canvas as HTMLCanvasElement,
+        picture = document.createElement("canvas"),
+        ctx = picture.getContext("2d")!;
+      Object.assign(picture, { width, height });
+      ctx.drawImage(canvas as HTMLCanvasElement, 0, 0);
+      const left = (width - (height * 4) / 3) / 2;
+      return [
+        ...ctx.getImageData(left + height * 0.36, height * 0.05, 1, 1).data,
+      ];
+    });
+  assert(
+    bubbleColor.every((value) => value > 200),
+    `${bubbleColor}`,
+  );
   await page.evaluate(() => studio.go("scene:5"));
   await timeline.waitFor({ state: "detached" });
   await page.evaluate(() => studio.go("scene:29"));

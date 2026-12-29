@@ -74,6 +74,16 @@ import {
 } from "../src/studio/scenes/cutsceneActors.ts";
 import { jointMatrices, mixPoses, poseAt } from "../src/models/playback.ts";
 import { headTurns } from "../src/models/headTurn.ts";
+import {
+  layPage,
+  measurePage,
+  type Glyph,
+} from "../src/studio/scenes/bubbleText.ts";
+import { streamsOf, voiceAt } from "../src/studio/scenes/cutsceneSpeech.ts";
+import {
+  bubbleAt,
+  readBubbles,
+} from "../src/studio/scenes/cutsceneSubtitles.ts";
 import { measurePath } from "../src/studio/scenes/cutscenePath.ts";
 import {
   eventLabel,
@@ -1551,6 +1561,118 @@ assert.deepEqual(attachmentModels(0), []);
       [[]],
     ]).events.length,
     1,
+  );
+  // Speech has one voice, and events at the same time run from the last track.
+  const spoken = (rows: number[][]) => ({
+      ...cutscene,
+      length: 1000,
+      events: rows.map(([track, time, kind, value, ...values], position) => ({
+        track,
+        time,
+        kind,
+        value,
+        position,
+        arguments: [0, 1, 2].map((at) => values[at] ?? 0),
+      })) as CutsceneEvent[],
+    }),
+    speech = spoken([
+      [0, 100, 11, 4],
+      [1, 100, 11, 5],
+      [0, 200, 11, 9],
+      [0, 220, 11, 7, 1, 0, 64],
+      [0, 260, 11, 7, 2],
+      [0, 300, 11, 4, 4],
+      [0, 400, 11, 4, 5],
+      [0, 500, 11, 4, 3],
+    ]),
+    voice = (time: number) =>
+      voiceAt(speech, (stream) => (stream === 9 ? 0 : 5), time);
+  assert.deepEqual(streamsOf(speech), [4, 5, 9]);
+  assert.equal(voice(102), null);
+  near([voice(162.5)!.elapsed, voice(162.5)!.level], [1, 1]);
+  assert.equal(voice(210)!.stream, 4);
+  // A fade acts on whatever plays, and 64 is about half of full volume.
+  near([voice(240)!.level, voice(280)!.level], [0.751, 0.502]);
+  assert.equal(voice(350), null);
+  near([voice(402.5)!.elapsed], [(300 - 102.5) / 60]);
+  assert.equal(voice(600), null);
+  // It can go on after the cutscene, but not after its own end.
+  const late = spoken([[0, 990, 11, 1]]);
+  assert(voiceAt(late, () => 5, 1200));
+  assert.equal(
+    voiceAt(late, () => 5, 1293),
+    null,
+  );
+
+  // A subtitle fades in, turns its pages and closes.
+  const bubbles = readBubbles(
+      spoken([
+        [0, 100, 7, 0],
+        [0, 200, 7, 0, 2],
+        [0, 300, 7, 0, 1],
+        [1, 280, 7, 1, 0, 2],
+        [1, 400, 7, 1, 1, 1],
+        [2, 500, 7, 2],
+        // Too early to see its second page.
+        [2, 510, 7, 2, 2],
+        [2, 520, 7, 2, 1],
+      ]),
+      ["One\xbdTwo", "\xbeThought", "\xbfThree\xbdFour"],
+    ),
+    [first, thought, shout] = bubbles,
+    look = (bubble: (typeof bubbles)[number], time: number) => {
+      const state = bubbleAt(bubble, time);
+      return state && [state.page, state.text, state.scale];
+    };
+  assert.deepEqual(
+    bubbles.map(({ shape, pages, until }) => [shape, pages, until]),
+    [
+      ["speech", ["One", "Two"], 330],
+      ["thought", ["Thought"], 400],
+      ["shout", ["Three", "Four"], 556],
+    ],
+  );
+  assert.equal(look(first, 101), null);
+  near(look(first, 104)!, [0, 0, 2 / 3]);
+  near(look(first, 124)!, [0, 1, 1]);
+  near(look(first, 210)!, [0, 0.5, 1]);
+  near(look(first, 230)!, [1, 0.5, 1]);
+  near(look(first, 310)!, [1, 0.5, 1]);
+  near(look(first, 324)!, [1, 0, 0.5]);
+  assert.equal(look(first, 330), null);
+  assert.equal(bubbleAt(thought, 330)!.color, 2);
+  near(bubbleAt(thought, 292)!.parts, [1, 0.5, 0]);
+  near(look(thought, 344)!, [0, 1, 1]);
+  near(look(shout, 554)!, [0, 0, 0]);
+
+  // Letters are drawn as capitals, and colors last until the end of a line.
+  const font = new Map<string, Glyph>(
+      ["A", "B", "."].map((character) => [
+        character,
+        {
+          image: character,
+          w: 7,
+          h: 9,
+          bearing: [1, character === "." ? 9 : 2],
+        },
+      ]),
+    ),
+    items = layPage(font, "\na \xa2\xa6b\nA\xb2");
+  assert.deepEqual(measurePage(font, "a b\nA"), { width: 20, height: 24 });
+  assert.deepEqual(
+    items.map(({ x, y, glyph, icon, color, pulses }) => [
+      glyph?.image ?? icon!.frames[0],
+      x,
+      y,
+      color,
+      pulses,
+    ]),
+    [
+      ["A", 2, 2, "text", false],
+      ["B", 14, 2, "red", true],
+      ["A", 2, 17, "text", false],
+      [0x1000, 14, 21, "text", false],
+    ],
   );
   const prop = {
       kind: "scenery",

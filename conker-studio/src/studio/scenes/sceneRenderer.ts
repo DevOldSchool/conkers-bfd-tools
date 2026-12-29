@@ -57,6 +57,7 @@ import {
   type CutsceneTrack,
 } from "./cutscene.ts";
 import { movedRecord, objectAt } from "./cutsceneActors.ts";
+import { createSubtitleOverlay } from "./subtitleOverlay.ts";
 import { createCutsceneStage, type Body } from "./cutsceneStage.ts";
 import {
   createCutsceneOverlay,
@@ -90,6 +91,7 @@ export function createSceneRenderer(
     camera = new THREE.PerspectiveCamera(45, 1, 1, 120000),
     lens = camera.clone(),
     cameras = createCutsceneOverlay();
+  const subtitles = createSubtitleOverlay(studio, () => draw());
   let cutsceneFrame: CutsceneFrame | null = null;
   // The original viewer works in 8-bit display values. Preserve that color
   // pipeline and specify background/grid colors in the same output space.
@@ -408,6 +410,12 @@ export function createSceneRenderer(
     renderer.setScissor(...pictureArea(width, height));
     renderer.setViewport(...pictureArea(width, height));
     renderer.render(scene, lens);
+    subtitles.draw(
+      renderer,
+      cutsceneFrame.subtitles,
+      time,
+      pictureArea(width, height),
+    );
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, width, height);
     for (const object of hidden) object.visible = true;
@@ -896,6 +904,7 @@ export function createSceneRenderer(
     close() {
       closed = true;
       stage.close();
+      subtitles.close();
       controls.dispose();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);

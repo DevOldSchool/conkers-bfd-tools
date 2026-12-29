@@ -110,7 +110,7 @@ impl Pictures {
                 .collect();
             ensure!(data.len() == width * height, "Invalid font RLE");
             let image = format!("glyph-{code}.png");
-            images.push(json!({"image":image,"native":code,"family":"font","format":"RLE4","w":width,"h":height}));
+            images.push(json!({"image":image,"native":code,"family":"font","format":"RLE4","w":width,"h":height,"bearing":[rom[end + 2], rom[end + 3]]}));
             self.0.insert(
                 image,
                 Picture {

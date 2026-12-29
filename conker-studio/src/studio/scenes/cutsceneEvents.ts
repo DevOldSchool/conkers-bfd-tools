@@ -10,6 +10,8 @@ import {
 
 /** The command that says how far in the cutscene starts. */
 const START = 0x77;
+/** Styles of a text without a bubble, which are not drawn yet. */
+const CAPTIONS = [17, 18, 21];
 
 type Described = Pick<CutsceneEvent, "kind" | "value" | "arguments">;
 type Label = (event: Described, texts: string[]) => string | undefined;
@@ -61,6 +63,13 @@ const commands: Record<number, Label> = {
   0x25: () => "Near view limit",
   0x44: () => "Change scene",
   0x58: () => "Far view limit",
+  // The other uses of this command have nothing to do with text.
+  0x65: ({ arguments: [action, style, index] }, texts) => {
+    if (!CAPTIONS.includes(style)) return;
+    if (action === 0)
+      return `Caption: ${displayText(texts[index] ?? "") || index}`;
+    return action === 1 ? "End of caption" : "Next caption page";
+  },
 };
 
 /** Nothing if its purpose is not known. */
@@ -86,7 +95,12 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
   return events.filter((event) => {
     const { track, kind, value } = event,
       subject = tracks[track]?.kind;
-    if (kind === eventKind.cut) return false;
+    if (
+      kind === eventKind.cut ||
+      kind === eventKind.subtitle ||
+      kind === eventKind.speech
+    )
+      return false;
     if (kind === eventKind.command) {
       if (value === START || value === command.showEveryone) return false;
       if (value === command.showObject) return subject !== trackKind.prop;

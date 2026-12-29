@@ -6,6 +6,7 @@ import {
   type Cutscene,
   type CutsceneCamera,
 } from "./cutscene.ts";
+import type { Bubble } from "./cutsceneSubtitles.ts";
 import { disposeSceneResources, radians } from "./sceneGeometry.ts";
 import { cameraOutline, cameraPath } from "./scenePaths.ts";
 
@@ -22,6 +23,7 @@ export interface CutsceneFrame {
   live: number;
   /** Whether the view is the camera's own. */
   through: boolean;
+  subtitles: Bubble[];
 }
 
 function turn(

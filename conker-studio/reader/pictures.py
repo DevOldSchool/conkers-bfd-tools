@@ -11,6 +11,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+from types import SimpleNamespace
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("decomp", type=Path)
@@ -26,6 +27,18 @@ from scripts import font_assets, sprite_build, sprite_codec, texture_build, text
 path = root / "roms/baserom.us.z64"
 rom, rows = texture_build.reviewed_textures(root)
 layout, entries, _ = texture_catalog.runtime_context(path, rom)
+# Subtitles draw these too, but the reference leaves them out: the last frame of
+# each sign for a swear word, and the L button. Each has another picture's layout.
+rows = list(rows)
+by_index = {entries[texture.flat_index].index: (expected, texture) for expected, texture in rows}
+for index, like in {0xB7D: 0x50D, 0xC00: 0xBFF, 0x1003: 0x1002, 0x108E: 0x108D, 0x10E3: 0x10E2}.items():
+    assert index not in by_index
+    expected, before = by_index[like]
+    entry = next(entry for entry in entries if entry.index == index)
+    assert len(entry.data) == len(before.payload)
+    rows.append((expected, SimpleNamespace(
+        flat_index=entries.index(entry), payload=entry.data,
+        rom_start=entry.start + layout["flat_assets_start"])))
 groups = defaultdict(list)
 for expected, texture in rows:
     entry = entries[texture.flat_index]

@@ -308,6 +308,20 @@ try {
   assert.deepEqual(cameraless.cameras, [{ time: 0, camera: null }]);
   assert("shots" in cameraless && !cameraless.shots.length);
   assert("shots" in cutscene && cutscene.shots.length === 6);
+  const { heard } = await call("cutscene_tracks", {
+    source,
+    id: "script:6:8",
+    times: [1252, 1300, 1919, 1925],
+  });
+  // Speech starts a moment after its event.
+  assert.deepEqual(
+    heard!.map(({ speech }) => speech?.stream),
+    [undefined, "stream:3", undefined, "stream:6"],
+  );
+  assert.deepEqual(
+    heard!.map(({ subtitles }) => subtitles.map(({ text }) => text)),
+    [[], ["EAT LEAD, MUTHER BUZZER!"], [], []],
+  );
   const track = await call("cutscene_tracks", {
     source,
     id: "script:33:1",

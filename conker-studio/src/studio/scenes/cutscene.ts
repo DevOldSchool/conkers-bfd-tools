@@ -56,6 +56,8 @@ export const eventKind = {
   animation: 2,
   cut: 3,
   command: 5,
+  subtitle: 7,
+  speech: 11,
   turn: 17,
 };
 /** Commands of 1502460C that Studio plays. */
