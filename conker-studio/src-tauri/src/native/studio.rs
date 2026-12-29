@@ -1,6 +1,7 @@
 // All offsets below are for the SHA-1 checked US image. Keep sound payloads
 // separate from the searchable index. Sampling is on demand.
-use super::characters::{characters, MULTIPLAYER, STRIDE};
+use super::characters::{body, characters, MULTIPLAYER, STRIDE};
+use super::motions::{motions, Motions};
 use super::*;
 use serde_json::{json, Value};
 pub(super) fn real(bytes: &[u8], offset: usize) -> f32 {
@@ -213,15 +214,12 @@ fn actors(rom: &[u8], scene: usize) -> Result<Vec<Value>> {
     };
     let own = asset(rom, 14, scene)?;
     ensure!(own.len() % STRIDE == 0, "Partial actor record");
-    Ok(shared
+    shared
         .chunks_exact(STRIDE)
         .chain(own.chunks_exact(STRIDE))
         .enumerate()
-        // The game writes a player's character when the scene loads.
-        .map(|(index, record)| {
-            json!({"character": (index >= players).then_some(record[4]), "id": record[40]})
-        })
-        .collect())
+        .map(|(index, record)| body(rom, scene, record, index < players))
+        .collect()
 }
 
 fn routes(rom: &[u8], table: usize) -> Result<Vec<Value>> {
@@ -266,6 +264,7 @@ pub(super) struct StudioIndex {
     tables: BTreeMap<usize, Vec<Value>>,
     scenes: Vec<Value>,
     actors: Vec<Vec<Value>>,
+    motions: Motions,
     #[serde(flatten)]
     materials: SceneMaterials,
     audio: Vec<Value>,
@@ -282,6 +281,8 @@ pub struct Studio {
     pub index: Vec<u8>,
     pub model_culling: BTreeMap<String, String>,
     pub files: HashMap<String, Vec<u8>>,
+    /// Scene, spawn ID and animation of what each cutscene plays.
+    pub(super) played: BTreeSet<(usize, u8, usize)>,
 }
 
 // Keep the live scene metadata independent of cached model files. Alpha
@@ -451,12 +452,25 @@ impl Studio {
             }
         }
         let attachments = logic::attachments(&data, &actions)?;
+        let mut played: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+        for &(scene, id, animation) in &out.played {
+            // The game takes the first record with an ID, and 0 is none.
+            let actor = spawns[scene].iter().find(|actor| actor["id"] == id);
+            if let Some(body) = actor
+                .filter(|_| id != 0)
+                .and_then(|actor| actor["body"].as_u64())
+            {
+                played.entry(body as usize).or_default().insert(animation);
+            }
+        }
+        let motions = motions(rom, &layouts, &tables, &played, &mut out)?;
         let index = StudioIndex {
             source: US,
             tables,
             materials: scene_materials(rom, &layouts, &scenes, &mut out.model_culling)?,
             scenes,
             actors: spawns,
+            motions,
             audio,
             textures: images,
             pictures,

@@ -290,6 +290,85 @@ try {
   );
   const race = await call("asset_search", { source, query: "race", limit: 1 });
   assert.notEqual(race.results[0].kind, "node");
+  const cutscene = await call("cutscene_tracks", {
+    source,
+    id: "script:33:1",
+    times: [0, 1605],
+  });
+  assert.equal(cutscene.length, 1700);
+  assert.equal(cutscene.cameras!.length, 2);
+  assert(
+    cutscene.cameras!.every(({ camera }) => camera?.position.length === 3),
+  );
+  const cameraless = await call("cutscene_tracks", {
+    source,
+    id: "script:4:0",
+    times: [0],
+  });
+  assert.deepEqual(cameraless.cameras, [{ time: 0, camera: null }]);
+  assert("shots" in cameraless && !cameraless.shots.length);
+  assert("shots" in cutscene && cutscene.shots.length === 6);
+  const track = await call("cutscene_tracks", {
+    source,
+    id: "script:33:1",
+    track: 0,
+    limit: 1,
+  });
+  assert("points" in track && track.kind === "camera" && track.more);
+  // Conker rides the pitchfork of actor 10 here.
+  const rider = await call("cutscene_tracks", {
+    source,
+    id: "script:1:8",
+    track: 1,
+    times: [100],
+  });
+  assert("placements" in rider && rider.kind === "actor");
+  const riding = rider.placements![0].placement!;
+  assert("animation" in riding && riding.animation === 90);
+  assert.deepEqual(riding.heldBy, { id: 10, joint: 0 });
+  const moved = await call("cutscene_tracks", {
+    source,
+    id: "script:33:1",
+    track: 9,
+    times: [600],
+  });
+  assert("placements" in moved && moved.moves === "scenery:33:2");
+  assert.deepEqual(moved.placements![0].placement, {
+    shown: true,
+    position: [-4, -55, -2],
+    rotation: [20, 56, -86],
+    scale: [1, 1, 1],
+  });
+  // Two tracks move this object, and the game applies the last one.
+  const doubled = await call("cutscene_tracks", {
+    source,
+    id: "script:10:5",
+    track: 15,
+    times: [0],
+  });
+  assert("placements" in doubled);
+  const last = doubled.placements![0].placement!;
+  assert.deepEqual(last.position, [-629, -160, 628]);
+  const bodiless = await call("cutscene_tracks", {
+    source,
+    id: "script:20:1",
+    track: 2,
+    times: [100],
+  });
+  assert("placements" in bodiless);
+  assert.equal(bodiless.placements![0].placement!.shown, false);
+  await assert.rejects(
+    call("cutscene_tracks", { source, id: "script:33:1", times: [1701] }),
+    /ends at 1700/,
+  );
+  await assert.rejects(
+    call("cutscene_tracks", { source, id: "script:33:1", track: 999 }),
+    /one of the script's tracks/,
+  );
+  await assert.rejects(
+    call("cutscene_tracks", { source, id: "scene:33" }),
+    /Choose a scene script/,
+  );
   const trigger = (
     await call("scene_records", { source, scene: 1, kind: "trigger" })
   ).results[0];

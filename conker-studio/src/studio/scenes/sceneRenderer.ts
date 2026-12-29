@@ -7,6 +7,7 @@ import {
 } from "./collision.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import type { Tab, Asset, Part } from "../types.ts";
+import type { ViewerModel } from "../../viewer/viewerTypes.ts";
 import { scrollTile, spin, loadSequences } from "./scenery-motion.ts";
 import { sequenceFrame, deformation } from "./liquids.ts";
 import {
@@ -45,10 +46,29 @@ import {
   pathLine,
   pointNumber,
 } from "./scenePaths.ts";
+import { offAtStart } from "./sceneRecords.ts";
 import { attachSceneCameraControls } from "./sceneCameraControls.ts";
+import {
+  cameraAt,
+  objectSwitches,
+  showsEveryone,
+  trackOf,
+  type Cutscene,
+  type CutsceneTrack,
+} from "./cutscene.ts";
+import { movedRecord, objectAt } from "./cutsceneActors.ts";
+import { createCutsceneStage, type Body } from "./cutsceneStage.ts";
+import {
+  createCutsceneOverlay,
+  lookThrough,
+  pictureArea,
+  type CutsceneFrame,
+} from "./cutsceneOverlay.ts";
 
 /** Leaves some of the scene around a framed node. */
 const NODE_MARGIN = 100;
+/** What the game itself draws. The rest are Studio's markers. */
+const GAME_LAYERS = ["initial", "scenery", "placement", "character", "draft"];
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
@@ -67,12 +87,16 @@ export function createSceneRenderer(
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   const scene = new THREE.Scene(),
-    camera = new THREE.PerspectiveCamera(45, 1, 1, 120000);
+    camera = new THREE.PerspectiveCamera(45, 1, 1, 120000),
+    lens = camera.clone(),
+    cameras = createCutsceneOverlay();
+  let cutsceneFrame: CutsceneFrame | null = null;
   // The original viewer works in 8-bit display values. Preserve that color
   // pipeline and specify background/grid colors in the same output space.
   const display = (hex: number) =>
     new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
-  renderer.setClearColor(display(0x222831));
+  const background = display(0x222831);
+  renderer.setClearColor(background);
   const grid = new THREE.GridHelper(
     100,
     100,
@@ -133,9 +157,9 @@ export function createSceneRenderer(
   const surfaces = new Map<
     string,
     {
-      uses: { material: THREE.MeshBasicMaterial; part: Part }[];
+      /** Each use has a stamp, as a cutscene adds some later. */
+      uses: { material: THREE.MeshBasicMaterial; part: Part; stamp: string }[];
       original: Part["original"];
-      stamp: string;
     }
   >();
   const cullable = new Set<THREE.MeshBasicMaterial>();
@@ -152,16 +176,19 @@ export function createSceneRenderer(
           ? studio.catalog.data.hdFiles?.["hd/" + image]
           : null;
       const stamp = projectPicture?.sha256 || hd || "Original";
-      if (entry.stamp === stamp) continue;
-      entry.stamp = stamp;
+      const stale = entry.uses.filter((use) => use.stamp !== stamp);
+      if (!stale.length) continue;
+      for (const use of stale) use.stamp = stamp;
       updates.push(
         (async () => {
           const picture =
             projectPicture ||
             (hd && (await modelViewer().texture("hd/" + image))) ||
             entry.original;
-          if (closed || entry.stamp !== stamp) return;
-          for (const { material, part } of entry.uses) {
+          if (closed) return;
+          for (const use of stale) {
+            if (use.stamp !== stamp) continue;
+            const { material, part } = use;
             const previousMap = material.map;
             material.map = createSceneTexture(part, picture);
             if (!!previousMap !== !!material.map) material.needsUpdate = true;
@@ -175,7 +202,7 @@ export function createSceneRenderer(
   }
   const selected = new THREE.Group(),
     paths = new THREE.Group();
-  scene.add(selected, paths);
+  scene.add(selected, paths, cameras.group);
   const handles = new TransformControls(camera, canvas);
   handles.setSize(0.72);
   scene.add(handles.getHelper());
@@ -241,7 +268,151 @@ export function createSceneRenderer(
     root,
     draw,
     setSpeed,
+    isFrozen: () => !!cutsceneFrame?.through,
   });
+  const bodies = new Map<string, Promise<Body | null>>(),
+    stage = createCutsceneStage(studio, root, (model) => {
+      if (!bodies.has(model)) bodies.set(model, castBody(model));
+      return bodies.get(model)!;
+    });
+  /** The stored characters that a moving figure stands in for. */
+  const replaced = new Map<string, THREE.Object3D>();
+  /** What the open cutscene moves, by the ID of its record. */
+  const moved = new Map<string, CutsceneTrack>();
+
+  async function castBody(id: string) {
+    const model = await modelViewer()
+      .mesh(id)
+      .catch(() => null);
+    if (!model || closed) return null;
+    const { group, source } = await createTemplate(model);
+    templates.set("cast:" + id, group);
+    return { model: source, template: group };
+  }
+  function clearStage() {
+    stage.close();
+    for (const [id, object] of replaced) entries.set(id, object);
+    replaced.clear();
+    moved.clear();
+  }
+  async function setStage(cutscene: Cutscene) {
+    clearStage();
+    // Bodies are cloned and entries replaced, so the scene has to be there.
+    await ready;
+    if (closed || cutsceneFrame?.cutscene !== cutscene) return;
+    for (const track of cutscene.tracks) {
+      const row =
+        trackOf(cutscene, track.kind, track.subject) === track &&
+        movedRecord(rows, track);
+      if (row) moved.set(row.id, track);
+    }
+    sync();
+    if (!(await stage.open(cutscene, rows[0]?.scene)) || closed) return;
+    for (const [actor, object] of stage.objects()) {
+      const row = rows.find(
+          ({ id, spawn }) => spawn?.id === actor && moved.has(id),
+        ),
+        stored = row && entries.get(row.id);
+      if (!row || !stored) continue;
+      object.traverse((part) => {
+        part.userData.id = row.id;
+      });
+      stored.visible = false;
+      replaced.set(row.id, stored);
+      entries.set(row.id, object);
+    }
+    await refresh();
+    sync();
+  }
+  /** Puts what the cutscene moves in its place and hides what it leaves out. */
+  function playCutscene({ cutscene, time, through }: CutsceneFrame) {
+    const ids = selection(tab),
+      switches = objectSwitches(cutscene, time),
+      everyone = showsEveryone(cutscene, time);
+    stage.pose(time, !!tab.layers.character);
+    for (const [id, object] of entries) {
+      const source = studio.catalog.records.get(id),
+        track = moved.get(id),
+        chosen = ids.includes(id) && !through;
+      if (!source || replaced.has(id)) continue;
+      const row: Asset = Object.assign(
+        { ...source },
+        tab.original ? null : studio.edited[id],
+      );
+      if (row.spawn && (track || !everyone))
+        object.visible = object.userData.inLayers && chosen;
+      if (row.spawn || !track) continue;
+      const shown = switches.get(row.selector) ?? true,
+        state = objectAt(track, row, time);
+      object.visible = object.userData.inLayers && (shown || chosen);
+      const pickup = pickups.get(id),
+        surface = collisionMeshes.get(id);
+      if (pickup) pickup.visible = !!tab.layers.collision && shown;
+      if (surface) surface.visible = !!tab.layers.surfaces && shown;
+      if (!state) continue;
+      object.position.set(...state.position);
+      object.rotation.set(
+        ...(state.rotation.map(radians) as [number, number, number]),
+        "YZX",
+      );
+      object.scale.fromArray(placementScale({ ...row, scale: state.scale }));
+      pickup?.position.copy(object.position);
+      surface?.position.copy(object.position);
+      surface?.rotation.copy(object.rotation);
+      surface?.scale.copy(object.scale);
+    }
+    for (const box of selected.children)
+      if (box instanceof THREE.BoxHelper) {
+        box.visible = box.object.visible;
+        box.update();
+      }
+  }
+  /**
+   * What must not show through a cutscene's camera: Studio's own markers, and
+   * characters and objects that the game does not show at that time.
+   */
+  function outOfShot() {
+    const objects = [...entries].flatMap(([id, object]) => {
+      const row = studio.catalog.records.get(id);
+      if (!row) return [];
+      const absent =
+        !GAME_LAYERS.includes(row.kind) ||
+        row.drawEnabled === false ||
+        (row.spawn
+          ? !replaced.has(id) && (!row.model || addedLater(row))
+          : !!row.model && !moved.has(id) && offAtStart(row));
+      return absent ? [object] : [];
+    });
+    return [
+      grid,
+      selected,
+      paths,
+      handles.getHelper(),
+      ...pickups.values(),
+      ...collisionMeshes.values(),
+      ...objects,
+    ];
+  }
+  function renderThroughCamera(width: number, height: number) {
+    if (!cutsceneFrame?.through) return false;
+    const { cutscene, live, time } = cutsceneFrame,
+      shot = cameraAt(cutscene, live, time);
+    if (!shot) return false;
+    lookThrough(lens, shot);
+    const hidden = outOfShot().filter((object) => object.visible);
+    for (const object of hidden) object.visible = false;
+    renderer.setClearColor(0x000000);
+    renderer.clear();
+    renderer.setClearColor(background);
+    renderer.setScissorTest(true);
+    renderer.setScissor(...pictureArea(width, height));
+    renderer.setViewport(...pictureArea(width, height));
+    renderer.render(scene, lens);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, width, height);
+    for (const object of hidden) object.visible = true;
+    return true;
+  }
   function draw() {
     if (closed || frame) return;
     frame = requestAnimationFrame((now) => {
@@ -278,7 +449,9 @@ export function createSceneRenderer(
           marker.scale.setScalar(
             nodeScale(camera.position.distanceTo(marker.position)),
           );
-      renderer.render(scene, camera);
+      if (cutsceneFrame) playCutscene(cutsceneFrame);
+      cameras.draw(cutsceneFrame, camera.position);
+      if (!renderThroughCamera(width, height)) renderer.render(scene, camera);
     });
   }
   function sync() {
@@ -327,6 +500,7 @@ export function createSceneRenderer(
         !(row.kind === "initial" && row.index === 3) &&
         !(tab.original && row.kind === "draft") &&
         (row.drawEnabled !== false || !!tab.layers.hidden || ids.includes(id));
+      sceneObject.userData.inLayers = sceneObject.visible;
       sceneObject.position.fromArray(
         row.spawn ? drawnPosition(row) : row.position,
       );
@@ -466,10 +640,11 @@ export function createSceneRenderer(
     // Hidden layers, such as large trigger zones, must not push the camera out.
     // Nor may characters that wait far away from the level, or nodes, whose size
     // depends on the view.
-    const shown = root.children.filter((object) => object.visible),
-      level = shown.filter(({ userData }) => {
-        const row = studio.catalog.records.get(userData.id);
-        return !row?.spawn && !row?.node;
+    const actors = new Set(stage.objects().map(([, object]) => object)),
+      shown = root.children.filter((object) => object.visible),
+      level = shown.filter((object) => {
+        const row = studio.catalog.records.get(object.userData.id);
+        return !row?.spawn && !row?.node && !actors.has(object);
       });
     const framed = target ? [target] : level.length ? level : shown;
     for (const object of framed) bounds.expandByObject(object);
@@ -483,6 +658,77 @@ export function createSceneRenderer(
       bounds.getSize(new THREE.Vector3()).length() * 1.15,
     );
     draw();
+  }
+  function showCutscene(frame: CutsceneFrame | null) {
+    const before = cutsceneFrame;
+    cutsceneFrame = frame;
+    if (before?.cutscene !== frame?.cutscene) {
+      if (frame) setStage(frame.cutscene).catch(studio.fail);
+      else clearStage();
+    }
+    // What the cutscene moved or hid goes back before the next frame.
+    if (
+      before?.cutscene !== frame?.cutscene ||
+      before?.through !== frame?.through
+    )
+      sync();
+    else draw();
+  }
+  /** Moves the view to show the paths of a cutscene's cameras. */
+  function fitCutscene() {
+    if (cutsceneFrame) fitBounds(cameras.bounds(cutsceneFrame.cutscene));
+  }
+  /** The meshes of a model, which every record that uses it clones. */
+  async function createTemplate(model: ViewerModel, pose?: string) {
+    const group = new THREE.Group();
+    const source = tab.surface === "Project" ? studio.modelFor(model) : model;
+    const parts = source.joints?.length
+      ? (pose === undefined
+          ? modelViewer().bind(source)
+          : await modelViewer().startPose(source, pose)
+        ).map(({ part, points }) => ({ ...part, vertices: points }))
+      : source.parts;
+    if (!tab.previewModel) {
+      surfaceParts.set(model.id, model.parts);
+    }
+    const sides = tab.previewModel ? null : studio.catalog.levelFaces[model.id];
+    for (const [index, part] of parts.entries()) {
+      const alpha = tab.previewModel
+        ? null
+        : studio.catalog.sceneAlpha[model.id]?.[index];
+      // A zero-opacity helper must not intercept picking through it.
+      if (alpha && !alpha.some(Boolean)) continue;
+      const mesh = createPartMesh(part, alpha);
+      // The RDP decal pass blends on top of coplanar terrain.
+      // Bias only those draws, keeping normal occlusion and picking.
+      if (sides && studio.catalog.levelDecals[model.id]?.[index]) {
+        mesh.material.polygonOffset = true;
+        // A constant bias alone still stipples on sloping cliffs in WebKit.
+        mesh.material.polygonOffsetFactor = -1;
+        mesh.material.polygonOffsetUnits = -2;
+      }
+      if (sides?.[index]) cullable.add(mesh.material);
+      Object.assign(mesh.userData, {
+        part: index,
+        image: part.image,
+        texture: part.texture,
+        width: part.original?.w,
+        height: part.original?.h,
+        wrap: part.wrap,
+      });
+      if (part.image) {
+        if (!surfaces.has(part.image))
+          surfaces.set(part.image, {
+            uses: [],
+            original: part.original,
+          });
+        surfaces
+          .get(part.image)!
+          .uses.push({ material: mesh.material, part, stamp: "Original" });
+      }
+      group.add(mesh);
+    }
+    return { group, source };
   }
   async function prepare() {
     const shapes = new Map<string, { model: string; pose?: string }>();
@@ -514,58 +760,8 @@ export function createSceneRenderer(
           missing++;
           continue;
         }
-        const group = new THREE.Group();
-        const source =
-          tab.surface === "Project" ? studio.modelFor(model) : model;
-        const parts = source.joints?.length
-          ? (pose === undefined
-              ? modelViewer().bind(source)
-              : await modelViewer().startPose(source, pose)
-            ).map(({ part, points }) => ({ ...part, vertices: points }))
-          : source.parts;
+        const { group } = await createTemplate(model, pose);
         if (closed) return;
-        if (!tab.previewModel) {
-          surfaceParts.set(model.id, model.parts);
-        }
-        const sides = tab.previewModel
-          ? null
-          : studio.catalog.levelFaces[model.id];
-        for (const [index, part] of parts.entries()) {
-          const alpha = tab.previewModel
-            ? null
-            : studio.catalog.sceneAlpha[model.id]?.[index];
-          // A zero-opacity helper must not intercept picking through it.
-          if (alpha && !alpha.some(Boolean)) continue;
-          const mesh = createPartMesh(part, alpha);
-          // The RDP decal pass blends on top of coplanar terrain.
-          // Bias only those draws, keeping normal occlusion and picking.
-          if (sides && studio.catalog.levelDecals[model.id]?.[index]) {
-            mesh.material.polygonOffset = true;
-            // A constant bias alone still stipples on sloping cliffs in WebKit.
-            mesh.material.polygonOffsetFactor = -1;
-            mesh.material.polygonOffsetUnits = -2;
-          }
-          if (sides?.[index]) cullable.add(mesh.material);
-          Object.assign(mesh.userData, {
-            image: part.image,
-            texture: part.texture,
-            width: part.original?.w,
-            height: part.original?.h,
-            wrap: part.wrap,
-          });
-          if (part.image) {
-            if (!surfaces.has(part.image))
-              surfaces.set(part.image, {
-                uses: [],
-                original: part.original,
-                stamp: "Original",
-              });
-            surfaces
-              .get(part.image)!
-              .uses.push({ material: mesh.material, part });
-          }
-          group.add(mesh);
-        }
         templates.set(shape, group);
       }
     }
@@ -691,12 +887,15 @@ export function createSceneRenderer(
     ready,
     fit,
     fitPath,
+    fitCutscene,
+    showCutscene,
     sync,
     refresh,
     zoom: controls.zoom,
     draw,
     close() {
       closed = true;
+      stage.close();
       controls.dispose();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);

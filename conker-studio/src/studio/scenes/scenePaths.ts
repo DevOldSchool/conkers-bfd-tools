@@ -8,6 +8,7 @@ import { neighborNodes, type NodeUse } from "./navigation.ts";
 const SELECTED = 0xffa057;
 const PATH = 0xff7bac;
 const AREA = 0x6ab9ff;
+const CAMERA = 0xc997ff;
 /** Points that do different jobs can share one scene. */
 const USES: Record<NodeUse, number> = {
   bots: 0x5fd4a4,
@@ -53,6 +54,23 @@ const stretches = (points: number[][]) =>
 
 export const pathLine = (points: number[][], active: boolean) =>
   line(stretches(points), PATH, active);
+
+export const cameraPath = (points: number[][], active: boolean) =>
+  line(stretches(points), CAMERA, active);
+
+/** A camera that looks down -Z, with its picture at a distance of 1. */
+export function cameraOutline() {
+  const corners = [
+    [-1, -1, -1],
+    [1, -1, -1],
+    [1, 1, -1],
+    [-1, 1, -1],
+  ];
+  const picture = stretches([...corners, corners[0]]),
+    sides = corners.flatMap((corner) => [0, 0, 0, ...corner]),
+    top = stretches([corners[3], [0, 1.5, -1], corners[2]]);
+  return line([...picture, ...sides, ...top], CAMERA, true);
+}
 
 /** The game ignores height here, so a flat circle shows the whole area. */
 export function areaCircle([x, y, z]: number[], radius: number) {

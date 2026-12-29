@@ -71,7 +71,48 @@ struct Channel {
     delta: Vec<Point>,
 }
 pub fn clip(data: &[u8], clip: &Clip, joints: &[Joint], dir: &Output, name: &str) -> Result<()> {
-    dir.write(name, tracks(data, clip, joints)?)
+    dir.write(name, tracks(data, clip, joints, true)?)
+}
+/// How a pair plays, from its descriptor (animation_start, 1505E130).
+#[derive(Debug, PartialEq)]
+pub(super) struct Playback {
+    /// In animation frames, of which the game plays 30 a second.
+    pub(super) duration: usize,
+    /// It starts again at its last frame, even when told to stop there.
+    pub(super) repeats: bool,
+    /// Its root moves forward. The game reports that and draws it in place.
+    pub(super) travels: bool,
+}
+pub(super) fn playback(data: &[u8], pair: usize) -> Playback {
+    let descriptor = segment(data, pair * 2);
+    let flags = descriptor[7];
+    Playback {
+        duration: descriptor[3].into(),
+        repeats: flags & 0x20 != 0 && descriptor.get(11).is_some_and(|&end| end != 0),
+        travels: flags & 0x40 != 0 && flags & 15 != 0,
+    }
+}
+/// A whole pair as the game draws it, for clips the model cache does not hold.
+pub(super) fn in_place(
+    data: &[u8],
+    pair: usize,
+    duration: usize,
+    joints: &[Joint],
+) -> Result<Vec<u8>> {
+    let descriptor = segment(data, pair * 2);
+    let step = usize::from(descriptor[8]) + 1;
+    let whole = Clip {
+        pair,
+        frames: if descriptor[5] == 0 {
+            1
+        } else {
+            duration.saturating_sub(1).div_ceil(step) + 1
+        },
+        step,
+        duration: Some(duration),
+        name: String::new(),
+    };
+    tracks(data, &whole, joints, false)
 }
 /// The first frame of a pair, as a clip that never moves.
 pub(super) fn pose(data: &[u8], pair: usize, joints: &[Joint]) -> Result<Vec<u8>> {
@@ -82,9 +123,10 @@ pub(super) fn pose(data: &[u8], pair: usize, joints: &[Joint]) -> Result<Vec<u8>
         duration: None,
         name: String::new(),
     };
-    tracks(data, &first, joints)
+    tracks(data, &first, joints, false)
 }
-fn tracks(data: &[u8], clip: &Clip, joints: &[Joint]) -> Result<Vec<u8>> {
+/// `travel` keeps the distance a moving root covers, which models are viewed with.
+fn tracks(data: &[u8], clip: &Clip, joints: &[Joint], travel: bool) -> Result<Vec<u8>> {
     let mut descriptor = segment(data, clip.pair * 2).to_vec();
     descriptor.extend([0; 15]);
     let stream = segment(data, clip.pair * 2 + 1);
@@ -114,6 +156,7 @@ fn tracks(data: &[u8], clip: &Clip, joints: &[Joint]) -> Result<Vec<u8>> {
         .collect::<Vec<_>>();
     let mut tracks: Vec<Channel> = (0..channel_count).map(|_| Channel::default()).collect();
     let mut roots = vec![];
+    let still_root = !travel && descriptor[7] & 0x40 != 0 && descriptor[7] & 15 != 0;
     let stride = descriptor[5] as usize;
     // A still pose has no frames, because its descriptor holds all of it.
     let frames = if stride == 0 {
@@ -139,7 +182,13 @@ fn tracks(data: &[u8], clip: &Clip, joints: &[Joint]) -> Result<Vec<u8>> {
         };
         let widths = [descriptor[6] >> 4, descriptor[6], descriptor[7]];
         roots.push(std::array::from_fn::<_, 3, _>(|axis| {
-            descriptor[axis * 2] as i8 as f64 * 4. + read(widths[axis] as usize) as f64 / 1024.
+            let moved =
+                descriptor[axis * 2] as i8 as f64 * 4. + read(widths[axis] as usize) as f64 / 1024.;
+            if axis == 2 && still_root {
+                0.
+            } else {
+                moved
+            }
         }));
         for (track, axes) in tracks.iter_mut().zip(&channels) {
             let mut scales = [1.; 3];

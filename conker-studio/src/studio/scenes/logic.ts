@@ -3,6 +3,7 @@ import { requireThat } from "../catalog.ts";
 import { withValues } from "../scripts/eventProgram.ts";
 import { operationNames } from "../scripts/eventOperations.ts";
 import { nativeHandler } from "../scripts/gameCalls.ts";
+import { eventLabel, eventName } from "./cutsceneEvents.ts";
 
 const modes = [
   "frame-word",
@@ -222,37 +223,31 @@ export async function commands(
         break;
       case "script":
         rows = (raw[0] as number[][]).map(
-          ([track, position, operation, delta, selector, ...args]) => ({
-            track,
-            position,
-            op: operation,
-            delta,
-            selector,
-            args,
-            meaning:
-              position < 4
-                ? "Track header"
-                : (
-                    {
-                      7: [
-                        "Open subtitle",
-                        "Close subtitle",
-                        "Next subtitle page",
-                      ][args[0]],
-                      8: "Sequence command",
-                      11: "Stream command",
-                    } as Record<number, string>
-                  )[operation] || "Script command",
-            audio:
-              position >= 4 && (operation === 11 || operation === 8)
-                ? (operation === 11 ? "stream:" : "sequence:") + selector
-                : undefined,
-            subtitle:
-              position >= 4 && operation === 7 && args[0] === 0
-                ? source.texts?.[selector]
-                : undefined,
-            unresolved: position >= 4 && ![7, 8, 11].includes(operation),
-          }),
+          ([track, position, operation, delta, selector, ...args]) => {
+            const event = {
+              kind: operation,
+              value: selector,
+              arguments: args as [number, number, number],
+            };
+            return {
+              track,
+              position,
+              op: operation,
+              delta,
+              selector,
+              args,
+              meaning: position < 4 ? "Track header" : eventLabel(event),
+              audio:
+                position >= 4 && (operation === 11 || operation === 8)
+                  ? (operation === 11 ? "stream:" : "sequence:") + selector
+                  : undefined,
+              subtitle:
+                position >= 4 && operation === 7 && args[0] === 0
+                  ? source.texts?.[selector]
+                  : undefined,
+              unresolved: position >= 4 && !eventName(event, []),
+            };
+          },
         );
         break;
     }

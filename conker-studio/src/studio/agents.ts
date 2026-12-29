@@ -18,6 +18,7 @@ interface ViewResult {
   unstagedTextures?: string[];
 }
 import { modelViewer } from "./desktopViewer.ts";
+import { isInCamera } from "./scenes/openCutscene.ts";
 
 function waitForDraw() {
   return new Promise<void>((resolve, reject) => {
@@ -77,12 +78,20 @@ export async function viewAction(
   if (studio.space === 3)
     Object.assign(result, {
       previewModel: studio.tab.previewModel,
-      camera: {
-        center: studio.tab.center,
-        distance: studio.tab.distance,
-        angle: studio.tab.angle,
-        tilt: studio.tab.tilt,
-      },
+      // cutscene_tracks gives the camera of a cutscene at this time.
+      ...(isInCamera(studio.tab)
+        ? {
+            cutscene: studio.tab.cutscene,
+            cutsceneTime: Math.floor(studio.tab.cutsceneTime ?? 0),
+          }
+        : {
+            camera: {
+              center: studio.tab.center,
+              distance: studio.tab.distance,
+              angle: studio.tab.angle,
+              tilt: studio.tab.tilt,
+            },
+          }),
       layer: studio.tab.surface || "Original",
     });
   if ("layer" in result && result.layer === "Project") {

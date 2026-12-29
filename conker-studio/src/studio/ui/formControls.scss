@@ -22,6 +22,7 @@ select {
 }
 
 .dialog-body input[type="range"],
+.cutscene-track input[type="range"],
 .adjustment-field input[type="range"] {
   // The viewer removes the native track from every range input.
   &::-webkit-slider-runnable-track {

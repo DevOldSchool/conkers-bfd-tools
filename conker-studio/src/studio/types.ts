@@ -204,6 +204,10 @@ export interface Tab {
   tiles?: boolean;
   compare?: string[] | null;
   bookmark?: Partial<Tab> | null;
+  /** The scene script on the timeline, and where it is in ticks. */
+  cutscene?: string | null;
+  cutsceneTime?: number;
+  cutsceneView?: "Camera" | "Outside";
 }
 export interface Layer {
   error?: string;
@@ -367,6 +371,7 @@ export interface Asset extends AudioInfo, Transform {
   sprite: number;
   handler: string;
   callbacks: string[];
+  transformFlags: number;
   drawEnabled: boolean;
   collisionIncluded: boolean;
   /** Set on a scene's characters. */
@@ -401,6 +406,11 @@ export interface Asset extends AudioInfo, Transform {
   }[];
   texts: string[];
   selectors: number[];
+  /** How long a scene script runs and where it starts, in 1/60 s. */
+  length: number;
+  start: number;
+  /** The camera tracks of a scene script that the game uses. */
+  cameras: number;
   scenes: number[];
   /** The game's own name for an event program. */
   title?: string;
@@ -424,6 +434,27 @@ export interface SpawnedActor {
   /** What a script passes to spawn it. 0 when the game picks one. */
   id: number;
 }
+/** With what a cutscene needs to draw it. */
+export interface CastActor extends SpawnedActor {
+  /** The model that is drawn, which a player has too. Null for no body. */
+  body: number | null;
+  /** Across and up. */
+  scale: [number, number];
+  /** How far the model is above the position, before its scale. */
+  modelOffsetY: number;
+  /** The game fades this model out when it dies. Others go at once. */
+  fadesOnDeath: boolean;
+}
+/** An animation that a cutscene plays. */
+export type Motion = [
+  pair: number,
+  /** In animation frames, of which the game plays 30 a second. */
+  duration: number,
+  /** Whether it starts again at its last frame when told to stop there. */
+  repeats: boolean,
+  /** Its file, if the clips of its model lack it. */
+  file: string | null,
+];
 /** The other stored fields of a character's spawn record. */
 export interface SpawnFields {
   spawnFlags: number;
@@ -485,8 +516,10 @@ export interface NativeIndex {
   logic: Asset[];
   scenes: NativeScene[];
   /** Spawn lists by scene. A script's actor number is a position in one. */
-  actors: SpawnedActor[][];
+  actors: CastActor[][];
   tables: Record<number, Record<number, [number, number[][]]>>;
+  /** By model and animation, for what cutscenes play. */
+  motions: Record<number, Record<number, Motion>>;
   attachments: Record<number, number[][]>;
   level_faces: Record<string, number[]>;
   level_decals: Record<string, number[]>;

@@ -411,7 +411,15 @@ const actors = [
   [],
   [player, player, { character: 139, id: 8 }, { character: 255, id: 0 }],
   [player, player, { character: 5, id: 3 }, { character: 77, id: 8 }],
-];
+].map((list) =>
+  list.map((actor) => ({
+    ...actor,
+    body: actor.character,
+    scale: [1, 1] as [number, number],
+    modelOffsetY: 0,
+    fadesOnDeath: false,
+  })),
+);
 const nameIn = (...scenes: number[]) =>
   referenceNames({ records, actors }, {
     kind: "program",

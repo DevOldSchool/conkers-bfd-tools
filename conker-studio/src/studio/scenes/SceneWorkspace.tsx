@@ -10,6 +10,10 @@ import { sceneName } from "../catalog.ts";
 import { spawnedActor } from "./characters.ts";
 import { sceneRecords } from "./sceneRecords.ts";
 import { createSceneRenderer } from "./sceneRenderer.ts";
+import { CutsceneTimeline } from "./CutsceneTimeline.tsx";
+import { isInCamera } from "./openCutscene.ts";
+import { characterModel } from "../scripts/behaviorNames.ts";
+import type { CutsceneFrame } from "./cutsceneOverlay.ts";
 
 export function SceneWorkspace() {
   const studio = useStudio(),
@@ -17,11 +21,22 @@ export function SceneWorkspace() {
     selected = studio.catalog.get(studio.tab.id),
     ref = useRef<HTMLCanvasElement>(null),
     renderer = useRef<ReturnType<typeof createSceneRenderer> | null>(null),
+    cutsceneFrame = useRef<CutsceneFrame | null>(null),
     [status, report] = useState(""),
     [, showSpeed] = useState(0);
   function setSpeed(value: number) {
     studio.sceneSpeed = value;
     showSpeed((revision) => revision + 1);
+  }
+  const cutscene = tab.edit || tab.previewModel ? null : tab.cutscene,
+    inCamera = isInCamera(tab);
+  function showCutscene(frame: CutsceneFrame | null) {
+    cutsceneFrame.current = frame;
+    renderer.current?.showCutscene(frame);
+  }
+  /** Moving the view does nothing while it belongs to a cutscene's camera. */
+  function leaveCamera() {
+    if (isInCamera(tab)) studio.set({ cutsceneView: "Outside" });
   }
   const rows = tab.previewModel ? [] : sceneRecords(studio, selected.scene);
   const spawned =
@@ -44,12 +59,17 @@ export function SceneWorkspace() {
     tab.surface === "Project"
       ? tab.previewModel
         ? studio.edited["model:" + tab.previewModel]?.sha256
-        : rows
-            .flatMap((row) =>
+        : [
+            ...rows.flatMap((row) =>
               row.kind === "draft"
                 ? row.members.map((member) => member.model)
                 : [row.model],
-            )
+            ),
+            // A cutscene also draws the player, who has no record.
+            ...(studio.catalog.actors[selected.scene] ?? []).map(({ body }) =>
+              body === null ? "" : characterModel(body),
+            ),
+          ]
             .map((key) => studio.edited["model:" + key]?.sha256)
             .join("|")
       : "";
@@ -67,13 +87,16 @@ export function SceneWorkspace() {
     } catch (error) {
       report(String(error));
     }
+    renderer.current?.showCutscene(cutsceneFrame.current);
     studio.sceneReady = renderer.current?.ready;
     studio.frameScene = async () => {
       await studio.sceneReady;
+      leaveCamera();
       renderer.current?.fit(false);
     };
     studio.framePath = async () => {
       await studio.sceneReady;
+      leaveCamera();
       renderer.current?.fitPath();
     };
     return () => {
@@ -118,8 +141,17 @@ export function SceneWorkspace() {
     ],
   );
   function turn(direction: number) {
+    leaveCamera();
     tab.angle += direction;
     renderer.current?.draw();
+  }
+  function fit(all: boolean) {
+    leaveCamera();
+    renderer.current?.fit(all);
+  }
+  function zoom(factor: number) {
+    leaveCamera();
+    renderer.current?.zoom(factor);
   }
   function bookmark() {
     tab.bookmark = {
@@ -144,10 +176,10 @@ export function SceneWorkspace() {
         </Toolbar>
       )}
       <Toolbar>
-        <Button icon="Focus" onClick={() => renderer.current?.fit(false)}>
+        <Button icon="Focus" onClick={() => fit(false)}>
           Frame
         </Button>
-        <Button onClick={() => renderer.current?.fit(true)}>Fit all</Button>
+        <Button onClick={() => fit(true)}>Fit all</Button>
         <Button
           icon="Orbit"
           title="WASD to move · Q/E down/up · Shift for speed · Drag to orbit · Right-drag to look · Right button + wheel for speed · Middle or Option-drag to pan"
@@ -162,10 +194,7 @@ export function SceneWorkspace() {
         >
           Grid
         </Button>
-        <ZoomControls
-          onZoomOut={() => renderer.current?.zoom(1.25)}
-          onZoomIn={() => renderer.current?.zoom(0.8)}
-        />
+        <ZoomControls onZoomOut={() => zoom(1.25)} onZoomIn={() => zoom(0.8)} />
         {hasAnimatedSurface && (
           <Button onClick={() => studio.set({ paused: !tab.paused })}>
             {tab.paused ? "Play animations" : "Pause animations"}
@@ -257,12 +286,18 @@ export function SceneWorkspace() {
         )
       )}
       <canvas
-        className="scene-viewport"
+        className={"scene-viewport" + (inCamera ? " in-camera" : "")}
         ref={ref}
         tabIndex={0}
-        title="WASD to move · Q/E down/up · Shift for speed · Drag to orbit · Right-drag to look · Right button + wheel for speed · Middle or Option-drag to pan · Wheel to zoom · F to frame"
+        title={
+          inCamera
+            ? "Choose Outside to move around"
+            : "WASD to move · Q/E down/up · Shift for speed · Drag to orbit · Right-drag to look · Right button + wheel for speed · Middle or Option-drag to pan · Wheel to zoom · F to frame"
+        }
         aria-label="Scene viewport"
         onKeyDown={(event) => {
+          if (event.key === "f") fit(false);
+          if (inCamera) return;
           if (["ArrowLeft", "ArrowRight"].includes(event.key))
             turn(event.key === "ArrowLeft" ? -0.2 : 0.2);
           if (["ArrowUp", "ArrowDown"].includes(event.key)) {
@@ -275,12 +310,27 @@ export function SceneWorkspace() {
             );
             renderer.current?.draw();
           }
-          if (event.key === "f") renderer.current?.fit(false);
         }}
       />
+      {cutscene && (
+        <CutsceneTimeline
+          key={tab.uid + cutscene}
+          id={cutscene}
+          show={showCutscene}
+          frameCameras={() => renderer.current?.fitCutscene()}
+          close={() => {
+            studio.set({ cutscene: null });
+            ref.current?.focus();
+          }}
+        />
+      )}
       <Toolbar>
         <small>{status}</small>
-        <small>WASD move · Q/E height · Shift fast</small>
+        <small>
+          {inCamera
+            ? "Choose Outside to move around"
+            : "WASD move · Q/E height · Shift fast"}
+        </small>
         <Button
           title="Hold right mouse and scroll to change speed · Click to reset"
           onClick={() => setSpeed(studio.sceneDefault)}
@@ -292,6 +342,7 @@ export function SceneWorkspace() {
         <Button
           disabled={!tab.bookmark}
           onClick={() => {
+            leaveCamera();
             Object.assign(tab, tab.bookmark);
             renderer.current?.draw();
           }}

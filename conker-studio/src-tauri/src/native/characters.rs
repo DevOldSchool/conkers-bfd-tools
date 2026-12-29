@@ -10,6 +10,10 @@ pub(super) const MULTIPLAYER: [usize; 8] = [26, 36, 43, 45, 48, 51, 52, 63];
 
 /// Stored for an actor without a model.
 const NO_MODEL: u8 = 255;
+/// 150169A0 dresses the player for these scenes.
+const SUIT_SCENES: [usize; 3] = [54, 58, 64];
+const CONKER: u8 = 0;
+const CONKER_IN_SUIT: u8 = 150;
 /// Their bank 01 entries hold no triangles. 72 carries an attached part.
 const BODILESS: [u8; 2] = [72, 98];
 /// 15054F74 holds a Haybot at 90 degrees whatever its heading.
@@ -155,18 +159,59 @@ impl Spawn {
     }
 }
 
-/// How far a model is drawn above its actor's position, before scale. It comes
-/// from the model's defaults in bank 11, whose first word locates them.
-fn height_offset(defaults: &[u8]) -> Result<i16> {
+/// A field of a model's defaults in bank 11, whose first word locates them.
+/// A model without defaults has zeros.
+fn default_field<const N: usize>(defaults: &[u8], field: usize) -> Result<[u8; N]> {
     if defaults.is_empty() {
-        return Ok(0);
+        return Ok([0; N]);
     }
     ensure!(defaults.len() >= 4, "Invalid model defaults");
-    let start = u32be(defaults, 0) + 6;
-    let value = defaults
-        .get(start..start + 2)
-        .ok_or_else(|| anyhow::anyhow!("Invalid model defaults"))?;
-    Ok(i16::from_be_bytes([value[0], value[1]]))
+    let start = u32be(defaults, 0) + field;
+    defaults
+        .get(start..start + N)
+        .and_then(|value| value.try_into().ok())
+        .ok_or_else(|| anyhow::anyhow!("Invalid model defaults"))
+}
+
+/// How far a model is drawn above its actor's position, before scale.
+fn height_offset(defaults: &[u8]) -> Result<i16> {
+    Ok(i16::from_be_bytes(default_field(defaults, 6)?))
+}
+
+/// Whether actor_die (15053430) fades the model out. Bits 2 and 0x80 of its
+/// flags come first, and leave a body behind.
+fn fades_on_death(defaults: &[u8]) -> Result<bool> {
+    let [flags] = default_field(defaults, 0x28)?;
+    Ok(flags & 0x83 == 1)
+}
+
+fn defaults(rom: &[u8], character: u8) -> Result<Vec<u8>> {
+    if character == NO_MODEL {
+        return Ok(Vec::new());
+    }
+    asset(rom, 17, usize::from(character))
+}
+
+/// What a cutscene needs to draw the actor of a record in any spawn list. The
+/// game picks the player's body, so the record does not hold it.
+pub(super) fn body(rom: &[u8], scene: usize, bytes: &[u8], player: bool) -> Result<Value> {
+    let mut spawn = Spawn::read(bytes)?;
+    if player {
+        spawn.character = if SUIT_SCENES.contains(&scene) {
+            CONKER_IN_SUIT
+        } else {
+            CONKER
+        };
+    }
+    let defaults = defaults(rom, spawn.character)?;
+    Ok(json!({
+        "character": (!player).then_some(spawn.character),
+        "id": spawn.id,
+        "body": spawn.model().map(|_| spawn.character),
+        "scale": [spawn.scale_xz, spawn.scale_y],
+        "modelOffsetY": height_offset(&defaults)?,
+        "fadesOnDeath": fades_on_death(&defaults)?,
+    }))
 }
 
 /// A scene's own records. `first` is the length of the shared list before them,
@@ -180,11 +225,7 @@ pub(super) fn characters(rom: &[u8], scene: usize, out: &mut Studio) -> Result<V
         .enumerate()
         .map(|(index, (bytes, path))| {
             let spawn = Spawn::read(bytes)?;
-            let offset = if spawn.character == NO_MODEL {
-                0
-            } else {
-                height_offset(&asset(rom, 17, usize::from(spawn.character))?)?
-            };
+            let offset = height_offset(&defaults(rom, spawn.character)?)?;
             let mut row = json!({
                 "kind": "character",
                 "scene": scene,
@@ -283,6 +324,19 @@ mod tests {
         assert_eq!(height_offset(&defaults)?, -7);
         assert_eq!(height_offset(&[])?, 0);
         assert!(height_offset(&defaults[..20]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn fades_only_models_that_leave_no_body() -> Result<()> {
+        let mut defaults = vec![0; 64];
+        defaults[3] = 16;
+        for (flags, fades) in [(0, false), (1, true), (5, true), (3, false), (0x81, false)] {
+            defaults[16 + 0x28] = flags;
+            assert_eq!(fades_on_death(&defaults)?, fades);
+        }
+        assert!(!fades_on_death(&[])?);
+        assert!(fades_on_death(&defaults[..40]).is_err());
         Ok(())
     }
 }

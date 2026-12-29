@@ -20,6 +20,8 @@ export function createWorkspaceNavigation(studio: StudioController) {
     query: "",
     scroll: 0,
     listLimit: 70,
+    // Going back restores only the fields a tab had.
+    cutscene: null,
     inspector: "Properties",
     layers: {
       initial: true,
@@ -150,6 +152,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
         center: null,
         bookmark: null,
         selection: [],
+        cutscene: null,
       });
     // Selection within a library keeps its scroll and expanded page count.
     // Reset only when navigating into a different set of results.

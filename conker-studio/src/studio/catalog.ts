@@ -10,7 +10,8 @@ import type {
   AudioInfo,
 } from "./types.ts";
 import { schedule } from "./audio/sequence.ts";
-import { indexDialogue } from "./audio/dialogue.ts";
+import { displayText, indexDialogue } from "./audio/dialogue.ts";
+import { cutsceneName } from "./scripts/referenceNames.ts";
 import { isDraft, draftRecord } from "./scenes/placements.ts";
 import { PackStack } from "./layers.ts";
 import { describeUse, neighborNodes, nodeUse } from "./scenes/navigation.ts";
@@ -615,7 +616,16 @@ export function createCatalog(
               ? "Actor behavior · Table " + native
               : "Scene " + row.scene + " · Script " + native,
       },
-      scenes.map(sceneName).join(" "),
+      [
+        ...scenes.map(sceneName),
+        ...(row.kind === "script" && row.cameras > 0
+          ? [
+              "cutscene " + native,
+              cutsceneName(row),
+              ...row.texts.map(displayText),
+            ]
+          : []),
+      ].join(" "),
     );
     if (row.kind === "script") {
       indexDialogue(records.get(id)!, records, link);
@@ -841,6 +851,7 @@ export function createCatalog(
     pack: data.packId,
     records,
     actors: index.actors,
+    motions: index.motions ?? {},
     list,
     categories,
     issues,

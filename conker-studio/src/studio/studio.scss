@@ -92,6 +92,7 @@
 
 .studio-ui {
   @include meta.load-css("scenes/SceneWorkspace");
+  @include meta.load-css("scenes/CutsceneTimeline");
 
   @include meta.load-css("pack/Builder");
   @include meta.load-css("pack/BuildTools");

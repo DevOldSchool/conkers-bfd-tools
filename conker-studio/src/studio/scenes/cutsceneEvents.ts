@@ -1,0 +1,108 @@
+import { displayText } from "../audio/dialogue.ts";
+import {
+  trackKind,
+  eventKind,
+  command,
+  type Cutscene,
+  type CutsceneEvent,
+  type CutsceneTrack,
+} from "./cutscene.ts";
+
+/** The command that says how far in the cutscene starts. */
+const START = 0x77;
+
+type Described = Pick<CutsceneEvent, "kind" | "value" | "arguments">;
+type Label = (event: Described, texts: string[]) => string | undefined;
+
+/** Kinds with an established purpose (1502460C, 15029BB8). */
+const kinds: Record<number, Label> = {
+  0: ({ value }) => `Time ${value}`,
+  1: ({ value }) => `Body version ${value}`,
+  2: ({ value, arguments: [end] }) =>
+    `${end ? "End of animation" : "Animation"} ${value}`,
+  3: ({ value }) => `Cut to track ${value}`,
+  6: ({ value }) => `Sound effect ${value}`,
+  7: ({ value, arguments: [action] }, texts) =>
+    action === 0
+      ? `Subtitle: ${displayText(texts[value] ?? "") || value}`
+      : action === 1
+        ? "Close subtitle"
+        : "Next subtitle page",
+  8: ({ value, arguments: [action] }) =>
+    `${{ 0: "Music", 9: "Stop music" }[action] ?? "Adjust music"} ${value}`,
+  9: () => "Eyes",
+  10: ({ value, arguments: [marker] }) =>
+    [
+      `Looping sound ${value}`,
+      `End of looping sound ${value}`,
+      `Looping sound ${value} has faded in`,
+      `Looping sound ${value} starts to fade out`,
+    ][marker],
+  11: ({ value }) => `Speech ${value}`,
+  12: ({ value }) => `Expression ${value}`,
+  13: ({ value }) => `Attachment ${value + 1}`,
+  17: ({ value, arguments: [on] }) =>
+    [
+      on ? "Face along the path" : "Stop facing along the path",
+      on ? "Turn the head" : "Stop turning the head",
+    ][value],
+};
+const commands: Record<number, Label> = {
+  0x01: ({ arguments: [end] }) => (end ? "End of fade" : "Fade"),
+  [command.showEveryone]: ({ arguments: [end] }) =>
+    end ? "Hide other characters" : "Show other characters",
+  [command.remove]: ({ arguments: [remove] }) =>
+    remove ? "Remove character" : "Character dies",
+  [command.attach]: ({ arguments: [end, , actor] }) =>
+    end ? "Let go" : `Held by actor ${actor}`,
+  [command.showObject]: ({ arguments: [on] }) =>
+    on ? "Show object" : "Hide object",
+  0x1e: ({ arguments: [slot] }) => `Continue with script ${slot}`,
+  0x25: () => "Near view limit",
+  0x44: () => "Change scene",
+  0x58: () => "Far view limit",
+};
+
+/** Nothing if its purpose is not known. */
+export const eventName: Label = (event, texts) =>
+  event.kind === eventKind.command
+    ? commands[event.value]?.(event, texts)
+    : kinds[event.kind]?.(event, texts);
+export const eventLabel = (event: Described, texts: string[] = []) =>
+  eventName(event, texts) ??
+  (event.kind === eventKind.command
+    ? `Command 0x${event.value.toString(16).toUpperCase()}`
+    : `Event kind ${event.kind}`);
+
+/** What Studio plays of an actor's events. A turn has two known values. */
+const actorEvents = ({ kind, value }: CutsceneEvent) =>
+  kind === eventKind.animation ||
+  (kind === eventKind.turn && value <= 1) ||
+  (kind === eventKind.command &&
+    (value === command.remove || value === command.attach));
+
+/** Events that change what the game shows or plays, but Studio does not. */
+export function eventsNotShown({ events, tracks }: Cutscene) {
+  return events.filter((event) => {
+    const { track, kind, value } = event,
+      subject = tracks[track]?.kind;
+    if (kind === eventKind.cut) return false;
+    if (kind === eventKind.command) {
+      if (value === START || value === command.showEveryone) return false;
+      if (value === command.showObject) return subject !== trackKind.prop;
+    }
+    return subject !== trackKind.actor || !actorEvents(event);
+  });
+}
+
+const trackNames: Record<number, string> = {
+  [trackKind.actor]: "Actor",
+  [trackKind.prop]: "Object",
+  [trackKind.light]: "Light",
+};
+export function trackLabel(track: CutsceneTrack | undefined, index: number) {
+  if (track?.kind === trackKind.camera) return `Camera ${index}`;
+  if (track?.kind === trackKind.set) return "Whole set";
+  const name = track && trackNames[track.kind];
+  return name ? `${name} ${track.subject}` : `Track ${index}`;
+}

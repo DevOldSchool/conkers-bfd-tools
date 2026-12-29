@@ -16,6 +16,7 @@ export function attachSceneCameraControls({
   root,
   draw,
   setSpeed,
+  isFrozen,
 }: {
   canvas: HTMLCanvasElement;
   controller: StudioController;
@@ -25,6 +26,8 @@ export function attachSceneCameraControls({
   root: THREE.Group;
   draw: () => void;
   setSpeed: (speed: number) => void;
+  /** Whether the view belongs to a cutscene's camera. */
+  isFrozen: () => boolean;
 }) {
   let closed = false;
   const held = new Set<string>();
@@ -33,6 +36,7 @@ export function attachSceneCameraControls({
   function canMove() {
     return (
       !closed &&
+      !isFrozen() &&
       controller.space === 3 &&
       controller.tab === tab &&
       !controller.modal &&
@@ -167,7 +171,7 @@ export function attachSceneCameraControls({
   window.addEventListener("mouseup", releaseLook, true);
   canvas.onpointerdown = (event) => {
     const free = event.button === 2;
-    if (handles.dragging || (!free && handles.axis)) return;
+    if (isFrozen() || handles.dragging || (!free && handles.axis)) return;
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
     drag = {
@@ -286,7 +290,7 @@ export function attachSceneCameraControls({
   canvas.oncontextmenu = (event) => event.preventDefault();
   canvas.onwheel = (event) => {
     event.preventDefault();
-    zoom(Math.exp(event.deltaY * 0.002));
+    if (!isFrozen()) zoom(Math.exp(event.deltaY * 0.002));
   };
   return {
     move,

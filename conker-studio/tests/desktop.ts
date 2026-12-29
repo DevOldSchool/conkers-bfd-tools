@@ -706,12 +706,130 @@ try {
   await page
     .getByText("This scene has no character paths and no navigation graph.")
     .waitFor();
+  // A cutscene plays through its own camera until the view leaves it.
+  await page.evaluate((layers) => {
+    studio.go("scene:33");
+    studio.set({ layers });
+  }, sceneLayers);
+  await sceneFrame();
+  await page.locator("summary", { hasText: "Cutscenes · 1" }).click();
+  await page.getByRole("button", { name: /^Cutscene 1/ }).click();
+  const slider = page.getByLabel("Cutscene time"),
+    timeline = page.locator(".cutscene-timeline");
+  await slider.waitFor();
+  const editorView = await sceneFrame();
+  await page.waitForTimeout(200);
+  const firstShot = await scenePixels();
+  await timeline.getByRole("button", { name: "Shot 4", exact: true }).click();
+  await timeline.getByText("Shot 4 of 6").waitFor();
+  await page.waitForTimeout(200);
+  assert.notEqual(await scenePixels(), firstShot);
+  await page.getByLabel("Scene viewport").hover();
+  await page.mouse.wheel(0, 400);
+  assert.deepEqual(await sceneFrame(), editorView);
+  const paused = +(await slider.inputValue());
+  // Choosing it again starts it over.
+  const cutsceneRow = page.locator(".cutscene-row");
+  await cutsceneRow.click();
+  assert.equal(await slider.inputValue(), "0");
+  await timeline.getByRole("button", { name: "Next shot" }).click();
+  await timeline.getByText("Shot 2 of 6").waitFor();
+  await page.evaluate((time) => studio.set({ cutsceneTime: time }), paused);
+  await timeline.getByText("Shot 4 of 6").waitFor();
+  await timeline.getByRole("button", { name: "Play" }).click();
+  await page.waitForTimeout(400);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  const played = +(await slider.inputValue());
+  assert(played > paused && played < paused + 200, `${paused} to ${played}`);
+  await timeline.getByText(/110 events not shown/).click();
+  await timeline.getByText("Speech 116").first().waitFor();
+  await timeline.getByRole("button", { name: "Outside" }).click();
+  assert.notDeepEqual(await sceneFrame(), editorView);
+  const outside = await scenePixels();
+  await timeline.getByRole("button", { name: "Previous shot" }).click();
+  await timeline.getByRole("button", { name: "Previous shot" }).click();
+  await page.waitForTimeout(200);
+  assert.notEqual(await scenePixels(), outside);
+  // Its characters move, and leave with the character layer.
+  await timeline.getByRole("button", { name: "Camera", exact: true }).click();
+  const characterLayer = (character: boolean) =>
+    page.evaluate(
+      (character) =>
+        studio.set({ layers: { ...studio.tab.layers, character } }),
+      character,
+    );
+  const acting = async (cutsceneTime: number) => {
+    await page.evaluate(
+      (time) => studio.set({ cutsceneTime: time }),
+      cutsceneTime,
+    );
+    await page.waitForTimeout(200);
+    return scenePixels();
+  };
+  // The camera of the last shot stands still.
+  const cutscenePose = await acting(1500);
+  await characterLayer(false);
+  const empty = await acting(1500);
+  assert.notEqual(empty, cutscenePose);
+  await characterLayer(true);
+  assert.equal(await acting(1500), cutscenePose);
+  // Framing something leaves the camera, and another scene the cutscene.
+  await page.getByRole("button", { name: "Fit all" }).click();
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
+  // Closing it keeps the list open, and moves the focus to the scene.
+  await timeline.getByRole("button", { name: "Close cutscene" }).click();
+  await timeline.waitFor({ state: "detached" });
+  assert(await cutsceneRow.isVisible());
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.ariaLabel),
+    "Scene viewport",
+  );
+  await cutsceneRow.click();
+  await slider.waitFor();
+  await page.evaluate(() => studio.go("scene:5"));
+  await timeline.waitFor({ state: "detached" });
+  await page.evaluate(() => studio.go("scene:29"));
+  await sceneFrame();
+  await click("Fit all");
+  await page.waitForTimeout(200);
+  const stored = await scenePixels();
+  await page.evaluate(() => studio.go("script:29:1"));
+  await page.getByRole("button", { name: "Watch in Scenes" }).click();
+  await timeline.getByText("Shot 1 of 1").waitFor();
+  assert.equal(await page.evaluate(() => studio.tab.id), "scene:29");
+  await timeline.getByRole("button", { name: "Close cutscene" }).click();
+  await timeline.waitFor({ state: "detached" });
+  // Everything it moved is back where the scene stores it.
+  await click("Fit all");
+  await page.waitForTimeout(200);
+  assert.equal(await scenePixels(), stored);
+  // Back clears a cutscene only if every tab starts out without one.
+  assert.equal(
+    await page.evaluate(
+      () => studio.navigation.createTab(3, "scene:1").cutscene,
+    ),
+    null,
+  );
+  // A cutscene is shown in the list and found by its words.
+  await page.evaluate(() => studio.go("scene:6"));
+  await page.evaluate(() => studio.go("script:6:35"));
+  await page.getByRole("button", { name: "Watch in Scenes" }).click();
+  await slider.waitFor();
+  const activeRow = page.locator('.cutscene-row[aria-pressed="true"]');
+  const { y } = (await activeRow.boundingBox())!;
+  assert(y > 0 && y < page.viewportSize()!.height, `Row at ${y}`);
+  await timeline.getByRole("button", { name: "Close cutscene" }).click();
+  const filter = page.getByLabel("Find scene or placement");
+  await filter.fill("mr. squirrel");
+  await cutsceneRow.filter({ hasText: "squirrel" }).first().waitFor();
+  await filter.fill("");
   await page.evaluate((layers) => {
     studio.go("character:1:5");
     studio.set({ layers });
   }, sceneLayers);
   await click("Fit all");
   await sceneFrame();
+  await showLayers();
   const cast = page.getByLabel("Characters", { exact: true });
   await cast.uncheck();
   await sceneFrame();

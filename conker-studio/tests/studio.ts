@@ -3,7 +3,9 @@ import type {
   Change,
   NativeIndex,
   SpawnFields,
+  CastActor,
 } from "../src/studio/types.ts";
+import type { AnimationClip, ViewerModel } from "../src/viewer/viewerTypes.ts";
 // Asset-free regression fixtures. No ROM, project or window is required.
 import assert from "node:assert/strict";
 import { encode } from "fast-png";
@@ -54,6 +56,30 @@ import {
 } from "../src/studio/scenes/navigation.ts";
 import { offAtStart } from "../src/studio/scenes/sceneRecords.ts";
 import {
+  cameraAt,
+  clock,
+  liveCamera,
+  objectSwitches,
+  readCutscene,
+  type Cutscene,
+  type CutsceneEvent,
+  shots,
+  type StoredCutscene,
+} from "../src/studio/scenes/cutscene.ts";
+import {
+  actorAt,
+  movedRecord,
+  objectAt,
+  readCast,
+} from "../src/studio/scenes/cutsceneActors.ts";
+import { jointMatrices, mixPoses, poseAt } from "../src/models/playback.ts";
+import { headTurns } from "../src/models/headTurn.ts";
+import { measurePath } from "../src/studio/scenes/cutscenePath.ts";
+import {
+  eventLabel,
+  eventsNotShown,
+} from "../src/studio/scenes/cutsceneEvents.ts";
+import {
   triggerDimensions,
   triggerScale,
   triggerShown,
@@ -93,6 +119,7 @@ const catalog = createCatalog(
     pictures: [],
     logic: [],
     actors: [],
+    motions: {},
     attachments: {},
     level_faces: {},
     level_decals: {},
@@ -1164,6 +1191,455 @@ assert.deepEqual(attachmentModels(0), []);
   assert.match(triggerText("track", 50, 7)!, /^Not used/);
   assert.match(triggerText("track", 51, 7)!, /reversed race\.$/);
 }
+{
+  const near = (actual: number[], expected: number[]) =>
+    actual.forEach((value, i) =>
+      assert(Math.abs(value - expected[i]) < 1e-3, `${actual} ≠ ${expected}`),
+    );
+  // Progress is a share of the length, so the short stretch passes quickly.
+  const straight = measurePath([
+    [0, 0, 0, 1],
+    [10, 0, 0, 1],
+    [10, 0, 90, 1],
+  ]);
+  near(straight.position(5), [5, 0, 0]);
+  near(straight.position(55), [10, 0, 45]);
+  near(straight.position(400), [10, 0, 90]);
+  // A curve goes through its points and bends between them.
+  const curved = measurePath([
+    [0, 0, 0, 0],
+    [50, 0, 50, 0],
+    [100, 0, 0, 0],
+  ]);
+  near(curved.position(0), [0, 0, 0]);
+  near(curved.position(50), [50, 0, 50]);
+  near(curved.position(100), [100, 0, 0]);
+  const [x, , z] = curved.position(25);
+  assert(z > x + 3);
+  near(measurePath([[1, 2, 3, 0]]).position(70), [1, 2, 3]);
+
+  const header = (track: number) =>
+    [0, 1, 2, 3].map(
+      (at) => [track, at, 0, 0, 0, 0, 0, 0] as StoredCutscene[0][number],
+    );
+  const stored: StoredCutscene = [
+    [
+      ...header(0),
+      [0, 4, 3, 20, 1, 0, 0, 0],
+      [0, 5, 3, 0, 1, 0, 0, 0],
+      [0, 6, 3, 10, 2, 0, 0, 0],
+      [0, 7, 0, 0, 80, 0, 0, 0],
+      [0, 8, 3, 0, 0, 0, 0, 0],
+      ...header(2),
+      [2, 4, 2, 0, 312, 0, 0, 0],
+      [2, 5, 5, 0, 0x77, 0, 0, 0],
+      [2, 6, 5, 0, 0x7b, 0, 0, 0],
+    ],
+    [
+      [1, 0, 0, 0],
+      [1, 2, 7, 40],
+      [2, 7, 0, 0],
+      [1, 1, 2, 0],
+    ],
+    [
+      [[0, 100, 0, 0]],
+      [[0, 0, 100, 0]],
+      [
+        [0, 0, 0, 1],
+        [200, 0, 0, 1],
+      ],
+      [],
+    ],
+    [
+      [
+        [10, 7, 0, 1],
+        [30, 7, 90, 1],
+        [10, 9, 99, 1],
+        [10, 11, 5, 1],
+      ],
+      [[0, 6, 3, 1]],
+      [
+        [0, 10, 0, 1],
+        [100, 10, 100, 1],
+      ],
+      [],
+    ],
+  ];
+  const cutscene = readCutscene({ length: 100, start: 10 }, stored);
+  // It opens on the first cut's camera. A cut to a track that is no camera, or
+  // to the live one, changes nothing.
+  assert.equal(liveCamera(cutscene, 0), 1);
+  assert.equal(liveCamera(cutscene, 79), 1);
+  assert.equal(liveCamera(cutscene, 80), 0);
+  assert.deepEqual(shots(cutscene), [
+    { track: 1, from: 10, to: 80 },
+    { track: 0, from: 80, to: 100 },
+  ]);
+  // Values hold before the first key and after the last one.
+  const facing = (time: number) => cameraAt(cutscene, 0, time)!.direction;
+  near(facing(0), [0, 0, -1]);
+  near(facing(20), [-Math.SQRT1_2, 0, -Math.SQRT1_2]);
+  near(facing(90), [-1, 0, 0]);
+  const own = cameraAt(cutscene, 0, 20)!;
+  near(own.position, [0, 105, 0]);
+  near([own.fieldOfView.x, own.fieldOfView.y], [100.6, 90]);
+  // This camera follows the actor that the third track moves.
+  const following = cameraAt(cutscene, 1, 50)!;
+  near(
+    following.direction,
+    [100, 40, -100].map((v) => v / Math.hypot(100, 40, 100)),
+  );
+  assert.equal(following.roll, 3);
+  assert.equal(cameraAt(cutscene, 2, 0), null);
+  assert.equal(cameraAt(cutscene, 3, 0), null);
+  assert.deepEqual(
+    eventsNotShown(cutscene).map((event) => eventLabel(event)),
+    ["Command 0x7B"],
+  );
+  // Only the first of these camera values changes evenly.
+  const values: StoredCutscene[3][number] = [
+    [0, 7, 0, 1],
+    [0, 8, 30, 1],
+    [0, 12, 10, 1],
+    [0, 13, 20, 1],
+    [0, 6, 0, 0],
+    [10, 6, 0, 0],
+    [20, 6, 8, 0],
+    [30, 6, 8, 0],
+  ];
+  const cameras = readCutscene({ length: 100, start: 0 }, [
+    [],
+    [
+      [1, 0, 0, 0],
+      [1, 1, 2, 10],
+      [3, 250, 0, 0],
+    ],
+    [
+      [[0, 0, 0, 0]],
+      [[0, 0, 0, 0]],
+      [
+        [0, 0, -100, 1],
+        [100, 0, -100, 1],
+      ],
+    ],
+    [
+      values,
+      [[0, 6, 0, 1]],
+      [
+        [0, 10, 0, 1],
+        [100, 10, 100, 1],
+      ],
+    ],
+  ]);
+  const tilted = cameraAt(cameras, 0, 15)!;
+  near(tilted.direction, [0, 0.5, -Math.sqrt(3) / 2]);
+  near([tilted.fieldOfView.x, tilted.fieldOfView.y], [80.6, 60]);
+  near([tilted.roll], [4]);
+  near([cameraAt(cameras, 0, 12.5)!.roll], [1.625]);
+  near(
+    cameraAt(cameras, 1, 100)!.direction,
+    [100, 10, -100].map((v) => v / Math.hypot(100, 10, 100)),
+  );
+
+  // Actors 1 and 3 have bodies. Track 3 names an actor that is not stored.
+  const player: CastActor = {
+      character: null,
+      id: 1,
+      body: 0,
+      scale: [0.5, 0.5],
+      modelOffsetY: 10,
+      fadesOnDeath: false,
+    },
+    carrier: CastActor = { ...player, character: 12, id: 3, scale: [2, 1] };
+  const play: StoredCutscene = [
+    [],
+    [
+      [2, 1, 0, 0],
+      [2, 3, 0, 0],
+      [3, 40, 0, 0],
+      [2, 99, 0, 0],
+    ],
+    [
+      [
+        [0, 0, 0, 1],
+        [100, 0, 0, 1],
+      ],
+      [[5, 6, 7, 1]],
+      [[1.9, -2.9, 3, 1]],
+      [[0, 0, 0, 1]],
+    ],
+    [
+      [
+        [0, 10, 0, 1],
+        [100, 10, 100, 1],
+        [0, 7, 90, 1],
+        [0, 1, 15, 1],
+        [0, 2, 25, 1],
+      ],
+      [[0, 7, 0, 1]],
+      [
+        [0, 7, 45, 1],
+        [0, 5, 200, 1],
+      ],
+      [],
+    ],
+  ];
+  const event = (
+    track: number,
+    time: number,
+    kind: number,
+    value: number,
+    a = 0,
+    b = 0,
+    c = 0,
+  ): CutsceneEvent => ({
+    position: 0,
+    track,
+    time,
+    kind,
+    value,
+    arguments: [a, b, c],
+  });
+  const acted: Cutscene = {
+    ...readCutscene({ length: 100, start: 0 }, play),
+    events: [
+      event(0, 0, 2, 4, 0, 0, 0),
+      event(0, 40, 2, 5, 0, 0, 11),
+      event(0, 80, 2, 5, 1, 1, 0),
+      event(0, 20, 17, 1, 1),
+      event(0, 30, 5, 0x3d, 0, 7, 3),
+      event(0, 50, 5, 0x3d, 1, 7, 3),
+      event(1, 90, 5, 0x14),
+    ].toSorted((a, b) => a.time - b.time),
+  };
+  const cast = readCast(acted, [player, carrier], {
+    0: { 4: [20, 21, true, null], 5: [21, 80, false, null] },
+  });
+  assert.deepEqual([...cast.keys()], [1, 3]);
+  const start = actorAt(cast, 1, 0)!;
+  near(start.position, [0, 5, 0]);
+  near(start.rotation, [0, 270, 0]);
+  near(start.scale, [0.5, 0.5, 0.5]);
+  assert.deepEqual([start.head, start.carrier, start.old], [null, null, null]);
+  // The clip lasts until the next animation, and that one fades in over 10.
+  near([actorAt(cast, 1, 20)!.motion.frame], [10.5]);
+  assert.deepEqual(actorAt(cast, 1, 20)!.head, { pitch: 15, yaw: 25, roll: 0 });
+  const fading = actorAt(cast, 1, 44)!;
+  assert.equal(fading.motion.animation, 5);
+  assert.equal(fading.old?.animation, 4);
+  near([fading.motion.frame, fading.old!.weight], [8, (1023 - 200) / 1024]);
+  assert.deepEqual(actorAt(cast, 1, 40)!.carrier, { id: 3, joint: 7 });
+  assert.equal(actorAt(cast, 1, 50)!.carrier, null);
+  near(actorAt(cast, 3, 0)!.scale, [2, 1, 2]);
+  assert.equal(actorAt(cast, 3, 90), null);
+  assert(actorAt(cast, 1, 90));
+  // What another actor holds leaves with it, except for the player.
+  const held = {
+    ...acted,
+    events: acted.events.filter(({ time }) => time !== 50),
+  };
+  assert(actorAt(readCast(held, [player, carrier]), 1, 95));
+  assert.equal(
+    actorAt(readCast(held, [{ ...player, character: 2 }, carrier]), 1, 95),
+    null,
+  );
+  // Without a second argument the game ends one that fades more slowly.
+  const dying = {
+    ...acted,
+    events: [event(1, 40, 5, 0x14), event(0, 0, 5, 0x3d, 0, 7, 3)].toSorted(
+      (a, b) => a.time - b.time,
+    ),
+  };
+  const faded = readCast(dying, [
+    { ...player, character: 2 },
+    { ...carrier, fadesOnDeath: true },
+  ]);
+  near([actorAt(faded, 3, 40)!.opacity], [1]);
+  near([actorAt(faded, 3, 60)!.opacity], [175 / 255]);
+  assert(actorAt(faded, 3, 103) && actorAt(faded, 1, 103));
+  assert.equal(actorAt(faded, 3, 104), null);
+  assert.equal(actorAt(faded, 1, 104), null);
+
+  // How the clip runs, by the events of one actor over 100 ticks.
+  const frames = (events: CutsceneEvent[], time: number) =>
+    actorAt(
+      readCast({ ...acted, events }, [player], {
+        0: {
+          4: [20, 21, true, null],
+          5: [21, 80, false, null],
+          6: [22, 10, false, null],
+        },
+      }),
+      1,
+      time,
+    )!;
+  const ends = event(0, 100, 2, 6, 1, 0);
+  // Before an ordinary end a clip loops, here with 10 frames in 50 ticks.
+  const looping = [
+    event(0, 0, 2, 6),
+    event(0, 50, 2, 6, 1, 0),
+    event(0, 70, 2, 6),
+    ends,
+  ];
+  near([frames(looping, 60).motion.frame], [2]);
+  // The same clip goes on from where it was, at its new speed.
+  near([frames(looping, 76).motion.frame], [6]);
+  // A clip that ends for good stops on its last frame.
+  near(
+    [frames([event(0, 0, 2, 6), event(0, 90, 2, 6, 1, 1)], 90).motion.frame],
+    [9],
+  );
+  // One that repeats leaves out its last frame, which equals its first.
+  const repeating = [event(0, 0, 2, 4), event(0, 50, 2, 4, 1, 1)];
+  near([frames(repeating, 49).motion.frame], [(49 * 21) / 50 - 20]);
+  // A frozen clip holds its first frame.
+  near([frames([event(0, 0, 2, 5, 0, 1), ends], 30).motion.frame], [0]);
+  // Going back in the middle of a fade turns the fade around.
+  const back = [
+    event(0, 0, 2, 5),
+    event(0, 40, 2, 6, 0, 0, 11),
+    event(0, 44, 2, 5, 0, 0, 11),
+    event(0, 90, 2, 5, 1, 1),
+  ];
+  const turned = frames(back, 44).old!;
+  assert.equal(turned.animation, 6);
+  near([turned.weight], [200 / 1024]);
+  // With most of the old pose left, a third clip takes over from that pose.
+  const third = [back[0], back[1], event(0, 44, 2, 4, 0, 0, 11), back[3]];
+  assert.equal(frames(third, 44).old!.animation, 5);
+  near([frames(third, 44).old!.weight], [823 / 1024]);
+  // Facing along the path works for straight and curved stretches.
+  const walk = (straight: number) =>
+    actorAt(
+      readCast(
+        {
+          ...readCutscene({ length: 100, start: 0 }, [
+            [],
+            [[2, 1, 0, 0]],
+            [
+              [
+                [0, 0, 0, straight],
+                [50, 0, 0, straight],
+                [100, 0, 0, straight],
+              ],
+            ],
+            [
+              [
+                [0, 10, 0, 1],
+                [100, 10, 100, 1],
+                [0, 9, 0, 1],
+                [100, 9, 255, 1],
+              ],
+            ],
+          ]),
+          events: [event(0, 0, 17, 0, 1)],
+        },
+        [player],
+      ),
+      1,
+      40,
+    )!;
+  near([walk(1).opacity], [0.4]);
+  const headings = [walk(1), walk(0)].map(({ rotation }) => rotation[1]);
+  near([(headings[1] - headings[0] + 360) % 360], [180]);
+  // What is stored after the end never happens.
+  assert.equal(
+    readCutscene({ length: 9, start: 0 }, [
+      [...header(0), [0, 4, 2, 10, 1, 0, 0, 0], [0, 5, 2, 0, 2, 0, 0, 0]],
+      [[2, 1, 0, 0]],
+      [[]],
+      [[]],
+    ]).events.length,
+    1,
+  );
+  const prop = {
+      kind: "scenery",
+      selector: 40,
+      scale: [3, 4, 5],
+      transformFlags: 0,
+      callbacks: ["0x0"],
+    } as Asset,
+    propTrack = acted.tracks[2];
+  assert.equal(movedRecord([prop, { ...prop }], propTrack), prop);
+  assert.deepEqual(objectAt(propTrack, prop, 0), {
+    position: [1, -2, 3],
+    rotation: [0, 45, 0],
+    scale: [2, 4, 5],
+  });
+  // Baked into the level, with nothing to redraw it.
+  assert.equal(objectAt(propTrack, { ...prop, transformFlags: 1 }, 0), null);
+  assert.deepEqual(eventsNotShown(acted), []);
+
+  // A loop goes on to its first frame, and a pose turns along the short way.
+  const turnZ = (degrees: number) => {
+      const half = (degrees * Math.PI) / 360;
+      return [0, 0, Math.sin(half), Math.cos(half)];
+    },
+    joints: ViewerModel["joints"] = [
+      [-1, [0, 0, 0], [0, 0, 0]],
+      [0, [10, 0, 0], [10, 0, 0]],
+    ],
+    rig = { joints } as ViewerModel,
+    clip: AnimationClip = {
+      frames: 3,
+      n: 0,
+      tracks: [[0, "rotation", [0, 2 / 30], [turnZ(0), turnZ(80)]]],
+    };
+  near(poseAt(rig, clip, 1)[0].rotation, turnZ(40));
+  near(poseAt(rig, clip, 2.5)[0].rotation, turnZ(40));
+  near(poseAt(rig, clip, 2.75)[0].rotation, turnZ(80 - 60.59));
+  // The game adds weighted quaternions, which lags behind an even turn.
+  const quarter = Math.atan2(
+    0.25 * Math.sin((40 * Math.PI) / 180),
+    0.75 + 0.25 * Math.cos((40 * Math.PI) / 180),
+  );
+  near(mixPoses(poseAt(rig, clip, 0), poseAt(rig, clip, 2), 0.25)[0].rotation, [
+    0,
+    0,
+    Math.sin(quarter),
+    Math.cos(quarter),
+  ]);
+  // The head keeps its place and turns from the body, not from its own clip.
+  const [body, head] = jointMatrices(rig, poseAt(rig, clip, 2), [
+    { joint: 1, against: 0, rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0] },
+  ]);
+  near([head[3], head[7]], [10 * body[0], 10 * body[4]]);
+  near([head[0], head[4], head[8]], [body[0], body[4], body[8]]);
+  near([head[1], head[5], head[9]], [0, 0, 1]);
+  const [turn] = headTurns(0, { pitch: 0, yaw: 90, roll: 0 });
+  assert.deepEqual([turn.joint, turn.against], [12, 0]);
+  near(turn.rotation, [0, 0, 1, 0, 1, 0, -1, 0, 0]);
+  near(
+    headTurns(0, { pitch: 90, yaw: 0, roll: 0 })[0].rotation,
+    [1, 0, 0, 0, 0, 1, 0, -1, 0],
+  );
+  assert.deepEqual(headTurns(5, { pitch: 1, yaw: 1, roll: 1 }), []);
+  const command = (time: number, on: number) => ({
+    track: 2,
+    position: 4,
+    time,
+    kind: 5,
+    value: 0x1d,
+    arguments: [on, 0, 0] as [number, number, number],
+  });
+  const switching = { ...cameras, events: [command(10, 1), command(50, 0)] };
+  assert.equal(objectSwitches(switching, 9).get(250), undefined);
+  assert.equal(objectSwitches(switching, 10).get(250), true);
+  assert.equal(objectSwitches(switching, 50).get(250), false);
+  assert.deepEqual(eventsNotShown(switching), []);
+  // An event's first argument can mark the end of an earlier one.
+  const labelled = (kind: number, value: number, first: number) =>
+    eventLabel({ kind, value, arguments: [first, 0, 0] });
+  assert.equal(labelled(2, 5, 1), "End of animation 5");
+  assert.equal(labelled(10, 5, 1), "End of looping sound 5");
+  assert.equal(labelled(17, 0, 1), "Face along the path");
+  assert.equal(labelled(17, 1, 1), "Turn the head");
+  assert.equal(labelled(17, 6, 1), "Event kind 17");
+  assert.equal(clock(-724), "-0:12.0");
+  assert.equal(clock(1605), "0:26.7");
+  assert.equal(clock(3599), "0:59.9");
+  assert.equal(clock(7801), "2:10.0");
+}
 // A character links to its scene, its model and the table it shares.
 {
   const character = (index: number, fields: Partial<SpawnFields>) => ({
@@ -1201,6 +1677,7 @@ assert.deepEqual(attachmentModels(0), []);
       pictures: [],
       logic: [fixtureAsset({ kind: "behavior", native: 0, file: "table" })],
       actors: [],
+      motions: {},
       attachments: {},
       level_faces: {},
       level_decals: {},

@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useEffect, useRef, type MouseEvent } from "react";
 import { useStudio } from "../StudioContext.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
@@ -10,6 +10,9 @@ import type { Asset } from "../types.ts";
 import { sceneName } from "../catalog.ts";
 import { triggerKindName } from "./triggerKinds.ts";
 import { addedLater, isCharacter } from "./characters.ts";
+import { clock } from "./cutscene.ts";
+import { openCutscene } from "./openCutscene.ts";
+import { cutsceneName } from "../scripts/referenceNames.ts";
 import { sceneRecords, sceneScripts, offAtStart } from "./sceneRecords.ts";
 
 const layerLabels = {
@@ -33,7 +36,15 @@ const layerLabels = {
 export function SceneObjectTree() {
   const studio = useStudio(),
     tab = studio.tab,
-    selected = studio.catalog.get(studio.tab.id);
+    selected = studio.catalog.get(studio.tab.id),
+    cutsceneList = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!tab.cutscene || !cutsceneList.current) return;
+    cutsceneList.current.open = true;
+    cutsceneList.current
+      .querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [tab.cutscene]);
   const records = sceneRecords(studio, selected.scene);
   const matches = (row: Asset) => row.search.includes(tab.query.toLowerCase());
   // Keep the current choice listed when another scene has none of that kind.
@@ -48,6 +59,7 @@ export function SceneObjectTree() {
     nodes = matching.filter((row) => row.node),
     rows = matching.filter((row) => !isCharacter(row) && !row.node),
     scripts = sceneScripts(studio, selected.scene).filter(matches),
+    cutscenes = scripts.filter((row) => row.cameras > 0),
     later = records.filter(addedLater).length,
     layersShown = Object.keys(layerLabels).filter(
       (layer) => tab.layers[layer],
@@ -167,6 +179,27 @@ export function SceneObjectTree() {
         )}
         <small>Y up · World units</small>
       </details>
+      {cutscenes.length > 0 && (
+        <details ref={cutsceneList}>
+          <summary>Cutscenes · {cutscenes.length}</summary>
+          {cutscenes.map((row) => (
+            <Button
+              className="asset-row cutscene-row"
+              key={row.id}
+              icon="Film"
+              active={tab.cutscene === row.id}
+              onClick={() => openCutscene(studio, row)}
+            >
+              <span>
+                {cutsceneName(row) || "Cutscene " + row.native}
+                <small>
+                  {row.id} · {clock(row.length - row.start)}
+                </small>
+              </span>
+            </Button>
+          ))}
+        </details>
+      )}
       {characters.length > 0 && (
         <details open>
           <summary>Characters · {characters.length}</summary>

@@ -29,6 +29,7 @@ const catalog = createCatalog(
     pictures: [],
     logic: [],
     actors: [],
+    motions: {},
     attachments: {},
     level_faces: {},
     level_decals: {},

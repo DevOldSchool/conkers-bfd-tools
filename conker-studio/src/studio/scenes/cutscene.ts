@@ -1,0 +1,318 @@
+import {
+  catmullRom,
+  measurePath,
+  type StoredPoint,
+  type Vector,
+} from "./cutscenePath.ts";
+
+type StoredEvent = [
+  track: number,
+  position: number,
+  kind: number,
+  delay: number,
+  value: number,
+  a: number,
+  b: number,
+  c: number,
+];
+type StoredBinding = [
+  kind: number,
+  index: number,
+  target: number,
+  height: number,
+];
+type StoredKey = [time: number, channel: number, value: number, even: number];
+/** The file of a scene script. */
+export type StoredCutscene = [
+  events: StoredEvent[],
+  bindings: StoredBinding[],
+  paths: StoredPoint[][],
+  keys: StoredKey[][],
+];
+
+/** What a track moves. */
+export const trackKind = { camera: 1, actor: 2, prop: 3, light: 4, set: 7 };
+/** How a camera is turned. The game can also follow a prop, but none do. */
+export const lookMode = { angles: 0, track: 1, actor: 2 };
+/** What a stored value changes. The rest only matter to lights. */
+export const channel = {
+  headRoll: 0,
+  headPitch: 1,
+  headYaw: 2,
+  scaleZ: 3,
+  scaleY: 4,
+  scaleX: 5,
+  roll: 6,
+  yaw: 7,
+  pitch: 8,
+  zoom: 9,
+  progress: 10,
+  height: 11,
+  zoomY: 12,
+  zoomX: 13,
+};
+export const eventKind = {
+  time: 0,
+  animation: 2,
+  cut: 3,
+  command: 5,
+  turn: 17,
+};
+/** Commands of 1502460C that Studio plays. */
+export const command = {
+  showEveryone: 0x08,
+  remove: 0x14,
+  showObject: 0x1d,
+  attach: 0x3d,
+};
+/** The game's single-player view, in degrees (view_layout, 1501A8A0). */
+const fieldOfView = { x: 60.6, y: 50 };
+export const ticksPerSecond = 60;
+
+export interface CutsceneEvent {
+  track: number;
+  position: number;
+  time: number;
+  kind: number;
+  value: number;
+  arguments: [number, number, number];
+}
+export interface CutsceneTrack {
+  index: number;
+  kind: number;
+  /** The actor or prop it moves, or the look mode of a camera. */
+  subject: number;
+  target: number;
+  height: number;
+  points: StoredPoint[];
+  path: ReturnType<typeof measurePath>;
+  values: Map<number, StoredKey[]>;
+}
+export interface Cutscene {
+  length: number;
+  start: number;
+  tracks: CutsceneTrack[];
+  events: CutsceneEvent[];
+  /** Which camera is live from each time on. The first has no time. */
+  cuts: { time: number; track: number }[];
+}
+export interface CutsceneCamera {
+  track: number;
+  position: Vector;
+  /** A unit vector. */
+  direction: Vector;
+  /** Degrees. Above 0 the camera leans to its left. */
+  roll: number;
+  /** Degrees, across and down the picture. */
+  fieldOfView: { x: number; y: number };
+}
+
+function timed(events: StoredEvent[]) {
+  const list: CutsceneEvent[] = [];
+  let time = 0;
+  // The first four records of a track describe it. A command's delay precedes
+  // the next one.
+  for (const [track, position, kind, delay, value, a, b, c] of events) {
+    if (position === 0 || (position >= 4 && kind === eventKind.time))
+      time = value;
+    else if (position >= 4) {
+      list.push({ track, position, time, kind, value, arguments: [a, b, c] });
+      time += delay;
+    }
+  }
+  return list.sort((a, b) => a.time - b.time);
+}
+
+export function readCutscene(
+  { length = 0, start = 0 }: { length?: number; start?: number },
+  [stored, bindings, paths, keys]: StoredCutscene,
+): Cutscene {
+  // The game's clock stops at the end, so later events never happen.
+  const events = timed(stored).filter(({ time }) => time <= length);
+  const tracks = bindings.map(([kind, subject, target, height], index) => ({
+    index,
+    kind,
+    subject,
+    target,
+    height,
+    points: paths[index],
+    path: measurePath(paths[index]),
+    values: Map.groupBy(keys[index] || [], (key) => key[1]),
+  }));
+  const isCamera = (track: number) => tracks[track]?.kind === trackKind.camera;
+  const changes = events.filter((event) => event.kind === eventKind.cut);
+  // It opens on the camera of the first cut, even before that cut (15023264).
+  const cuts = [
+    {
+      time: -Infinity,
+      track:
+        changes[0]?.value ??
+        Math.max(
+          0,
+          tracks.findIndex((_, i) => isCamera(i)),
+        ),
+    },
+  ];
+  for (const { time, value } of changes)
+    if (isCamera(value) && cuts.at(-1)!.track !== value)
+      cuts.push({ time, track: value });
+  return { length, start, tracks, events, cuts };
+}
+
+/** The value of a channel, held before its first key and after its last. */
+export function valueAt(track: CutsceneTrack, id: number, time: number) {
+  const keys = track.values.get(id);
+  if (!keys) return undefined;
+  const next = keys.findIndex((key) => key[0] >= time);
+  if (next <= 0) return keys.at(next)![2];
+  const [from, , value, even] = keys[next - 1],
+    [to, , end] = keys[next],
+    t = (time - from) / (to - from);
+  if (even) return value + (end - value) * t;
+  return catmullRom(
+    [
+      (keys[next - 2] || keys[next - 1])[2],
+      value,
+      end,
+      (keys[next + 1] || keys[next])[2],
+    ],
+    t,
+  );
+}
+
+/** Where a track is, before the height it adds. */
+export function trackPosition(track: CutsceneTrack, time: number) {
+  return track.path.position(valueAt(track, channel.progress, time) ?? 0);
+}
+/** The game skips a track without a path or values. */
+export const isPlaced = (track: CutsceneTrack | undefined) =>
+  !!track && track.points.length > 0 && track.values.size > 0;
+
+export const liveCamera = (cutscene: Cutscene, time: number) =>
+  cutscene.cuts.findLast((cut) => cut.time <= time)!.track;
+
+const radians = Math.PI / 180;
+/** The field of view changes by at most this much either way (15020EC4). */
+const zoom = (value = 0) => Math.max(-20, Math.min(value, 40));
+
+/** The camera of a track as cutscene_apply_tracks (15020EC4) places it. */
+export function cameraAt(
+  { tracks }: Cutscene,
+  index: number,
+  time: number,
+): CutsceneCamera | null {
+  const track = tracks[index];
+  if (!isPlaced(track) || track.kind !== trackKind.camera) return null;
+  const read = (id: number) => valueAt(track, id, time) ?? 0;
+  const position: Vector = [...trackPosition(track, time)],
+    height = read(channel.height),
+    shared = zoom(read(channel.zoom));
+  let direction: Vector;
+  if (track.subject === lookMode.angles) {
+    const yaw = read(channel.yaw) * radians,
+      pitch = read(channel.pitch) * radians;
+    position[1] += height;
+    direction = [
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
+    ];
+  } else {
+    const target = followed(tracks, track, time);
+    if (!target) return null;
+    const [x, y, z] = target,
+      toTarget: Vector = [
+        x - position[0],
+        y + track.height + height - position[1],
+        z - position[2],
+      ],
+      distance = Math.hypot(...toTarget) || 1;
+    direction = toTarget.map((value) => value / distance) as Vector;
+  }
+  return {
+    track: index,
+    position,
+    direction,
+    roll: read(channel.roll),
+    fieldOfView: {
+      x: fieldOfView.x + zoom(read(channel.zoomX)) + shared,
+      y: fieldOfView.y + zoom(read(channel.zoomY)) + shared,
+    },
+  };
+}
+
+/** The track that moves an actor or object. The game keeps the last one. */
+export const trackOf = ({ tracks }: Cutscene, kind: number, subject: number) =>
+  tracks.findLast(
+    (track) =>
+      track.kind === kind && track.subject === subject && isPlaced(track),
+  );
+
+/** The place a camera looks at, which another track of the cutscene moves. */
+function followed(
+  tracks: CutsceneTrack[],
+  camera: CutsceneTrack,
+  time: number,
+): Vector | null {
+  if (camera.subject === lookMode.track) {
+    const track = tracks[camera.target];
+    return track?.points.length ? trackPosition(track, time) : null;
+  }
+  if (camera.subject !== lookMode.actor) return null;
+  const track = tracks.find(
+    (track) =>
+      track.kind === trackKind.actor &&
+      track.subject === (camera.target & 255) &&
+      isPlaced(track),
+  );
+  if (!track) return null;
+  const [x, y, z] = trackPosition(track, time);
+  return [x, y + (valueAt(track, channel.height, time) ?? 0), z];
+}
+
+/** Objects a cutscene has turned on or off by a time, by their selector. */
+export function objectSwitches({ tracks, events }: Cutscene, time: number) {
+  const switches = new Map<number, boolean>();
+  for (const event of events) {
+    const track = tracks[event.track];
+    if (
+      event.time <= time &&
+      event.kind === eventKind.command &&
+      event.value === command.showObject &&
+      track?.kind === trackKind.prop
+    )
+      switches.set(track.subject, event.arguments[0] !== 0);
+  }
+  return switches;
+}
+
+/** Characters that a cutscene does not move are hidden, unless it says so. */
+export const showsEveryone = ({ events }: Cutscene, time: number) =>
+  events.findLast(
+    (event) =>
+      event.time <= time &&
+      event.kind === eventKind.command &&
+      event.value === command.showEveryone,
+  )?.arguments[0] === 0;
+
+/** The stretches between cuts, from where the game starts to the end. */
+export function shots({ cuts, start, length, tracks }: Cutscene) {
+  return cuts
+    .map(({ time, track }, index) => ({
+      track,
+      from: Math.max(start, time),
+      to: Math.min(length, cuts[index + 1]?.time ?? length),
+    }))
+    .filter(
+      ({ track, from, to }) =>
+        to > from && tracks[track]?.kind === trackKind.camera,
+    );
+}
+
+/** Minutes, seconds and tenths. */
+export function clock(ticks: number): string {
+  if (ticks < 0) return "-" + clock(-ticks);
+  const tenths = Math.floor((ticks * 10) / ticksPerSecond),
+    seconds = String(Math.floor(tenths / 10) % 60).padStart(2, "0");
+  return `${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`;
+}

@@ -12,6 +12,8 @@ use std::{
 };
 mod animations;
 mod characters;
+mod cutscenes;
+mod motions;
 mod output;
 mod pack;
 mod paths;

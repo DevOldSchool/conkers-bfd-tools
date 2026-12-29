@@ -33,7 +33,7 @@ export function WorkspaceLayout() {
     if (list.current) list.current.scrollTop = tab.scroll;
     if ([1, 2, 3, scriptSpace].includes(studio.space)) {
       list.current
-        ?.querySelector('.asset-row[aria-pressed="true"]')
+        ?.querySelector('.asset-row[aria-pressed="true"]:not(.cutscene-row)')
         ?.scrollIntoView({ block: "nearest" });
     }
   }, [tab.uid, tab.id, tab.query, tab.kind, tab.category, tab.status]);

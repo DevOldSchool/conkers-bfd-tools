@@ -1,3 +1,4 @@
+import { openCutscene } from "../scenes/openCutscene.ts";
 import { useStudio } from "../StudioContext.ts";
 import { useResource } from "../useResource.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
@@ -218,6 +219,11 @@ export function Program({ row }: { row: Asset }) {
           The first four records of each track are headers. Times are native
           deltas. Text indices and other arguments retain their stored values.
         </p>
+      )}
+      {row.kind === "script" && row.cameras > 0 && !studio.panel && (
+        <Button icon="Film" onClick={() => openCutscene(studio, row)}>
+          Watch in Scenes
+        </Button>
       )}
       {row.kind === "script" && row.texts?.length > 0 && (
         <details>

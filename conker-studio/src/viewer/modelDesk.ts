@@ -1,4 +1,4 @@
-import { loadPose } from "../models/playback.ts";
+import { loadClip, loadFitted } from "../models/playback.ts";
 import { renderModelThumbnail } from "./catalog/ModelLibrary.ts";
 import { chooseViewerSources } from "./catalog/catalogSelection.ts";
 import { modelName } from "./catalog/modelLabels.ts";
@@ -66,14 +66,10 @@ function createModelDesk() {
     bind: (model: ViewerModel) => computeMeshPose(model, null, 0).groups,
     /** The pose in a file that the reader made for a character. */
     async startPose(model: ViewerModel, file: string) {
-      const clip = await loadPose(model, file, window.nativeViewer.read).catch(
-        (error) => {
-          console.warn("Starting pose unavailable", model.id, file, error);
-          return null;
-        },
-      );
+      const clip = await loadMotion(model, file);
       return computeMeshPose(model, clip, 0).groups;
     },
+    motion: loadMotion,
     async refreshLayers(changed: Set<string>) {
       for (const image of changed) textureCache.delete("hd/" + image);
       const affected = new Set([
@@ -209,6 +205,22 @@ function createModelDesk() {
     texture: (key: string) => loadViewerTexture(key),
     notify: (message: string) => showNotice(message),
   };
+}
+
+/**
+ * A clip from its own file, or from the ones the model comes with. Without it,
+ * the model keeps the pose it is built in.
+ */
+async function loadMotion(model: ViewerModel, source: string | number) {
+  const { read } = window.nativeViewer;
+  try {
+    return typeof source === "string"
+      ? await loadFitted(model, source, read)
+      : await loadClip(model, source, read);
+  } catch (error) {
+    console.warn("Animation unavailable", model.id, source, error);
+    return null;
+  }
 }
 
 export { createModelDesk };

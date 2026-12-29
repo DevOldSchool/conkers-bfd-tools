@@ -158,74 +158,6 @@ fn event_program(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Value> {
     )
 }
 
-fn scene_script(script: &[u8], scene: usize, slot: usize, out: &mut Studio) -> Result<Value> {
-    let head = segment(script, 0);
-    let count = word(head, 0);
-    let first = 1 + 2 * count + word(head, 2);
-    let tracks = word(head, 4);
-    let mut selectors = BTreeSet::new();
-    let mut bindings = vec![];
-    for index in 0..count {
-        let binding = segment(script, 1 + count + index);
-        if word(binding, 0) == 3 && !segment(script, 1 + index).is_empty() {
-            selectors.insert(binding[2]);
-        }
-        bindings.push((
-            word(binding, 0),
-            binding[2],
-            binding[3] as i8,
-            word(binding, 4) as i16,
-        ));
-    }
-    let texts = (0..word(head, 6))
-        .map(|index| {
-            let bytes = segment(script, first + tracks + index);
-            bytes
-                .iter()
-                .take_while(|&&byte| byte != 0)
-                .map(|&byte| char::from(byte))
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>();
-    let mut events = vec![];
-    let mut rows = vec![];
-    for track in 0..tracks {
-        let data = segment(script, first + track);
-        ensure!(data.len().is_multiple_of(8), "Partial command");
-        // Header time and op 0 are absolute. A command's delay precedes
-        // the next command, including page advances in speech tracks.
-        let mut tick = 0;
-        for (position, command) in data.chunks_exact(8).enumerate() {
-            if position == 0 || (position >= 4 && command[0] == 0) {
-                tick = word(command, 2) as i16 as i32;
-            } else if position >= 4 {
-                if matches!(command[0], 7 | 8 | 11) {
-                    events.push(json!({"track":track,"position":position,"tick":tick,"op":command[0],"target":word(command,2),"action":command[4]}));
-                }
-                tick += i32::from(command[1]);
-            }
-            rows.push((
-                track,
-                position,
-                command[0] as i8,
-                command[1],
-                word(command, 2) as i16,
-                command[4] as i8,
-                command[5] as i8,
-                word(command, 6) as i16,
-            ));
-        }
-    }
-    let file = format!("script-{scene}-{slot}.json");
-    out.files.insert(
-        file.clone(),
-        serde_json::to_vec(&(rows.as_slice(), bindings))?,
-    );
-    Ok(
-        json!({"kind":"script","native":slot,"scene":scene,"file":file,"count":rows.len(),"tracks":tracks,"selectors":selectors,"textCount":texts.len(),"texts":texts,"eventsAudio":events}),
-    )
-}
-
 fn behavior(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> {
     // As in the animation label generator, leave tables outside the reviewed
     // program grammar unsupported. Their timed motion events are independent.
@@ -310,7 +242,7 @@ pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> 
             if stream.is_empty() {
                 continue;
             }
-            match inflate(stream).and_then(|data| scene_script(&data, scene, slot, out)) {
+            match inflate(stream).and_then(|data| cutscenes::record(&data, scene, slot, out)) {
                 Ok(script) => logic.push(script),
                 Err(error) => issues.push(format!("Scene {scene} script {slot}: {error}")),
             }

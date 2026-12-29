@@ -3,7 +3,10 @@ import { scriptSpace } from "../catalog.ts";
 import type { Asset } from "../types.ts";
 
 // Scene references also include audio callers, which are not world objects.
-export function sceneRecords(studio: StudioController, scene: number) {
+export function sceneRecords(
+  studio: Pick<StudioController, "catalog">,
+  scene: number,
+) {
   return studio.catalog
     .refs("scene:" + scene)
     .outgoing.map((edge) => studio.catalog.get(edge.to))

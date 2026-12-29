@@ -54,6 +54,9 @@ function firstWords(texts: string[] = []) {
   }
   return text && `"${text}"`;
 }
+/** Nothing if it has no text, because the game has no names for them. */
+export const cutsceneName = (script: Pick<Asset, "review" | "texts">) =>
+  script.review?.name || firstWords(script.texts);
 
 /** The game takes the first object with an ID and never looks for 0. */
 function sceneObjects({ records }: Pick<Catalog, "records">, scenes: number[]) {
@@ -117,7 +120,7 @@ export function referenceNames(
     if (kind === ACTOR) return actor(scene, index, spawning);
     if (kind === CUTSCENE) {
       const script = records.get(["script", scene, index].join(":"));
-      const text = script && (script.review?.name || firstWords(script.texts));
+      const text = script && cutsceneName(script);
       return text ? { text, asset: script.id } : undefined;
     }
     if (kind === ZONE) {

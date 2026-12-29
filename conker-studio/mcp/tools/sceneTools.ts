@@ -1,15 +1,44 @@
 import { volumeBounds } from "../../src/studio/scenes/volumes.ts";
 import { page } from "../../src/studio/scenes/logic.ts";
 import { z } from "zod";
-import { coverage } from "../../src/studio/catalog.ts";
+import { coverage, requireThat } from "../../src/studio/catalog.ts";
 import { sceneFields } from "../../src/studio/project.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
-import { text, index, paged } from "../toolSchemas.ts";
+import { asset, text, index, paged } from "../toolSchemas.ts";
 import { summarizeAsset } from "../assetDetails.ts";
+import {
+  cameraAt,
+  channel,
+  isPlaced,
+  liveCamera,
+  lookMode,
+  objectSwitches,
+  readCutscene,
+  shots,
+  trackKind,
+  trackOf,
+} from "../../src/studio/scenes/cutscene.ts";
+import {
+  actorAt,
+  movedRecord,
+  objectAt,
+  readCast,
+} from "../../src/studio/scenes/cutsceneActors.ts";
+import { sceneRecords } from "../../src/studio/scenes/sceneRecords.ts";
 
+const trackKinds: Record<number, string> = Object.fromEntries(
+  Object.entries(trackKind).map(([name, kind]) => [kind, name]),
+);
+const channels: Record<number, string> = Object.fromEntries(
+  Object.entries(channel).map(([name, id]) => [id, name]),
+);
 const xyz = z.tuple([z.number(), z.number(), z.number()]);
 
-export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
+export function registerSceneTools({
+  library,
+  registerTool,
+  projects,
+}: ToolRegistry) {
   return [
     registerTool(
       "scene_records",
@@ -81,6 +110,131 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
             scale: "positive floats up to 1000",
           },
           coverage,
+        };
+      },
+    ),
+    registerTool(
+      "cutscene_tracks",
+      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second) and the actor and joint that hold it, which replace its own position. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
+      {
+        ...asset,
+        track: index.optional(),
+        times: z.array(index.max(32767)).min(1).max(100).optional(),
+        ...paged,
+      },
+      "read",
+      async (input, catalog) => {
+        const record = catalog.get(input.id);
+        requireThat(record.kind === "script", "Choose a scene script");
+        const stored = JSON.parse(
+          new TextDecoder().decode(await library.read(record.file)),
+        );
+        const cutscene = readCutscene(record, stored);
+        requireThat(
+          (input.times ?? []).every((time) => time <= cutscene.length),
+          `This cutscene ends at ${cutscene.length}`,
+        );
+        const describe = (index: number) => {
+          const track = cutscene.tracks[index];
+          return {
+            track: index,
+            kind: trackKinds[track.kind] ?? track.kind,
+            subject:
+              track.kind === trackKind.camera ? undefined : track.subject,
+            looksAt:
+              track.kind === trackKind.camera
+                ? {
+                    [lookMode.angles]: "its own angles",
+                    [lookMode.track]: "track " + track.target,
+                    [lookMode.actor]: "actor " + (track.target & 255),
+                  }[track.subject]
+                : undefined,
+            used: isPlaced(track),
+            points: track.points.length,
+            values: (stored[3][index] ?? []).length,
+          };
+        };
+        const summary = {
+          asset: record.id,
+          start: cutscene.start,
+          length: cutscene.length,
+          cameras: input.times?.map((time) => ({
+            time,
+            camera: cameraAt(cutscene, liveCamera(cutscene, time), time),
+          })),
+          coverage,
+        };
+        if (input.track === undefined)
+          return {
+            ...summary,
+            shots: shots(cutscene),
+            ...page(
+              cutscene.tracks.map(({ index }) => describe(index)),
+              input.offset,
+              input.limit,
+            ),
+          };
+        const track = cutscene.tracks[input.track];
+        requireThat(track, "Choose one of the script's tracks");
+        const rows = sceneRecords({ catalog }, record.scene),
+          cast = readCast(
+            cutscene,
+            catalog.actors[record.scene],
+            catalog.motions,
+          );
+        const placement = (time: number) => {
+          if (track.kind === trackKind.actor) {
+            const state = actorAt(cast, track.subject, time);
+            if (!state) return null;
+            const { id: _, old, carrier, motion, ...place } = state,
+              { body } = cast.get(track.subject)!.actor;
+            return {
+              shown: body !== null && place.opacity > 0,
+              ...place,
+              ...motion,
+              fadingFrom: old,
+              heldBy: carrier,
+            };
+          }
+          const row = movedRecord(rows, track),
+            last = trackOf(cutscene, track.kind, track.subject);
+          if (!row || !last) return null;
+          return {
+            shown: objectSwitches(cutscene, time).get(track.subject) ?? true,
+            position: row.position,
+            rotation: row.rotation,
+            scale: row.scale,
+            // The game leaves pieces baked into the level where they are.
+            // The game applies the last track of an object that has two.
+            ...objectAt(last, row, time),
+          };
+        };
+        const moves =
+          track.kind === trackKind.actor || track.kind === trackKind.prop;
+        return {
+          ...summary,
+          ...describe(track.index),
+          moves: moves ? movedRecord(rows, track)?.id : undefined,
+          placements: moves
+            ? input.times?.map((time) => ({ time, placement: placement(time) }))
+            : undefined,
+          height: track.height,
+          points: track.points.map(([x, y, z, straight]) => ({
+            position: [x, y, z],
+            curved: straight === 0,
+          })),
+          ...page(
+            (stored[3][track.index] ?? []).map(
+              ([time, channel, value, even]: number[]) => ({
+                time,
+                channel: channels[channel] ?? channel,
+                value,
+                curved: even === 0,
+              }),
+            ),
+            input.offset,
+            input.limit,
+          ),
         };
       },
     ),
