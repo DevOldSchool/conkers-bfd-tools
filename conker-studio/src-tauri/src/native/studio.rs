@@ -411,6 +411,10 @@ impl Studio {
                 Ok(rows) => scenes.extend(rows),
                 Err(error) => issues.push(format!("Scene {index} characters: {error}")),
             }
+            match paths::nodes(rom, index) {
+                Ok(rows) => scenes.extend(rows),
+                Err(error) => issues.push(format!("Scene {index} navigation: {error}")),
+            }
         }
         let mut tables = BTreeMap::new();
         for table in 0..187 {

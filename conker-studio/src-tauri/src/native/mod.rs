@@ -14,6 +14,7 @@ mod animations;
 mod characters;
 mod output;
 mod pack;
+mod paths;
 mod routes;
 mod starts;
 pub use output::Memory;

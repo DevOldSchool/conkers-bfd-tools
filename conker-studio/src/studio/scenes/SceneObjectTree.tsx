@@ -18,6 +18,8 @@ const layerLabels = {
   placement: "Objects",
   character: "Characters",
   laterCharacters: "Characters added later",
+  path: "Character paths",
+  node: "Navigation graph",
   hidden: "Hidden placements",
   spawn: "Spawn points",
   trigger: "Triggers",
@@ -43,12 +45,19 @@ export function SceneObjectTree() {
   ].sort((a, b) => a - b);
   const matching = records.filter(matches),
     characters = matching.filter(isCharacter),
-    rows = matching.filter((row) => !isCharacter(row)),
+    nodes = matching.filter((row) => row.node),
+    rows = matching.filter((row) => !isCharacter(row) && !row.node),
     scripts = sceneScripts(studio, selected.scene).filter(matches),
     later = records.filter(addedLater).length,
     layersShown = Object.keys(layerLabels).filter(
       (layer) => tab.layers[layer],
     ).length;
+  const absent = [
+    !records.some((row) => row.path) && "no character paths",
+    !records.some((row) => row.node) && "no navigation graph",
+  ]
+    .filter(Boolean)
+    .join(" and ");
   const recordRow = (
     row: Asset,
     onClick: (event: MouseEvent<HTMLButtonElement>) => void,
@@ -191,6 +200,20 @@ export function SceneObjectTree() {
           <AssetLink key={row.id} id={row.id} />
         ))}
       </details>
+      {nodes.length > 0 && (
+        <details>
+          <summary>Navigation graph · {nodes.length}</summary>
+          <ExpandableList
+            rows={nodes}
+            render={(row) =>
+              recordRow(row, (event) =>
+                toggleSelection(studio, row.id, event.shiftKey),
+              )
+            }
+          />
+        </details>
+      )}
+      {absent && <p>This scene has {absent}.</p>}
       <h4>Records · {rows.length}</h4>
       <ExpandableList
         pagination={{

@@ -641,6 +641,7 @@ try {
   assert.equal(await scenePixels(), everyone);
   await later.uncheck();
   await sceneFrame();
+  const sceneLayers = await page.evaluate(() => studio.tab.layers);
   // Choosing one from the list moves the camera to it.
   const wholeScene = await sceneFrame();
   await page.getByRole("button", { name: /character:1:6/ }).click();
@@ -648,6 +649,67 @@ try {
   assert.equal(near.id, "character:1:6");
   assert(near.distance < wholeScene.distance / 2);
   await page.evaluate(() => studio.go("character:1:5"));
+  await click("Fit all");
+  await sceneFrame();
+  // Its path shows with it, and everyone's with the layer.
+  await sceneFrame();
+  await page.evaluate(() =>
+    studio.set({ layers: { character: true, laterCharacters: true } }),
+  );
+  await sceneFrame();
+  const paths = page.locator(".workspace-inspector");
+  await paths.getByText("Path · 4", { exact: true }).waitFor();
+  assert.equal(
+    await paths.locator(".path-points tbody tr").first().innerText(),
+    "0\t-1114, 0, -1425\t80",
+  );
+  const withPath = await scenePixels();
+  const allPaths = page.getByLabel("Character paths", { exact: true });
+  await allPaths.check();
+  await sceneFrame();
+  assert.notEqual(await scenePixels(), withPath);
+  await allPaths.uncheck();
+  const unframed = await sceneFrame();
+  await page.getByRole("button", { name: "Frame path" }).click();
+  assert((await sceneFrame()).distance < unframed.distance / 2);
+  // With every layer off, all that a selection can add is its path.
+  const bare = async (id: string) => {
+    await page.evaluate((id) => {
+      studio.go(id);
+      studio.set({ layers: {} });
+    }, id);
+    await sceneFrame();
+    return scenePixels();
+  };
+  assert.notEqual(await bare("character:1:5"), await bare("scene:1"));
+  // A node turns its layer on, and its links lead to its neighbors.
+  await page.evaluate(() => studio.go("node:26:0"));
+  await sceneFrame();
+  const graph = page.getByLabel("Navigation graph", { exact: true });
+  assert(await graph.isChecked());
+  const withGraph = await scenePixels();
+  const inspector = page.locator(".workspace-inspector");
+  await inspector.getByText("Computer player route · 0").waitFor();
+  const neighbor = await page.evaluate(() => {
+    const { neighbors } = studio.catalog.get("node:26:0").node!;
+    return studio.catalog.get("node:26:" + neighbors.find((i) => i !== 255));
+  });
+  await inspector
+    .getByRole("button", { name: neighbor.label, exact: true })
+    .click();
+  assert.equal(await page.evaluate(() => studio.tab.id), neighbor.id);
+  await sceneFrame();
+  assert.notEqual(await scenePixels(), withGraph);
+  await page.evaluate(() => studio.go("node:38:0"));
+  await inspector.getByText(/5 stored links to point 253/).waitFor();
+  await page.evaluate(() => studio.go("scene:5"));
+  await page
+    .getByText("This scene has no character paths and no navigation graph.")
+    .waitFor();
+  await page.evaluate((layers) => {
+    studio.go("character:1:5");
+    studio.set({ layers });
+  }, sceneLayers);
   await click("Fit all");
   await sceneFrame();
   const cast = page.getByLabel("Characters", { exact: true });

@@ -379,6 +379,10 @@ export interface Asset extends AudioInfo, Transform {
   startPair?: number;
   /** The file with the first frame of that animation. */
   startPose?: string;
+  /** Set on a character with a path of its own. */
+  path?: CharacterPath;
+  /** Set on a point of a scene's navigation graph. */
+  node?: NodeFields;
   spinRate: number;
   rippleRadius: number;
   tileOrbit: { rate: number; s: number; t: number };
@@ -455,6 +459,22 @@ export interface SpawnFields {
   unknown14: number;
   unknown16: number;
   unknown1E: number;
+}
+export interface CharacterPath {
+  /** Where its points are in the scene's bank 10 entry. */
+  offset: number;
+  /** X, Y and Z, then a number whose use depends on what reads it. */
+  points: number[][];
+}
+/** The other stored fields of a point in a navigation graph. */
+export interface NodeFields {
+  band: number;
+  id: number;
+  radius: number;
+  /** Positions in the graph, or 255 for none. */
+  neighbors: number[];
+  group: number;
+  trigger: number;
 }
 export interface NativeIndex {
   source: string;

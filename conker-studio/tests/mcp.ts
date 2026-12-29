@@ -252,6 +252,44 @@ try {
     assert.equal(record.events[2].time, 5);
     assert.equal(record.events[2].arg, arg);
   }
+  // One entry has a number in its header that the others lack, and the other
+  // names nodes that it does not hold.
+  const nodes = async (scene: number) =>
+    call("scene_records", { source, scene, kind: "node", limit: 1 });
+  assert.equal((await nodes(26)).total, 141);
+  const nest = await nodes(38);
+  assert.equal(nest.total, 19);
+  assert.deepEqual(nest.results[0].node!.neighbors, [253, 253, 253, 253, 253]);
+  assert.equal((await nodes(0)).total, 0);
+  const { record: point } = await call("asset_inspect", {
+    source,
+    id: "node:38:0",
+  });
+  assert.deepEqual(point.node, nest.results[0].node);
+  const [end] = (
+    await call("scene_records", {
+      source,
+      scene: 26,
+      kind: "node",
+      offset: 140,
+    })
+  ).results;
+  const neighbors = async (id: string) =>
+    (
+      await call("asset_references", { source, id, direction: "outgoing" })
+    ).edges.filter((edge) => edge.role === "Neighbor");
+  // Each node lists its own neighbors, whatever their numbers.
+  assert.deepEqual(
+    (await neighbors(end.id)).map((edge) => edge.to),
+    end
+      .node!.neighbors.filter((index) => index !== 255)
+      .map((index) => "node:26:" + index),
+  );
+  assert(
+    (await neighbors("node:38:0")).every((e) => e.evidence === "unresolved"),
+  );
+  const race = await call("asset_search", { source, query: "race", limit: 1 });
+  assert.notEqual(race.results[0].kind, "node");
   const trigger = (
     await call("scene_records", { source, scene: 1, kind: "trigger" })
   ).results[0];
@@ -300,11 +338,13 @@ try {
   assert.equal(cast.filter((row) => !row.model).length, 25);
   // Twelve others have a model whose table lists no animations.
   assert.equal(cast.filter((row) => row.startPair !== undefined).length, 925);
+  assert.equal(cast.filter((row) => row.path).length, 921);
   const [haystack] = cast.filter(({ scene }) => scene === 1);
   assert.equal(haystack.id, "character:1:5");
   assert.equal(haystack.model, "01-0013-00");
   assert.deepEqual(haystack.position, [315, 0, -1509]);
   assert.equal(haystack.spawn!.id, 6);
+  assert.deepEqual(haystack.path!.points[1], [-1114, 0, -1425, 80]);
   assert.deepEqual(haystack.editable, []);
   // The armed hive keeps its rockets folded until a later animation. The beetle's
   // behavior first tests a number that is 0 when it starts.

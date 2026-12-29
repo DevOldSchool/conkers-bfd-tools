@@ -174,9 +174,11 @@ fn height_offset(defaults: &[u8]) -> Result<i16> {
 pub(super) fn characters(rom: &[u8], scene: usize, out: &mut Studio) -> Result<Vec<Value>> {
     let first = if MULTIPLAYER.contains(&scene) { 16 } else { 5 };
     let data = asset(rom, 14, scene)?;
+    let paths = paths::paths(rom, scene, data.len() / STRIDE)?;
     data.chunks(STRIDE)
+        .zip(paths)
         .enumerate()
-        .map(|(index, bytes)| {
+        .map(|(index, (bytes, path))| {
             let spawn = Spawn::read(bytes)?;
             let offset = if spawn.character == NO_MODEL {
                 0
@@ -196,6 +198,9 @@ pub(super) fn characters(rom: &[u8], scene: usize, out: &mut Studio) -> Result<V
                 "modelOffsetY": offset,
                 "spawn": spawn,
             });
+            if let Some(path) = path {
+                row["path"] = json!(path);
+            }
             if let Some(model) = spawn.model() {
                 row["model"] = json!(model);
                 let character = usize::from(spawn.character);

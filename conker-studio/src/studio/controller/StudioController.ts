@@ -173,6 +173,7 @@ export class StudioController {
   audition?: string | null;
   sceneReady?: Promise<unknown>;
   frameScene?: (() => void) | null;
+  framePath?: (() => void) | null;
   grant?: { path?: string; project?: string; scopes: string[] } | null;
   agentLog: string[] = [];
   agentSettings!: (scopes: string[] | null) => Promise<void>;

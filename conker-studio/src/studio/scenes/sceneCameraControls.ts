@@ -244,6 +244,18 @@ export function attachSceneCameraControls({
     const visible = root.children.filter((object) => object.visible);
     const isTrigger = (object: THREE.Object3D) =>
       controller.catalog.records.get(object.userData.id)?.kind === "trigger";
+    // Nodes show through what covers them, so a click finds them first.
+    const nodes = ray.intersectObjects(
+      visible.filter(
+        (object) => controller.catalog.records.get(object.userData.id)?.node,
+      ),
+    );
+    if (nodes.length)
+      return toggleSelection(
+        controller,
+        nodes[0].object.userData.id,
+        event.shiftKey,
+      );
     const hit = ray
       .intersectObjects(
         visible.filter((object) => !isTrigger(object)),

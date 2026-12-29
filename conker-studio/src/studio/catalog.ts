@@ -13,6 +13,7 @@ import { schedule } from "./audio/sequence.ts";
 import { indexDialogue } from "./audio/dialogue.ts";
 import { isDraft, draftRecord } from "./scenes/placements.ts";
 import { PackStack } from "./layers.ts";
+import { describeUse, neighborNodes, nodeUse } from "./scenes/navigation.ts";
 import { characterLabel } from "./scenes/characters.ts";
 import { motionInfo } from "../models/animationNames.ts";
 
@@ -500,6 +501,12 @@ export function createCatalog(
       link(row.id, "model:" + model, "Model");
     }
   }
+  const nodeGroups = new Map(
+    index.scenes.map(({ kind, scene, index, node }) => [
+      `${kind}:${scene}:${index}`,
+      node?.group,
+    ]),
+  );
   for (const record of index.scenes) {
     const id = record.kind + ":" + record.scene + ":" + record.index;
     const model = record.model ? records.get("model:" + record.model) : null;
@@ -511,9 +518,11 @@ export function createCatalog(
             ? "Sprite slot"
             : record.kind === "sphere"
               ? "Look-at point"
-              : record.spawn
-                ? characterLabel(record.spawn)
-                : cap(record.kind))) +
+              : record.node
+                ? describeUse(nodeUse(record, (id) => nodeGroups.get(id))).label
+                : record.spawn
+                  ? characterLabel(record.spawn)
+                  : cap(record.kind))) +
       " · " +
       record.index;
     add(
@@ -553,6 +562,13 @@ export function createCatalog(
             "Member · " + type,
           );
       }
+    for (const neighbor of neighborNodes(record))
+      link(
+        id,
+        neighbor.id,
+        "Neighbor",
+        nodeGroups.has(neighbor.id) ? "decoded" : "unresolved",
+      );
     if (record.kind === "spriteSlot") {
       const frame = textureId("sprite-" + record.sprite + "-0-RGBA16");
       if (records.has(frame)) link(id, frame, "Stored sprite choice");
@@ -723,7 +739,8 @@ export function createCatalog(
     );
     return record;
   }
-  // IDs and hashes hold short terms by chance, so names come first.
+  // IDs and hashes hold short terms by chance, so names come first. Nodes share
+  // a few common names, so they follow the others that match as well.
   function namedFirst(matches: Asset[], terms: string[]) {
     const ranked: [Asset[], Asset[], Asset[]] = [[], [], []];
     for (const row of matches) {
@@ -736,7 +753,8 @@ export function createCatalog(
           : 2;
       ranked[rank].push(row);
     }
-    return ranked.flat();
+    const isNode = (row: Asset) => Number(row.kind === "node");
+    return ranked.flatMap((rows) => rows.sort((a, b) => isNode(a) - isNode(b)));
   }
   function search({
     query = "",

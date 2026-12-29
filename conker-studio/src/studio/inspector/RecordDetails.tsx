@@ -1,14 +1,20 @@
-import type { SpawnFields } from "../types.ts";
+import type { NodeFields, SpawnFields } from "../types.ts";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 
 export function RecordDetails({
-  record: { spawn = {}, ...record },
+  record: { spawn = {}, node = {}, ...record },
 }: {
-  record: object & { spawn?: SpawnFields | object };
+  record: object & {
+    spawn?: SpawnFields | object;
+    node?: NodeFields | object;
+  };
 }) {
-  // A character keeps its other stored fields together, under its own ID.
-  const stored = Object.entries(spawn).map(
-    ([key, value]) => ["spawn." + key, value] as const,
+  // These keep their other stored fields together, under an ID of their own.
+  const stored = Object.entries({ spawn, node }).flatMap(([group, fields]) =>
+    Object.entries(fields).map(([key, value]): [string, unknown] => [
+      group + "." + key,
+      value,
+    ]),
   );
   return (
     <div>

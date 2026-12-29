@@ -146,6 +146,12 @@ export function outlineDistance(
 export function disposeSceneResources(scene: THREE.Object3D) {
   const disposed = new Set<{ dispose(): void }>();
   scene.traverse((object) => {
+    if (object instanceof THREE.Sprite) {
+      // Every sprite shares one geometry, so only its picture is its own.
+      object.material.map?.dispose();
+      object.material.dispose();
+      return;
+    }
     if (!(object instanceof THREE.Mesh || object instanceof THREE.Line)) return;
     const materials: THREE.Material[] = Array.isArray(object.material)
       ? object.material

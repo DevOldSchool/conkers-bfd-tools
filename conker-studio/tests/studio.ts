@@ -46,6 +46,12 @@ import {
 } from "../src/studio/scenes/sceneGeometry.ts";
 import { animationClip } from "../src/models/animationNames.ts";
 import { attachmentModels } from "../src/studio/scripts/valueNames.ts";
+import { characterPath } from "../src/studio/scenes/characterPaths.ts";
+import {
+  neighborNodes,
+  nodeUse,
+  triggerText,
+} from "../src/studio/scenes/navigation.ts";
 import { offAtStart } from "../src/studio/scenes/sceneRecords.ts";
 import {
   triggerDimensions,
@@ -1105,6 +1111,58 @@ assert.deepEqual(attachmentModels(0), []);
   assert.equal(fields["Sight range"], "No limit");
   assert.equal(fields["Default reaction distance"], "400 units");
   assert.equal(fields.Scale, "0.5 × 0.25");
+}
+// The first stored point of a path is the area a character reacts in.
+{
+  const points = [
+    [1, 2, 3, 130],
+    [4, 5, 6, 0],
+    [7, 8, 9, 2],
+  ];
+  const path = { offset: 0, points };
+  assert.deepEqual(characterPath({ path, spawn: spawn() }), {
+    flow: false,
+    area: { center: [1, 2, 3], radius: 1040 },
+    points: points.slice(1),
+  });
+  const current = characterPath({ path, spawn: spawn({ character: 255 }) })!;
+  assert(current.flow && !current.area);
+  assert.equal(current.points.length, 3);
+  assert.equal(characterPath({ spawn: spawn() }), null);
+}
+{
+  const node = (
+    scene: number,
+    group: number,
+    neighbors: number[] = [],
+    trigger = 0,
+    band = 0,
+  ) => ({
+    scene,
+    node: { band, id: 0, radius: 20, neighbors, group, trigger },
+  });
+  assert.deepEqual(neighborNodes(node(38, 2, [253, 1, 255])), [
+    { index: 253, id: "node:38:253" },
+    { index: 1, id: "node:38:1" },
+  ]);
+  const use = (row: ReturnType<typeof node>, neighbor?: number) =>
+    nodeUse(row, () => neighbor);
+  // One group does different jobs in different scenes.
+  assert.equal(use(node(26, 0)), "bots");
+  assert.equal(use(node(50, 0)), "track");
+  assert.equal(use(node(29, 0)), "menuCamera");
+  assert.equal(use(node(42, 0)), "unknown");
+  assert.equal(use(node(26, 1)), "sight");
+  assert.equal(use(node(50, 1)), "unknown");
+  assert.equal(use(node(51, 4, [1]), 0), "farTrack");
+  assert.equal(use(node(51, 4, [1]), 6), "cameraTarget");
+  assert.equal(use(node(11, 7)), "rail");
+  assert.equal(use(node(2, 7)), "unknown");
+  assert.equal(use(node(60, 7, [], 0, 1)), "unknown");
+  assert.equal(triggerText("bots", 26, 20), null);
+  assert.match(triggerText("track", 50, 5)!, /jump\.$/);
+  assert.match(triggerText("track", 50, 7)!, /^Not used/);
+  assert.match(triggerText("track", 51, 7)!, /reversed race\.$/);
 }
 // A character links to its scene, its model and the table it shares.
 {

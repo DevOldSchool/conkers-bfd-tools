@@ -28,8 +28,27 @@ import {
   createSceneMarker,
   disposeSceneResources,
 } from "./sceneGeometry.ts";
-import { characterShown, drawnPosition, shapeKey } from "./characters.ts";
+import {
+  addedLater,
+  characterShown,
+  drawnPosition,
+  shapeKey,
+} from "./characters.ts";
+import { characterPath } from "./characterPaths.ts";
+import { neighborNodes, nodeUse } from "./navigation.ts";
+import {
+  areaCircle,
+  graphLines,
+  nodeColor,
+  nodeMarker,
+  nodeScale,
+  pathLine,
+  pointNumber,
+} from "./scenePaths.ts";
 import { attachSceneCameraControls } from "./sceneCameraControls.ts";
+
+/** Leaves some of the scene around a framed node. */
+const NODE_MARGIN = 100;
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
@@ -69,6 +88,7 @@ export function createSceneRenderer(
     entries = new Map<string, THREE.Object3D>(),
     templates = new Map<string, THREE.Group>();
   const pickups = new Map<string, THREE.Mesh>();
+  const nodeMarkers = new Map<string, ReturnType<typeof nodeMarker>>();
   const collisionMeshes = new Map<string, THREE.Mesh>();
   const surfaceParts = new Map<string, Part[]>();
   const surfaceTemplates = new Map<string, THREE.Mesh>();
@@ -153,8 +173,9 @@ export function createSceneRenderer(
     await Promise.all(updates);
     draw();
   }
-  const selected = new THREE.Group();
-  scene.add(selected);
+  const selected = new THREE.Group(),
+    paths = new THREE.Group();
+  scene.add(selected, paths);
   const handles = new TransformControls(camera, canvas);
   handles.setSize(0.72);
   scene.add(handles.getHelper());
@@ -252,6 +273,11 @@ export function createSceneRenderer(
         0,
         Math.round(pivot.z / step) * step,
       );
+      if (tab.layers.node)
+        for (const marker of nodeMarkers.values())
+          marker.scale.setScalar(
+            nodeScale(camera.position.distanceTo(marker.position)),
+          );
       renderer.render(scene, camera);
     });
   }
@@ -351,7 +377,10 @@ export function createSceneRenderer(
           sceneObject.material.visible = ids.includes(id);
       }
       if (row.kind === "sphere") sceneObject.scale.setScalar(row.radius);
-      if (ids.includes(id) && sceneObject.visible) {
+      const marker = nodeMarkers.get(id);
+      marker?.material.color.set(nodeColor(useOf(source), ids.includes(id)));
+      // A node changes size with the view, so its color marks it, not a box.
+      if (ids.includes(id) && sceneObject.visible && !marker) {
         const box = new THREE.BoxHelper(
           sceneObject,
           id === tab.id ? 0xffa057 : 0x6ab9ff,
@@ -383,19 +412,70 @@ export function createSceneRenderer(
         }
       }
     }
+    drawPaths(ids);
     draw();
+  }
+  /** The path of each selected character shows even while the layer is off. */
+  function drawPaths(ids: string[]) {
+    disposeSceneResources(paths);
+    paths.clear();
+    if (tab.previewModel) return;
+    for (const row of rows) {
+      const path = characterPath(row);
+      if (!path) continue;
+      const active = ids.includes(row.id),
+        hidden = addedLater(row) && !tab.layers.laterCharacters;
+      if (!active && (!tab.layers.path || hidden)) continue;
+      paths.add(pathLine(path.points, active));
+      if (row.id !== tab.id) continue;
+      if (path.area?.radius)
+        paths.add(areaCircle(path.area.center, path.area.radius));
+      path.points.forEach((point, i) => paths.add(pointNumber(i, point)));
+    }
+    const nodes = rows.filter((row) => row.node);
+    if (tab.layers.node)
+      for (const line of graphLines(nodes, ids, useOf)) paths.add(line);
+  }
+  const useOf = (row: Asset) =>
+    nodeUse(row, (id) => studio.catalog.records.get(id)?.node?.group);
+  /** Moves the camera to the selected character and its whole path. */
+  function fitPath() {
+    const target = entries.get(tab.id),
+      path = characterPath(studio.catalog.get(tab.id));
+    if (!path) return;
+    const bounds = new THREE.Box3();
+    if (target) bounds.expandByObject(target);
+    for (const [x, y, z] of path.points)
+      bounds.expandByPoint(new THREE.Vector3(x, y, z));
+    fitBounds(bounds);
+  }
+  /** Moves the camera to the selected node and the ones it leads to. */
+  function fitNode() {
+    const row = studio.catalog.get(tab.id),
+      bounds = new THREE.Box3();
+    for (const id of [row.id, ...neighborNodes(row).map(({ id }) => id)]) {
+      const position = studio.catalog.records.get(id)?.position;
+      if (position) bounds.expandByPoint(new THREE.Vector3(...position));
+    }
+    fitBounds(bounds.expandByScalar(NODE_MARGIN));
   }
   function fit(all: boolean) {
     const target = all ? null : entries.get(tab.id);
     const bounds = new THREE.Box3();
+    if (!all && nodeMarkers.has(tab.id)) return fitNode();
     // Hidden layers, such as large trigger zones, must not push the camera out.
-    // Nor may characters that wait far away from the level.
+    // Nor may characters that wait far away from the level, or nodes, whose size
+    // depends on the view.
     const shown = root.children.filter((object) => object.visible),
-      level = shown.filter(
-        ({ userData }) => !studio.catalog.records.get(userData.id)?.spawn,
-      );
+      level = shown.filter(({ userData }) => {
+        const row = studio.catalog.records.get(userData.id);
+        return !row?.spawn && !row?.node;
+      });
     const framed = target ? [target] : level.length ? level : shown;
     for (const object of framed) bounds.expandByObject(object);
+    fitBounds(bounds);
+  }
+  function fitBounds(bounds: THREE.Box3) {
     if (bounds.isEmpty()) return;
     tab.center = bounds.getCenter(new THREE.Vector3()).toArray();
     tab.distance = Math.max(
@@ -529,7 +609,9 @@ export function createSceneRenderer(
       } else
         sceneObject = row.model
           ? templates.get(shapeKey(row))?.clone()
-          : createSceneMarker(row);
+          : row.node
+            ? nodeMarker(useOf(row))
+            : createSceneMarker(row);
       if (!sceneObject && radius !== null) {
         sceneObject = new THREE.Group();
       }
@@ -587,6 +669,8 @@ export function createSceneRenderer(
           },
         });
       });
+      if (row.node)
+        nodeMarkers.set(row.id, sceneObject as ReturnType<typeof nodeMarker>);
       entries.set(row.id, sceneObject);
       root.add(sceneObject);
     }
@@ -606,6 +690,7 @@ export function createSceneRenderer(
   return {
     ready,
     fit,
+    fitPath,
     sync,
     refresh,
     zoom: controls.zoom,

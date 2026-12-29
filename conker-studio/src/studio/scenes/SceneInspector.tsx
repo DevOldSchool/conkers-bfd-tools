@@ -7,6 +7,7 @@ import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { triggerKindName } from "./triggerKinds.ts";
 import { triggerShape, volumeBounds } from "./volumes.ts";
 import { CharacterDetails } from "./CharacterDetails.tsx";
+import { NodeDetails } from "./NodeDetails.tsx";
 import { DraftTools } from "./DraftTools.tsx";
 import { SelectionTools } from "./SelectionTools.tsx";
 import { transformChanges } from "./sceneEdit.ts";
@@ -53,6 +54,7 @@ export function SceneInspector() {
         </AssetLink>
       </>
     );
+  const viewOnly = !!row.spawn || !!row.node;
   const bounds = volumeBounds({ ...row, ...(tab.original ? {} : edits) });
   return (
     <>
@@ -61,7 +63,7 @@ export function SceneInspector() {
       </h4>
       <h2>{row.label}</h2>
       <PropertyRow label="Mode">
-        {row.spawn ? "View only" : enabled ? "Edit" : "Inspect · Locked"}
+        {viewOnly ? "View only" : enabled ? "Edit" : "Inspect · Locked"}
       </PropertyRow>
       {row.drawEnabled === false && (
         <p>
@@ -101,7 +103,8 @@ export function SceneInspector() {
           {row.collisionIncluded ? "Included" : "Excluded"}
         </PropertyRow>
       )}
-      {!row.spawn && <SelectionTools />}
+      {!viewOnly && <SelectionTools />}
+      {row.node && <NodeDetails key={row.id} row={row} />}
       {row.spawn && <CharacterDetails row={row} />}
       {row.kind === "draft" && <DraftTools row={row} enabled={!!enabled} />}
       {row.bank && (
@@ -139,7 +142,7 @@ export function SceneInspector() {
             <h4>
               {key} {key === "rotation" || key === "angles" ? "· degrees" : ""}
             </h4>
-            {selection(tab).length > 1 && !row.spawn && (
+            {selection(tab).length > 1 && !viewOnly && (
               <small>
                 {
                   selection(tab).filter(

@@ -12,6 +12,7 @@ import {
   isMenuSlot,
   presence,
 } from "./characters.ts";
+import { PathDetails } from "./PathDetails.tsx";
 import { selection } from "./placements.ts";
 
 const MAX_COMPARED = 3;
@@ -127,6 +128,7 @@ export function CharacterDetails({ row }: { row: Asset }) {
       {spawn.attachmentSet > 0 && (
         <small>Attached parts are not drawn in the scene.</small>
       )}
+      <PathDetails row={row} />
     </>
   );
 }

@@ -28,6 +28,9 @@ export function createWorkspaceNavigation(studio: StudioController) {
       character: true,
       // Half the scenes with characters have no others.
       laterCharacters: true,
+      // A selected character's path always shows.
+      path: false,
+      node: false,
       hidden: false,
       // Trigger volumes cover most of a scene.
       trigger: false,

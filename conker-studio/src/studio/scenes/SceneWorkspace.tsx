@@ -72,8 +72,12 @@ export function SceneWorkspace() {
       await studio.sceneReady;
       renderer.current?.fit(false);
     };
+    studio.framePath = async () => {
+      await studio.sceneReady;
+      renderer.current?.fitPath();
+    };
     return () => {
-      studio.frameScene = null;
+      studio.frameScene = studio.framePath = null;
       studio.sceneReady = undefined;
       renderer.current?.close();
     };

@@ -13,7 +13,7 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
   return [
     registerTool(
       "scene_records",
-      "List placements, characters and volumes by scene, kind and inclusive world position. A row of kind character has its stored spawn record in spawn, and its index is the number a script passes to actor(). Characters with spawn.inactive 1 are added after the scene loads, usually by a script or cutscene. Pass a project revision to include pending edits.",
+      "List placements, characters and volumes by scene, kind and inclusive world position. A row of kind character has its stored spawn record in spawn, and its index is the number a script passes to actor(). Characters with spawn.inactive 1 are added after the scene loads, usually by a script or cutscene. A character's path has points of X, Y, Z and a value. The first is the middle of the area it reacts in, with a radius of 8 times its value (0 for no limit). Scripts count the points after it from 0. If spawn.character is 255, the path is a plain line without an area. A row of kind node is a point of the navigation graph. Its neighbors are positions in the graph, and 255 means none. Pass a project revision to include pending edits.",
       {
         source: text,
         scene: index.max(68),
@@ -53,6 +53,8 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
             spawn: record.spawn,
             startAnimation: record.startAnimation,
             startPair: record.startPair,
+            path: record.path,
+            node: record.node,
             bounds: volumeBounds({ ...record, ...project?.edits[record.id] }),
             modified: !!project?.edits[record.id],
             editable: sceneFields(record),
