@@ -13,12 +13,17 @@ import { schedule } from "./audio/sequence.ts";
 import { indexDialogue } from "./audio/dialogue.ts";
 import { isDraft, draftRecord } from "./scenes/placements.ts";
 import { PackStack } from "./layers.ts";
+import { characterLabel } from "./scenes/characters.ts";
 import { motionInfo } from "../models/animationNames.ts";
 
 // Descriptive listening labels from the MIT US decomp audio sequence map.
 import sequenceNames from "./audio/sequenceNames.json" with { type: "json" };
 // Event names from the same decomp. Its source is a list in the debug build.
-import { loadBehaviors } from "./scripts/behaviorNames.ts";
+import {
+  behaviorTable,
+  loadBehaviors,
+  startingBehavior,
+} from "./scripts/behaviorNames.ts";
 import { valueNames } from "./scripts/valueNames.ts";
 import { loadProgram } from "./scripts/eventProgram.ts";
 import eventNames from "./scripts/eventNames.json" with { type: "json" };
@@ -506,12 +511,20 @@ export function createCatalog(
             ? "Sprite slot"
             : record.kind === "sphere"
               ? "Look-at point"
-              : cap(record.kind))) +
+              : record.spawn
+                ? characterLabel(record.spawn)
+                : cap(record.kind))) +
       " · " +
       record.index;
     add(
       { ...record, id, space: 3, label },
-      sceneName(record.scene) + " " + (record.model || ""),
+      [
+        sceneName(record.scene),
+        record.model,
+        record.spawn && "actor " + record.index,
+      ]
+        .filter(Boolean)
+        .join(" "),
     );
     link("scene:" + record.scene, id, "Contains");
     if (record.model)
@@ -621,6 +634,11 @@ export function createCatalog(
           }
         }
       }
+  }
+  for (const { id, spawn } of records.values()) {
+    if (!spawn?.behavior) continue;
+    const table = "behavior:" + behaviorTable(spawn.character);
+    if (records.has(table)) link(id, table, "Behaviors");
   }
   const seen = new Set<string>();
   for (const record of records.values())
@@ -789,6 +807,13 @@ export function createCatalog(
     const scene = { records, actors: index.actors };
     return valueNames(scene, row, await loadBehaviors(scene, row, read));
   }
+  /** What a scene's character does first. */
+  async function startingBehaviorFor(id: string) {
+    const { spawn } = get(id);
+    requireThat(spawn, "Expected a character");
+    requireThat(read, "This catalog cannot read scripts");
+    return startingBehavior(records, spawn, read);
+  }
   const catalog = {
     source: index.source,
     levelFaces: index.level_faces ?? {},
@@ -808,6 +833,7 @@ export function createCatalog(
     audioSource,
     program,
     valueNames: valueNamesFor,
+    startingBehavior: startingBehaviorFor,
     instruments,
     data,
   };

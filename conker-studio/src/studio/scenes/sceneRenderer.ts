@@ -28,6 +28,7 @@ import {
   createSceneMarker,
   disposeSceneResources,
 } from "./sceneGeometry.ts";
+import { characterShown, drawnPosition, shapeKey } from "./characters.ts";
 import { attachSceneCameraControls } from "./sceneCameraControls.ts";
 
 export function createSceneRenderer(
@@ -294,11 +295,15 @@ export function createSceneRenderer(
       sceneObject.visible =
         (row.kind === "trigger"
           ? triggerShown(row, tab, ids)
-          : row.kind === "preview" || !!tab.layers[row.kind]) &&
+          : row.kind === "character"
+            ? characterShown(row, tab, ids)
+            : row.kind === "preview" || !!tab.layers[row.kind]) &&
         !(row.kind === "initial" && row.index === 3) &&
         !(tab.original && row.kind === "draft") &&
         (row.drawEnabled !== false || !!tab.layers.hidden || ids.includes(id));
-      sceneObject.position.fromArray(row.position);
+      sceneObject.position.fromArray(
+        row.spawn ? drawnPosition(row) : row.position,
+      );
       if (row.rotation)
         sceneObject.rotation.set(
           radians(row.rotation[0]),
@@ -308,7 +313,9 @@ export function createSceneRenderer(
         );
       if (row.spinRate)
         sceneObject.userData.baseRotation = sceneObject.rotation.clone();
-      if (row.scale) sceneObject.scale.fromArray(placementScale(row));
+      // A marker for a character without a body keeps its own size.
+      if (row.scale && !(row.spawn && !row.model))
+        sceneObject.scale.fromArray(placementScale(row));
       const pickup = pickups.get(id);
       if (pickup) {
         pickup.position.copy(sceneObject.position);
@@ -382,8 +389,13 @@ export function createSceneRenderer(
     const target = all ? null : entries.get(tab.id);
     const bounds = new THREE.Box3();
     // Hidden layers, such as large trigger zones, must not push the camera out.
-    for (const object of target ? [target] : root.children)
-      if (target || object.visible) bounds.expandByObject(object);
+    // Nor may characters that wait far away from the level.
+    const shown = root.children.filter((object) => object.visible),
+      level = shown.filter(
+        ({ userData }) => !studio.catalog.records.get(userData.id)?.spawn,
+      );
+    const framed = target ? [target] : level.length ? level : shown;
+    for (const object of framed) bounds.expandByObject(object);
     if (bounds.isEmpty()) return;
     tab.center = bounds.getCenter(new THREE.Vector3()).toArray();
     tab.distance = Math.max(
@@ -393,32 +405,31 @@ export function createSceneRenderer(
     draw();
   }
   async function prepare() {
-    const models = tab.previewModel
-      ? [tab.previewModel]
-      : [
-          ...new Set(
-            rows.flatMap((row) =>
-              row.kind === "draft"
-                ? row.members.map((member) => member.model)
-                : row.model
-                  ? [row.model]
-                  : [],
-            ),
-          ),
-        ];
-    for (let i = 0; i < models.length && !closed; i += 5) {
+    const shapes = new Map<string, { model: string; pose?: string }>();
+    if (tab.previewModel)
+      shapes.set(tab.previewModel, { model: tab.previewModel });
+    else
+      for (const row of rows) {
+        if (row.kind === "draft")
+          for (const { model } of row.members) shapes.set(model, { model });
+        else if (row.model)
+          shapes.set(shapeKey(row), { model: row.model, pose: row.startPose });
+      }
+    const wanted = [...shapes];
+    for (let i = 0; i < wanted.length && !closed; i += 5) {
       // Allocate in stable source order even when cache reads complete out of order.
       const batch = await Promise.all(
-        models.slice(i, i + 5).map((key) =>
-          studio.catalog.data.items[key]
+        wanted.slice(i, i + 5).map(([, { model }]) =>
+          studio.catalog.data.items[model]
             ? modelViewer()
-                .mesh(key)
+                .mesh(model)
                 .catch(() => null)
             : null,
         ),
       );
       if (closed) return;
-      for (const model of batch) {
+      for (const [offset, model] of batch.entries()) {
+        const [shape, { pose }] = wanted[i + offset];
         if (!model) {
           missing++;
           continue;
@@ -427,10 +438,12 @@ export function createSceneRenderer(
         const source =
           tab.surface === "Project" ? studio.modelFor(model) : model;
         const parts = source.joints?.length
-          ? modelViewer()
-              .bind(source)
-              .map(({ part, points }) => ({ ...part, vertices: points }))
+          ? (pose === undefined
+              ? modelViewer().bind(source)
+              : await modelViewer().startPose(source, pose)
+            ).map(({ part, points }) => ({ ...part, vertices: points }))
           : source.parts;
+        if (closed) return;
         if (!tab.previewModel) {
           surfaceParts.set(model.id, model.parts);
         }
@@ -473,7 +486,7 @@ export function createSceneRenderer(
           }
           group.add(mesh);
         }
-        templates.set(model.id, group);
+        templates.set(shape, group);
       }
     }
     await loadSequences(
@@ -515,7 +528,7 @@ export function createSceneRenderer(
           );
       } else
         sceneObject = row.model
-          ? templates.get(row.model)?.clone()
+          ? templates.get(shapeKey(row))?.clone()
           : createSceneMarker(row);
       if (!sceneObject && radius !== null) {
         sceneObject = new THREE.Group();

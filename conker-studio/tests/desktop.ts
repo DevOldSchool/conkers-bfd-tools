@@ -19,6 +19,7 @@ import {
 } from "../src/studio/pack/pack.ts";
 
 import type { TextureEdit } from "../src/studio/types.ts";
+import { behaviorTable } from "../src/studio/scripts/behaviorNames.ts";
 import { overrideKeys } from "../src/studio/textures/textureKeys.ts";
 import { chromium } from "playwright";
 import { closeStudio, createStudioPage, origin } from "./studioPage.ts";
@@ -64,6 +65,14 @@ try {
     assert(center && distance != null, "Missing scene camera");
     return { ...frame, center, distance };
   };
+  // The behaviors an actor accepts come from the same table as its motions.
+  const routes = catalog.list.filter(
+    (row) =>
+      row.kind === "route" && row.model.startsWith("01-") && row.table != null,
+  );
+  assert(routes.length > 1000);
+  for (const { id, model, table } of routes)
+    assert.equal(behaviorTable(Number(model.slice(3, 7))), table, id);
   await page.goto(origin);
   await page.locator(".workspace-rail").waitFor();
   assert.equal(
@@ -614,6 +623,114 @@ try {
     Number(await angle.getAttribute("title")),
     await page.evaluate(() => studio.row?.angles[1]),
   );
+  // Characters that the game adds later show until they are hidden, and a
+  // selected one always shows.
+  await page.evaluate(() => studio.go("character:1:5"));
+  await click("Fit all");
+  await sceneFrame();
+  const everyone = await scenePixels();
+  const later = page.getByLabel("Characters added later", { exact: true });
+  assert(await later.isChecked());
+  await click("Hide characters added later · 21");
+  await sceneFrame();
+  assert(!(await later.isChecked()));
+  const selectedOnly = await scenePixels();
+  assert.notEqual(selectedOnly, everyone);
+  await click("Show characters added later · 21");
+  await sceneFrame();
+  assert.equal(await scenePixels(), everyone);
+  await later.uncheck();
+  await sceneFrame();
+  // Choosing one from the list moves the camera to it.
+  const wholeScene = await sceneFrame();
+  await page.getByRole("button", { name: /character:1:6/ }).click();
+  const near = await sceneFrame();
+  assert.equal(near.id, "character:1:6");
+  assert(near.distance < wholeScene.distance / 2);
+  await page.evaluate(() => studio.go("character:1:5"));
+  await click("Fit all");
+  await sceneFrame();
+  const cast = page.getByLabel("Characters", { exact: true });
+  await cast.uncheck();
+  await sceneFrame();
+  assert.notEqual(await scenePixels(), selectedOnly);
+  await cast.check();
+  await page.evaluate(() => studio.set({ edit: true }));
+  const details = page.locator(".workspace-inspector");
+  await details.getByText("View only", { exact: true }).waitFor();
+  assert.equal(await details.locator("input").count(), 0);
+  await page.evaluate(() =>
+    studio.set({
+      edit: false,
+      selection: ["character:1:5", "character:1:6"],
+    }),
+  );
+  await details.locator(".character-fields thead").waitFor();
+  assert.equal(
+    await details.locator(".character-fields tbody tr").first().innerText(),
+    "Actor number\t5\t6",
+  );
+  await details.getByRole("button", { name: "Clear selection · 2" }).click();
+  await details.getByText(/^Shift-click another character/).waitFor();
+  // Its other fields stay in reach where only raw values are listed.
+  await click("Metadata");
+  await details.getByText("spawn.sightRange", { exact: true }).waitFor();
+  await click("Properties");
+  // The queen's archive holds one animation. Mr. Barrel's start is a still pose.
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const moved = async (key: string, file: string) => {
+        const model = await window.modelDesk.mesh(key);
+        const points = (groups: { points: number[][] }[]) =>
+          JSON.stringify(groups.map((group) => group.points));
+        return (
+          points(await window.modelDesk.startPose(model, file)) !==
+          points(window.modelDesk.bind(model))
+        );
+      };
+      return [
+        await moved("01-0035-00", "pose-35-5.json"),
+        await moved("01-0007-00", "pose-7-0.json"),
+        await moved("01-0127-00", "pose-127-1.json"),
+      ];
+    }),
+    [true, true, true],
+  );
+  // The scene draws that pose, so without it the picture changes. Other layers
+  // are off because the water moves.
+  const layers = await page.evaluate(() => studio.tab.layers);
+  const hive = async () => {
+    // Another scene in between makes the page build this one again.
+    await page.evaluate(() => studio.go("scene:1"));
+    await waitForScene();
+    await page.evaluate(() => studio.go("character:6:11"));
+    await waitForScene();
+    await page.evaluate(async () => {
+      studio.set({ layers: { character: true } });
+      await studio.sceneReady;
+      await studio.frameScene!();
+    });
+    await sceneFrame();
+    return scenePixels();
+  };
+  const posed = await hive();
+  assert.equal(await hive(), posed);
+  await page.evaluate(() => {
+    const desk = window.modelDesk as typeof window.modelDesk & {
+      realPose?: typeof window.modelDesk.startPose;
+    };
+    desk.realPose = desk.startPose;
+    desk.startPose = async (model) => desk.bind(model);
+  });
+  assert.notEqual(await hive(), posed);
+  await page.evaluate(() => {
+    const desk = window.modelDesk as typeof window.modelDesk & {
+      realPose?: typeof window.modelDesk.startPose;
+    };
+    desk.startPose = desk.realPose!;
+  });
+  await page.evaluate((layers) => studio.set({ layers }), layers);
+  await page.evaluate(() => studio.set({ selection: [] }));
   await page.evaluate(() => studio.go("placement:1:0"));
   let stationary = await sceneFrame();
   const viewport = page.getByLabel("Scene viewport");

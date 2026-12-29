@@ -25,6 +25,9 @@ export function createWorkspaceNavigation(studio: StudioController) {
       initial: true,
       scenery: true,
       placement: true,
+      character: true,
+      // Half the scenes with characters have no others.
+      laterCharacters: true,
       hidden: false,
       // Trigger volumes cover most of a scene.
       trigger: false,

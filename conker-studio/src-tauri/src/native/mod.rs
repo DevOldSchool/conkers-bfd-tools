@@ -11,9 +11,11 @@ use std::{
     path::Path,
 };
 mod animations;
+mod characters;
 mod output;
 mod pack;
 mod routes;
+mod starts;
 pub use output::Memory;
 use output::Output;
 pub(super) use routes::shared_table;

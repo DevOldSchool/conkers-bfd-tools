@@ -369,6 +369,16 @@ export interface Asset extends AudioInfo, Transform {
   callbacks: string[];
   drawEnabled: boolean;
   collisionIncluded: boolean;
+  /** Set on a scene's characters. */
+  spawn?: SpawnFields;
+  /** How far a character is drawn above its position, before scale. */
+  modelOffsetY: number;
+  /** The animation a character starts with, by its number in scripts. */
+  startAnimation?: number;
+  /** Where that animation is in its bank 02 archive. */
+  startPair?: number;
+  /** The file with the first frame of that animation. */
+  startPose?: string;
   spinRate: number;
   rippleRadius: number;
   tileOrbit: { rate: number; s: number; t: number };
@@ -409,6 +419,42 @@ export interface SpawnedActor {
   character: number | null;
   /** What a script passes to spawn it. 0 when the game picks one. */
   id: number;
+}
+/** The other stored fields of a character's spawn record. */
+export interface SpawnFields {
+  spawnFlags: number;
+  /** 1 keeps the loader from adding the character. */
+  inactive: number;
+  state: number;
+  /** The bank 01 model number, or 255 for none. */
+  character: number;
+  /** 256 units make one turn. */
+  heading: number;
+  /** The behavior it starts with, in its character's own table. */
+  behavior: number;
+  /** The low four bits are health. 0x80 means long falls take none. */
+  healthAndFlags: number;
+  turnStep: number;
+  drawFlags: number;
+  zoneSet: number;
+  actorFlags: number;
+  /** Units of 8. */
+  nearRange: number;
+  /** Units of 8, or 255 for no limit. */
+  sightRange: number;
+  /** What a script passes to spawn it. */
+  id: number;
+  attachmentSet: number;
+  updateRadius: number;
+  drawDistance: number;
+  keepModels: number;
+  maxLights: number;
+  unknown05: number;
+  unknown12: number;
+  unknown13: number;
+  unknown14: number;
+  unknown16: number;
+  unknown1E: number;
 }
 export interface NativeIndex {
   source: string;

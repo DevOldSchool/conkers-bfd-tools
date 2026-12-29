@@ -40,6 +40,17 @@ for (const [
   byClip.set(key, rows);
 }
 
+/**
+ * The clip for an animation, by its pair in the archive and its number. Several
+ * numbers can play one pair, and the reader does not name a clip for each.
+ */
+export function animationClip(keys: string[], pair: number, number: number) {
+  const pad = (value: number) => String(value).padStart(4, "0");
+  const clips = keys.filter((key) => key.includes(`_pair_${pad(pair)}_`));
+  const exact = clips.find((key) => key.endsWith("_anim_" + pad(number)));
+  return { key: exact ?? clips[0], exact: !!exact };
+}
+
 export function motionInfo(model: string, key: string) {
   const row = byClip.get(key)?.find((candidate) => candidate.models.has(model));
   if (!row) return;

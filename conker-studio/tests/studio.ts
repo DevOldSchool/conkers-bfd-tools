@@ -1,4 +1,9 @@
-import type { Change, Asset, NativeIndex } from "../src/studio/types.ts";
+import type {
+  Asset,
+  Change,
+  NativeIndex,
+  SpawnFields,
+} from "../src/studio/types.ts";
 // Asset-free regression fixtures. No ROM, project or window is required.
 import assert from "node:assert/strict";
 import { encode } from "fast-png";
@@ -7,6 +12,7 @@ import { createCatalog, textureId } from "../src/studio/catalog.ts";
 import {
   createProject,
   copyProject,
+  sceneFields,
   validateProject,
   transformProblem,
   Session,
@@ -27,9 +33,19 @@ import {
   placementScale,
 } from "../src/studio/scenes/collision.ts";
 import {
+  characterFields,
+  characterShown,
+  drawnPosition,
+  presence,
+  shapeKey,
+  spawnedActor,
+} from "../src/studio/scenes/characters.ts";
+import {
   createSceneMarker,
   outlineDistance,
 } from "../src/studio/scenes/sceneGeometry.ts";
+import { animationClip } from "../src/models/animationNames.ts";
+import { attachmentModels } from "../src/studio/scripts/valueNames.ts";
 import { offAtStart } from "../src/studio/scenes/sceneRecords.ts";
 import {
   triggerDimensions,
@@ -997,6 +1013,177 @@ assert(offAtStart({ model: "", initialState: 0, disabled: true }));
   assert(!triggerShown(on, { layers, triggerKind: 0 }, []));
   assert(triggerShown(on, { layers, triggerKind: 0 }, [on.id]));
   assert(!triggerShown(on, { layers: {} }, [on.id]));
+}
+
+// Characters that a script adds later can be hidden, except a selected one.
+const spawn = (fields: Partial<SpawnFields> = {}): SpawnFields => ({
+  spawnFlags: 32,
+  inactive: 0,
+  state: 2,
+  character: 0,
+  heading: 64,
+  behavior: 1,
+  healthAndFlags: 0x85,
+  turnStep: 8,
+  drawFlags: 8,
+  zoneSet: 0,
+  actorFlags: 0x43,
+  nearRange: 50,
+  sightRange: 255,
+  id: 9,
+  attachmentSet: 0,
+  updateRadius: 0,
+  drawDistance: 0,
+  keepModels: 0,
+  maxLights: 0,
+  unknown05: 0,
+  unknown12: 0,
+  unknown13: 0,
+  unknown14: 0,
+  unknown16: 0,
+  unknown1E: 0,
+  ...fields,
+});
+{
+  const now = { id: "character:1:5", spawn: spawn() },
+    later = { ...now, spawn: spawn({ inactive: 1 }) },
+    layers = { character: true };
+  assert(characterShown(now, { layers }, []));
+  assert(!characterShown(later, { layers }, []));
+  assert(characterShown(later, { layers }, [later.id]));
+  assert(
+    characterShown(later, { layers: { ...layers, laterCharacters: true } }, []),
+  );
+  assert(!characterShown(now, { layers: { laterCharacters: true } }, [now.id]));
+}
+// The game raises a model above its feet by an amount that grows with it.
+{
+  const row = { position: [1, 2, 3], scale: [1, 0.5, 1], modelOffsetY: 40 };
+  assert.deepEqual(drawnPosition({ ...row, model: "01-0000-00" }), [1, 22, 3]);
+  assert.deepEqual(drawnPosition({ ...row, model: "" }), [1, 2, 3]);
+  const { geometry } = createSceneMarker(fixtureAsset({ kind: "character" }));
+  geometry.computeBoundingBox();
+  assert.equal(geometry.boundingBox!.min.y, 0);
+}
+assert.match(presence(spawn()), /^There when the scene loads/);
+assert.match(presence(spawn({ inactive: 1, spawnFlags: 7 })), /^Not there/);
+assert.match(presence(spawn({ spawnFlags: 7 })), /within 2750 units\.$/);
+assert.match(presence(spawn({ spawnFlags: 9 })), /no player can see/);
+assert.match(presence(spawn({ state: 0 })), /^Never appears/);
+{
+  const actors = [16, 9, 16].map((id) => ({ id, character: 1 }));
+  assert.equal(spawnedActor(actors, 16), 0, "The first with an ID is spawned");
+  assert.equal(spawnedActor(actors, 9), 1);
+}
+// Set 2 adds a character. The rest add props.
+assert.deepEqual(attachmentModels(2), ["model:01-0048-00"]);
+assert.deepEqual(attachmentModels(70), ["model:09-0147-00"]);
+assert.deepEqual(attachmentModels(0), []);
+{
+  const row = fixtureAsset({
+    index: 7,
+    spawn: spawn(),
+    scale: [0.5, 0.25, 0.5],
+  }) as Asset & { spawn: SpawnFields };
+  assert.equal(shapeKey(row), row.model);
+  // Two of one model in different poses need a mesh each.
+  assert.notEqual(
+    shapeKey({ ...row, startPose: "pose-3-5.json" }),
+    shapeKey({ ...row, startPose: "pose-3-6.json" }),
+  );
+  const clips = ["a_pair_0015_anim_0007", "a_pair_0005_anim_0001"];
+  clips.push("a_pair_0005_anim_0007");
+  assert.deepEqual(animationClip(clips, 5, 7), { key: clips[2], exact: true });
+  assert.deepEqual(animationClip(clips, 5, 9), { key: clips[1], exact: false });
+  assert.equal(animationClip(clips, 6, 7).key, undefined);
+  const fields = Object.fromEntries(characterFields(row, "chase"));
+  assert.equal(fields["Starting behavior"], "1 · chase");
+  assert.equal(fields["Actor number"], "7");
+  assert.equal(fields["Spawn ID"], "9");
+  assert.equal(fields["Starting animation"], "None");
+  assert.equal(fields.Health, "5 · No fall damage");
+  assert.equal(fields["Sight range"], "No limit");
+  assert.equal(fields["Default reaction distance"], "400 units");
+  assert.equal(fields.Scale, "0.5 × 0.25");
+}
+// A character links to its scene, its model and the table it shares.
+{
+  const character = (index: number, fields: Partial<SpawnFields>) => ({
+    ...fixtureAsset({
+      kind: "character",
+      scene: 1,
+      index,
+      position: [0, 0, 0],
+      scale: [1, 1, 1],
+      spawn: spawn(fields),
+    }),
+    members: [],
+  });
+  const rows = [
+    { ...character(5, { character: 59 }), model: "01-0128-00" },
+    character(6, { character: 255 }),
+    character(7, { character: 72, behavior: 0 }),
+    character(8, { character: 24 }),
+    character(9, { character: 59, state: 19 }),
+  ];
+  const behavior = [
+    [0, 153, [250, 0, 0, 0], [1]],
+    [5, 7, [200, 0, 8, 4], [1, 3]],
+  ];
+  const scene = createCatalog(
+    {
+      sourceId: "test",
+      png: [],
+      problems: [],
+      hashes: {},
+      items: { "01-0128-00": descriptor },
+    },
+    {
+      source: "test",
+      pictures: [],
+      logic: [fixtureAsset({ kind: "behavior", native: 0, file: "table" })],
+      actors: [],
+      attachments: {},
+      level_faces: {},
+      level_decals: {},
+      pinned: {},
+      scene_alpha: {},
+      issues: [],
+      textures: [],
+      audio: [],
+      tables: {},
+      scenes: rows,
+    } satisfies NativeIndex,
+    undefined,
+    async () => new TextEncoder().encode(JSON.stringify(behavior)),
+  );
+  const first = scene.get("character:1:5");
+  assert.equal(first.space, 3);
+  assert(first.search.includes("actor 5"));
+  assert.equal(scene.get("character:1:6").label, "No model · 6");
+  assert.equal(scene.get("character:1:7").label, "Character 72 · 7");
+  assert.deepEqual(
+    scene.refs(first.id).outgoing.map(({ to }) => to),
+    ["model:01-0128-00", "behavior:0"],
+  );
+  assert.deepEqual(scene.refs("character:1:7").outgoing, []);
+  assert.deepEqual(sceneFields(first), [], "Characters are view only");
+  assert.deepEqual(await scene.startingBehavior(first.id), {
+    text: "chase",
+    startsOnPath: true,
+  });
+  assert.deepEqual(await scene.startingBehavior("character:1:6"), {
+    text: "Stand still",
+  });
+  assert.deepEqual(await scene.startingBehavior("character:1:7"), {
+    text: "None",
+  });
+  assert.deepEqual(await scene.startingBehavior("character:1:8"), {
+    text: "Not decoded",
+  });
+  assert.deepEqual(await scene.startingBehavior("character:1:9"), {
+    text: "Not used in this state",
+  });
 }
 
 // Clicks select a trigger by its outline and pass through its middle.

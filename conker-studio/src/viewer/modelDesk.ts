@@ -1,3 +1,4 @@
+import { loadPose } from "../models/playback.ts";
 import { renderModelThumbnail } from "./catalog/ModelLibrary.ts";
 import { chooseViewerSources } from "./catalog/catalogSelection.ts";
 import { modelName } from "./catalog/modelLabels.ts";
@@ -63,6 +64,16 @@ function createModelDesk() {
     reviews: () => Array.from(reviewState.labels),
     thumbnail: (element: HTMLElement) => renderModelThumbnail(element),
     bind: (model: ViewerModel) => computeMeshPose(model, null, 0).groups,
+    /** The pose in a file that the reader made for a character. */
+    async startPose(model: ViewerModel, file: string) {
+      const clip = await loadPose(model, file, window.nativeViewer.read).catch(
+        (error) => {
+          console.warn("Starting pose unavailable", model.id, file, error);
+          return null;
+        },
+      );
+      return computeMeshPose(model, clip, 0).groups;
+    },
     async refreshLayers(changed: Set<string>) {
       for (const image of changed) textureCache.delete("hd/" + image);
       const affected = new Set([

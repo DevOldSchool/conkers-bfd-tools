@@ -8,6 +8,38 @@ import type {
 type Read = (key: string) => Uint8Array | Promise<Uint8Array | ArrayBuffer>;
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
+/** Tracks as the reader stores them. Checks them against the model's joints. */
+function parseTracks(model: ViewerModel, bytes: Uint8Array | ArrayBuffer) {
+  const tracks: AnimationTrack[] = JSON.parse(new TextDecoder().decode(bytes));
+  for (const [joint, path, times, values] of tracks)
+    if (
+      !model.joints[joint] ||
+      !Array.isArray(times) ||
+      !times.length ||
+      !times.every(Number.isFinite) ||
+      !Array.isArray(values) ||
+      values.length !== times.length ||
+      !values.every(
+        (keyframe) =>
+          Array.isArray(keyframe) &&
+          keyframe.length === (path === "rotation" ? 4 : 3) &&
+          keyframe.every(Number.isFinite),
+      ) ||
+      !["rotation", "translation", "scale"].includes(path)
+    )
+      throw Error("Invalid clip");
+  return tracks;
+}
+/** A single frame, which the reader has already fitted to the model's rig. */
+export const loadPose = async (
+  model: ViewerModel,
+  key: string,
+  read: Read,
+): Promise<AnimationClip> => ({
+  tracks: parseTracks(model, await read(key)),
+  frames: 1,
+  n: -1,
+});
 export async function loadClip(
   model: ViewerModel,
   clipIndex: number,
@@ -18,27 +50,12 @@ export async function loadClip(
     model.animations.set(
       clipIndex,
       (async () => {
-        const tracks: AnimationTrack[] = JSON.parse(
-          new TextDecoder().decode(await read(model.rec.clips[clipIndex])),
+        const tracks = parseTracks(
+          model,
+          await read(model.rec.clips[clipIndex]),
         );
         let end = 0;
         for (const [joint, path, times, values] of tracks) {
-          if (
-            !model.joints[joint] ||
-            !Array.isArray(times) ||
-            !times.length ||
-            !times.every(Number.isFinite) ||
-            !Array.isArray(values) ||
-            values.length !== times.length ||
-            !values.every(
-              (keyframe) =>
-                Array.isArray(keyframe) &&
-                keyframe.length === (path === "rotation" ? 4 : 3) &&
-                keyframe.every(Number.isFinite),
-            ) ||
-            !["rotation", "translation", "scale"].includes(path)
-          )
-            throw Error("Invalid clip");
           // Shared archive tracks are absolute in the source rig. Translation
           // deltas are multiples of 1/32. Recover them before applying the
           // target bind to avoid carrying source float32 rounding into GLB.

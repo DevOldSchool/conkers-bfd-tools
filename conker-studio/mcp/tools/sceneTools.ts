@@ -13,7 +13,7 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
   return [
     registerTool(
       "scene_records",
-      "List placements and volumes by scene, kind and inclusive world position. Pass a project revision to include pending edits.",
+      "List placements, characters and volumes by scene, kind and inclusive world position. A row of kind character has its stored spawn record in spawn, and its index is the number a script passes to actor(). Characters with spawn.inactive 1 are added after the scene loads, usually by a script or cutscene. Pass a project revision to include pending edits.",
       {
         source: text,
         scene: index.max(68),
@@ -50,6 +50,9 @@ export function registerSceneTools({ registerTool, projects }: ToolRegistry) {
             angles: record.angles,
             shape: record.shape,
             radius: record.radius,
+            spawn: record.spawn,
+            startAnimation: record.startAnimation,
+            startPair: record.startPair,
             bounds: volumeBounds({ ...record, ...project?.edits[record.id] }),
             modified: !!project?.edits[record.id],
             editable: sceneFields(record),

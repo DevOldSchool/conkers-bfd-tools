@@ -13,8 +13,10 @@ From this directory, install dependencies with `npm ci` and build the native rel
       "command": "node",
       "args": [
         "/path/to/conkers-bfd-tools/conker-studio/mcp/server.ts",
-        "--rom", "/private/input/conker_us.z64",
-        "--pack", "/private/input/textures.rtz"
+        "--rom",
+        "/private/input/conker_us.z64",
+        "--pack",
+        "/private/input/textures.rtz"
       ]
     }
   }
@@ -25,17 +27,17 @@ Omit the pack to work with original assets. Additional `--layer` arguments can n
 
 The client controls paths and permissions when it starts the process. Tools cannot ask for new directories. The native reader can populate its local cache even during read-only inspection. The server emits MCP messages on stdout. It does not require a running game, Blender or a desktop window.
 
-| Launch option | What it allows |
-| --- | --- |
+| Launch option                  | What it allows                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `--project /path/demo.cstudio` | Open one existing project. With write permission, create one at an unused path or save verified edits. |
-| `--input /path/in` | Read named replacement files, comparison GLBs and archives for verification. |
-| `--output /path/out` | Set an existing destination directory for enabled file operations. |
-| `--write` | Preview, commit, roll back, undo, redo and save project changes. |
-| `--export` | Write GLB, PNG and PCM16 WAV exports. |
-| `--build` | Write a verified RTZ or NRM build. It never installs the package. |
-| `--connect /path/to/socket` | Join the explicitly authorised desktop project on Unix. Use this instead of a project path. |
-| `--control` | Navigate and frame an asset in the selected attached window. |
-| `--capture` | Capture a model or scene viewport. Also requires export permission and an output directory. |
+| `--input /path/in`             | Read named replacement files, comparison GLBs and archives for verification.                           |
+| `--output /path/out`           | Set an existing destination directory for enabled file operations.                                     |
+| `--write`                      | Preview, commit, roll back, undo, redo and save project changes.                                       |
+| `--export`                     | Write GLB, PNG and PCM16 WAV exports.                                                                  |
+| `--build`                      | Write a verified RTZ or NRM build. It never installs the package.                                      |
+| `--connect /path/to/socket`    | Join the explicitly authorised desktop project on Unix. Use this instead of a project path.            |
+| `--control`                    | Navigate and frame an asset in the selected attached window.                                           |
+| `--capture`                    | Capture a model or scene viewport. Also requires export permission and an output directory.            |
 
 Use simple file names such as `blade.png` within the configured folders. Nested paths, symlinks as destination files, mismatched extensions and writes inside active source packs are rejected. Existing exports require an explicit `overwrite: true`. Keep the ROM, packs, projects, socket name and exported assets private.
 
@@ -45,7 +47,7 @@ Use simple file names such as `blade.png` within the configured folders. Nested 
 2. Call `catalog_open` with `{}`. Reuse its returned `source` in every subsequent call. Examine `warnings`, `categories` and `packs`. Use the returned IDs, even when labels change.
 3. Try `asset_search` with `{"source":"<source>","kind":"texture","query":"1693","limit":40,"offset":0}`. Page in catalogue order, up to 100 rows per request. `asset_inspect` and `texture_layers` take the source and the selected `id`. Use `asset_references` with `direction` set to `incoming` to distinguish the two consumers. `reference_walk` follows multiple hops with a depth limit. Respect coverage, repetition and continuation fields.
 4. Search `kind` `route` with query `route:01-0000-00 anim_0312`. Pass the exact returned route ID to `event_commands`. Its sound edge leads to `sound:1598`. Logical route 313 reaches `sound:1599`. Two routes using the same motion can have different events. Scene, script and actor command rows represent stored instructions. A candidate edge does not prove that the game executed it.
-5. Use `scene_records` with a scene number and optional kind and position bounds. Add both project ID and revision to include edits. Inspect `placement:1:0` and `placement:1:1` individually to see different transforms for a shared model.
+5. Use `scene_records` with a scene number and optional kind and position bounds. Add both project ID and revision to include edits. Inspect `placement:1:0` and `placement:1:1` individually to see different transforms for a shared model. Kind `character` lists the characters a scene stores. The last number of the ID is what a script passes to `actor()`, and `spawn.id` is what it passes to `spawnActor()`, which takes the first character with that ID. `spawn.inactive` is 1 for a character that is not there when the scene loads. The game adds it later, usually from a script or cutscene. `startAnimation` is the animation it starts with, by its number in the character's table, and `startPair` is its place in the model's animation archive. Some of these animations are not among the model's motions. `spawn` holds the other stored fields, with names such as `unknown14` for bytes at that offset without a known purpose. Characters cannot be edited.
 
 For `model_pose` or `model_export` use an asset such as `model:01-0000-00`. Pose frames start at zero at 30 fps. Export takes an explicit `routes` array. An empty array gives the bind pose. `model_compare` checks an input GLB against the source mesh and rig. `texture_export` requires `orientation` of `preview` for upright pixels or `pack` for RT64 row order. Use `Original`, `HD` or `Project` explicitly for model and texture exports. `audio_export` accepts Original or Project and an optional half-open sample range. It preserves sample rate and channel count. Project exports require the expected project ID and revision.
 
@@ -61,7 +63,11 @@ Call `project_open` with the source, or use `project_create` with the source and
   "project": "<project.id>",
   "revision": 0,
   "changes": [
-    {"op": "transform", "target": "placement:1:0", "fields": {"position": [30, 30, 30]}}
+    {
+      "op": "transform",
+      "target": "placement:1:0",
+      "fields": { "position": [30, 30, 30] }
+    }
   ]
 }
 ```

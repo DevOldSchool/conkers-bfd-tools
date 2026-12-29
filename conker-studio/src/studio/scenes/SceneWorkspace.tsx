@@ -7,6 +7,7 @@ import type { Tab } from "../types.ts";
 import { selection } from "./placements.ts";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { sceneName } from "../catalog.ts";
+import { spawnedActor } from "./characters.ts";
 import { sceneRecords } from "./sceneRecords.ts";
 import { createSceneRenderer } from "./sceneRenderer.ts";
 
@@ -23,6 +24,9 @@ export function SceneWorkspace() {
     showSpeed((revision) => revision + 1);
   }
   const rows = tab.previewModel ? [] : sceneRecords(studio, selected.scene);
+  const spawned =
+    selected.spawn &&
+    spawnedActor(studio.catalog.actors[selected.scene], selected.spawn.id);
   const hasAnimatedSurface = rows.some(
     (row) =>
       row.textureSequence ||
@@ -319,6 +323,13 @@ export function SceneWorkspace() {
             <p>
               Instance selector {selected.selector} · Update value{" "}
               {selected.handler} · Open Events for callback evidence
+            </p>
+          ) : selected.spawn ? (
+            <p>
+              Scripts use actor({selected.index}) for this character
+              {spawned === selected.index
+                ? ` and spawnActor(${selected.spawn.id}) to add it.`
+                : `. spawnActor(${selected.spawn.id}) adds actor ${spawned}, which has the same ID.`}
             </p>
           ) : (
             <p>Select an object or trigger to inspect its stored fields.</p>

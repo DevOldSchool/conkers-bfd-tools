@@ -88,8 +88,9 @@ export function createSceneMarker(row: Asset) {
     : sphere
       ? new THREE.SphereGeometry(1, 16, 10)
       : new THREE.ConeGeometry(24, 80, 8);
-  // Spawn positions are at a character's feet, so stand the cone on them.
-  if (row.kind === "spawn") geometry.translate(0, 40, 0);
+  // These positions are at a character's feet, so stand the cone on them.
+  if (row.kind === "spawn" || row.kind === "character")
+    geometry.translate(0, 40, 0);
   const color = trigger ? 0x56bcfb : sphere ? 0xc997ff : 0xf6da7c;
   const mesh = new THREE.Mesh(
     geometry,

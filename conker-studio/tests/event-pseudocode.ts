@@ -11,6 +11,7 @@ import {
   type ReadableFunction,
 } from "../src/studio/scripts/pseudocode.ts";
 import { commands } from "../src/studio/scenes/logic.ts";
+import { ACTOR } from "../src/studio/scripts/gameCalls.ts";
 import { referenceNames } from "../src/studio/scripts/referenceNames.ts";
 import type { Asset } from "../src/studio/types.ts";
 import { outside, runReadable, runStored } from "./eventMachine.ts";
@@ -477,6 +478,25 @@ assert.equal(link(noted(1), 0), "model:01-0139-00");
 assert.equal(link(noted(1), 7), "placement:1:1");
 assert.equal(link(noted(1), 8), "trigger:1:0");
 assert.equal(link(both, 8), undefined);
+// An actor leads to the character in the scene. Scenes that hold different
+// ones still agree on the model.
+{
+  const placed = new Map(records);
+  for (const id of ["character:1:2", "character:1:3", "character:3:2"])
+    placed.set(id, { id } as Asset);
+  const names = (...scenes: number[]) =>
+    referenceNames({ records: placed, actors: [...actors, actors[1]] }, {
+      kind: "program",
+      scenes,
+    } as Asset);
+  const first = (scenes: number[], index: number, spawning?: boolean) =>
+    names(...scenes)(ACTOR, index, spawning)[0].asset;
+  assert.equal(first([1], 2), "character:1:2");
+  assert.equal(first([1], 8, true), "character:1:2");
+  assert.equal(first([1], 3), "character:1:3", "No model still has a place");
+  assert.equal(first([1], 0), undefined);
+  assert.equal(first([1, 3], 2), "model:01-0139-00");
+}
 assert.equal(link(noted(1), 9), "program:4");
 // Notes only add to the text. Without a scene there is nothing to add.
 assert.deepEqual(notes(noted()).filter(Boolean), [" /* Open the door */"]);

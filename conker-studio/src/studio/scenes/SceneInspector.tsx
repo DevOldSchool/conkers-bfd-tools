@@ -6,6 +6,7 @@ import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { triggerKindName } from "./triggerKinds.ts";
 import { triggerShape, volumeBounds } from "./volumes.ts";
+import { CharacterDetails } from "./CharacterDetails.tsx";
 import { DraftTools } from "./DraftTools.tsx";
 import { SelectionTools } from "./SelectionTools.tsx";
 import { transformChanges } from "./sceneEdit.ts";
@@ -60,7 +61,7 @@ export function SceneInspector() {
       </h4>
       <h2>{row.label}</h2>
       <PropertyRow label="Mode">
-        {enabled ? "Edit" : "Inspect · Locked"}
+        {row.spawn ? "View only" : enabled ? "Edit" : "Inspect · Locked"}
       </PropertyRow>
       {row.drawEnabled === false && (
         <p>
@@ -100,7 +101,8 @@ export function SceneInspector() {
           {row.collisionIncluded ? "Included" : "Excluded"}
         </PropertyRow>
       )}
-      <SelectionTools />
+      {!row.spawn && <SelectionTools />}
+      {row.spawn && <CharacterDetails row={row} />}
       {row.kind === "draft" && <DraftTools row={row} enabled={!!enabled} />}
       {row.bank && (
         <PropertyRow label="Source">
@@ -137,7 +139,7 @@ export function SceneInspector() {
             <h4>
               {key} {key === "rotation" || key === "angles" ? "· degrees" : ""}
             </h4>
-            {selection(tab).length > 1 && (
+            {selection(tab).length > 1 && !row.spawn && (
               <small>
                 {
                   selection(tab).filter(

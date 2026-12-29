@@ -16,12 +16,9 @@ import {
   valueTitle,
   type EditableValue,
 } from "./pseudocode.ts";
+import { DEFAULT_BEHAVIORS } from "./behaviorNames.ts";
 import { referenceChoices } from "./referenceNames.ts";
-import {
-  DEFAULT_BEHAVIORS,
-  runsBehavior,
-  type ValueNames,
-} from "./valueNames.ts";
+import { runsBehavior, type ValueNames } from "./valueNames.ts";
 
 const MAX_INDEX = 0xfff;
 

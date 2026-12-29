@@ -1,5 +1,6 @@
 import type { Asset, Catalog } from "../types.ts";
 import { sceneName } from "../catalog.ts";
+import { characterModel } from "./behaviorNames.ts";
 import { triggerKindLabel } from "../scenes/triggerKinds.ts";
 import {
   ACTOR,
@@ -18,6 +19,8 @@ export interface ReferenceName {
   /** The scenes that use this name. */
   scenes: number[];
 }
+/** `shared` is a record to name when scenes hold different ones. */
+type FoundName = Omit<ReferenceName, "scenes"> & { shared?: string };
 /**
  * What a script's number stands for. `spawning` is set for a number that asks
  * for a new record, because actors are spawned by ID but used by position.
@@ -80,7 +83,11 @@ export function referenceNames(
   const title = (id: string) => recordTitle(records, id);
   const objects = sceneObjects(catalog, scenes);
 
-  function actor(scene: number, index: number, spawning?: boolean) {
+  function actor(
+    scene: number,
+    index: number,
+    spawning?: boolean,
+  ): FoundName | undefined {
     const list = actors[scene] ?? [];
     // 15097910 keeps the low byte of the ID.
     const id = index & 0xff;
@@ -92,17 +99,21 @@ export function referenceNames(
     const { character } = found;
     if (character === null)
       return { text: position ? "player " + (position + 1) : "player" };
-    if (character === NO_MODEL) return { text: "no model" };
-    const model = `model:01-${String(character).padStart(4, "0")}-00`;
+    const placed = ["character", scene, position].join(":"),
+      asset = records.has(placed) ? placed : undefined;
+    if (character === NO_MODEL) return { text: "no model", asset };
+    const model = "model:" + characterModel(character);
     const text = title(model);
-    return text ? { text, asset: model } : { text: "character " + character };
+    return text
+      ? { text, asset: asset ?? model, shared: model }
+      : { text: "character " + character, asset };
   }
   function find(
     scene: number,
     kind: number,
     index: number,
     spawning?: boolean,
-  ): Omit<ReferenceName, "scenes"> | undefined {
+  ): FoundName | undefined {
     if (kind === ACTOR) return actor(scene, index, spawning);
     if (kind === CUTSCENE) {
       const script = records.get(["script", scene, index].join(":"));
@@ -142,7 +153,7 @@ export function referenceNames(
         ? [{ text, asset: id, scenes: [] }]
         : [];
     }
-    const names = new Map<string, ReferenceName>();
+    const names = new Map<string, ReferenceName & FoundName>();
     for (const scene of scenes) {
       const found = find(scene, kind, index, spawning);
       if (!found) continue;
@@ -150,10 +161,15 @@ export function referenceNames(
       if (!same) names.set(found.text, { ...found, scenes: [scene] });
       else {
         same.scenes.push(scene);
-        if (same.asset !== found.asset) same.asset = undefined;
+        if (same.shared !== found.shared) same.shared = undefined;
+        if (same.asset !== found.asset) same.asset = same.shared;
       }
     }
-    return [...names.values()];
+    return [...names.values()].map(({ text, asset, scenes }) => ({
+      text,
+      asset,
+      scenes,
+    }));
   };
 }
 

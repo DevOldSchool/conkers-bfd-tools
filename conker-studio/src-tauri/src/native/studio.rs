@@ -1,8 +1,9 @@
 // All offsets below are for the SHA-1 checked US image. Keep sound payloads
 // separate from the searchable index. Sampling is on demand.
+use super::characters::{characters, MULTIPLAYER, STRIDE};
 use super::*;
 use serde_json::{json, Value};
-fn real(bytes: &[u8], offset: usize) -> f32 {
+pub(super) fn real(bytes: &[u8], offset: usize) -> f32 {
     f32::from_bits(u32be(bytes, offset) as u32)
 }
 fn xyz(bytes: &[u8], offset: usize) -> [i16; 3] {
@@ -205,9 +206,7 @@ fn scene(rom: &[u8], scene: usize, table: &[u8]) -> Result<Vec<Value>> {
 // Each scene's spawn list is a shared list followed by the scene's own records.
 // A script's actor number is a position in it, as func_150169A0 builds it.
 fn actors(rom: &[u8], scene: usize) -> Result<Vec<Value>> {
-    const STRIDE: usize = 48;
-    // Scenes that func_150169A0 gives sixteen players in place of four.
-    let (shared, players) = if matches!(scene, 26 | 36 | 43 | 45 | 48 | 51 | 52 | 63) {
+    let (shared, players) = if MULTIPLAYER.contains(&scene) {
         (&rom[0x1a34e0..0x1a37e0], 16)
     } else {
         (&rom[0x1a33f0..0x1a34e0], 4)
@@ -408,6 +407,10 @@ impl Studio {
                 issues.push(format!("Scene {index} actors: {error}"));
                 vec![]
             }));
+            match characters(rom, index, &mut out) {
+                Ok(rows) => scenes.extend(rows),
+                Err(error) => issues.push(format!("Scene {index} characters: {error}")),
+            }
         }
         let mut tables = BTreeMap::new();
         for table in 0..187 {

@@ -229,6 +229,7 @@ fn scene_script(script: &[u8], scene: usize, slot: usize, out: &mut Studio) -> R
 fn behavior(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> {
     // As in the animation label generator, leave tables outside the reviewed
     // program grammar unsupported. Their timed motion events are independent.
+    // behaviorNames.ts lists the same tables to say that they are not decoded.
     if matches!(id, 21 | 40 | 119) || bytes.is_empty() || u32be(bytes, 0) == 0 {
         return Ok(None);
     }

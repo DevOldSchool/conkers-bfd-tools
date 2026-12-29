@@ -282,6 +282,58 @@ try {
       (await call("asset_inspect", { source, id: x.id })).record.position,
       x.position,
     );
+  // Bank 0E holds 962 characters. The loader leaves out all but 101.
+  const cast = [];
+  for (let scene = 0; scene < 69; scene++)
+    cast.push(
+      ...(
+        await call("scene_records", {
+          source,
+          scene,
+          kind: "character",
+          limit: 100,
+        })
+      ).results,
+    );
+  assert.equal(cast.length, 962);
+  assert.equal(cast.filter(({ spawn }) => !spawn!.inactive).length, 101);
+  assert.equal(cast.filter((row) => !row.model).length, 25);
+  // Twelve others have a model whose table lists no animations.
+  assert.equal(cast.filter((row) => row.startPair !== undefined).length, 925);
+  const [haystack] = cast.filter(({ scene }) => scene === 1);
+  assert.equal(haystack.id, "character:1:5");
+  assert.equal(haystack.model, "01-0013-00");
+  assert.deepEqual(haystack.position, [315, 0, -1509]);
+  assert.equal(haystack.spawn!.id, 6);
+  assert.deepEqual(haystack.editable, []);
+  // The armed hive keeps its rockets folded until a later animation. The beetle's
+  // behavior first tests a number that is 0 when it starts.
+  for (const [id, animation, pair] of [
+    ["character:6:11", 5, 5],
+    ["character:6:24", 3, 2],
+    // One test in its behavior always passes in a multiplayer scene.
+    ["character:36:19", 0, 1],
+  ])
+    assert.deepEqual(
+      cast
+        .filter((row) => row.id === id)
+        .map((row) => [row.startAnimation, row.startPair]),
+      [[animation, pair]],
+    );
+  // The offset sits behind a pointer, and one of them is negative.
+  for (const [model, offset] of [
+    ["01-0000-00", 43],
+    ["01-0095-00", -7],
+  ])
+    assert.equal(
+      (
+        await call("asset_inspect", {
+          source,
+          id: cast.find((row) => row.model === model)!.id,
+        })
+      ).record.modelOffsetY,
+      offset,
+    );
   const position = level.results[0].position;
   const exact = await call("scene_records", {
     source,
