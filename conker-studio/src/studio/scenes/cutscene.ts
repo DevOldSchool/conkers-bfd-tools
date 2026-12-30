@@ -15,13 +15,18 @@ type StoredEvent = [
   b: number,
   c: number,
 ];
-type StoredBinding = [
+export type StoredBinding = [
   kind: number,
   index: number,
   target: number,
   height: number,
 ];
-type StoredKey = [time: number, channel: number, value: number, even: number];
+export type StoredKey = [
+  time: number,
+  channel: number,
+  value: number,
+  even: number,
+];
 /** The file of a scene script. */
 export type StoredCutscene = [
   events: StoredEvent[],

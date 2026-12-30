@@ -48,7 +48,7 @@ For a release executable use `npm run desktop`. For a native package use `npm ru
 - [Local MCP guide](conker-studio/MCP.md) covers stdio setup, permissions, transactions, desktop attachment and tests.
 - [Optional Recomp observations](conker-studio/integrations/recomp/README.md) describes a developer-only hook for observed event branches.
 
-RTZ texture packs are the supported deployment format. Scene transforms, mesh changes and audio edits are portable project previews. Studio leaves the ROM and selected source packs untouched. A compatible Recomp is optional for isolated playtesting.
+RTZ texture packs and NRM script mods, which hold edits to event scripts and cutscenes, are the supported deployment formats. Scene transforms, mesh changes and audio edits are portable project previews. Studio leaves the ROM and selected source packs untouched. A compatible Recomp is optional for isolated playtesting.
 
 ## Builds and releases
 

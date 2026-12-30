@@ -9,6 +9,8 @@ import { SceneInspector } from "../scenes/SceneInspector.tsx";
 import { CutsceneInspector } from "../cutscenes/CutsceneInspector.tsx";
 import { BuildTools } from "../pack/BuildTools.tsx";
 import { ScriptInspector } from "../scripts/ScriptInspector.tsx";
+import { isScriptEdit } from "../scripts/scriptPatch.ts";
+import type { Asset, Edit } from "../types.ts";
 import {
   builderSpace,
   coverage,
@@ -18,6 +20,10 @@ import {
 import { References } from "../inspector/References.tsx";
 import { Events } from "../inspector/Events.tsx";
 import { Changes } from "../inspector/Changes.tsx";
+
+/** A script edit has fields of its own, which would hide the record's. */
+const editedRecord = (row: Asset, edit?: Edit) =>
+  isScriptEdit(edit) ? row : { ...row, ...edit };
 
 export function Inspector({ pinned = false }: { pinned?: boolean }) {
   const studio = useStudio(),
@@ -125,7 +131,7 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
         </>
       ) : (key === "Metadata" || pinned) && row ? (
         <>
-          <RecordDetails record={{ ...row, ...studio.edited[row.id] }} />
+          <RecordDetails record={editedRecord(row, studio.edited[row.id])} />
           <p>US · {studio.catalog.source}</p>
         </>
       ) : (

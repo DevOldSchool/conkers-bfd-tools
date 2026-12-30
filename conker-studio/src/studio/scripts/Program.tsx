@@ -21,6 +21,36 @@ const views = ["Pseudocode", "Stored commands"] as const;
 
 const hex = (value: number) => "0x" + value.toString(16).toUpperCase();
 
+/** Tries or restores a cutscene that the project changes. */
+function CutsceneEditControls({ row }: { row: Asset }) {
+  const studio = useStudio();
+  return (
+    <>
+      <div className="control-row">
+        {canTest(studio, row) && <TryButtons row={row} />}
+        {studio.edited[row.id] && <RestoreButton row={row} />}
+      </div>
+      {canTest(studio, row) && <TestStatus row={row} />}
+    </>
+  );
+}
+
+function RestoreButton({ row }: { row: Asset }) {
+  const studio = useStudio();
+  return (
+    <Button
+      disabled={studio.busy || studio.readOnly}
+      onClick={() =>
+        studio.edit(`Script ${row.native} · Restore original`, [
+          { target: row.id, value: null },
+        ])
+      }
+    >
+      Restore original script
+    </Button>
+  );
+}
+
 /** Starts and stops editing, and lists what the project changed. */
 function EditControls({ row }: { row: Asset }) {
   const studio = useStudio(),
@@ -57,18 +87,7 @@ function EditControls({ row }: { row: Asset }) {
             Build a mod…
           </Button>
         )}
-        {count > 0 && (
-          <Button
-            disabled={studio.busy || studio.readOnly}
-            onClick={() =>
-              studio.edit(`Script ${row.native} · Restore original`, [
-                { target: row.id, value: null },
-              ])
-            }
-          >
-            Restore original script
-          </Button>
-        )}
+        {count > 0 && <RestoreButton row={row} />}
       </div>
       {isEditing && (
         <p>
@@ -221,6 +240,13 @@ export function Program({ row }: { row: Asset }) {
       </small>
       {row.kind === "program" && (
         <SegmentedControl values={views} value={view} onChange={show} />
+      )}
+      {row.kind === "script" && <CutsceneEditControls row={row} />}
+      {row.kind === "script" && edit && (
+        <p>
+          The project changes this script. The commands below are still the
+          original ones.
+        </p>
       )}
       {row.kind === "script" && (
         <p>

@@ -4,9 +4,10 @@ import type { StudioController } from "../controller/StudioController.ts";
 import { Button } from "../../components/Button/Button.tsx";
 import { stopTest, tryScripts } from "../runtime/runtime.ts";
 import { TestDirections } from "../runtime/TestDirections.tsx";
+import { isScriptEdit } from "./scriptPatch.ts";
 
 const isEdited = (studio: StudioController, row: Asset) =>
-  !!studio.edited[row.id]?.values?.length;
+  isScriptEdit(studio.edited[row.id]);
 
 /** The latest test, if it ran this script. */
 function testOf(studio: StudioController, row: Asset) {
@@ -63,7 +64,7 @@ function outcome(test: NonNullable<StudioController["test"]>) {
     return null;
   return test.exit === "Disconnected"
     ? "Studio lost contact with the game."
-    : "The game stopped with an error. A changed number may have caused it.";
+    : "The game stopped with an error. Your changes may have caused it.";
 }
 
 /** Says what the test is doing and where to see the script. */
@@ -80,7 +81,7 @@ export function TestStatus({ row }: { row: Asset }) {
           <strong>
             {latest.revision === studio.revision
               ? "The game is running with your changes."
-              : "The project has changed. The game still has the earlier values."}
+              : "The project has changed. The game still has the earlier version."}
           </strong>
           <TestDirections row={row} />
         </>

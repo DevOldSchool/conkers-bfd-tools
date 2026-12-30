@@ -2948,7 +2948,7 @@ try {
   await drunkButton.click();
   await amount.fill("1");
   await amount.press("Enter");
-  await page.getByText("The game still has the earlier values.").waitFor();
+  await page.getByText("The game still has the earlier version.").waitFor();
   await amount.fill("3");
   await click("Restart with changes");
   await started(2);
@@ -2967,6 +2967,34 @@ try {
   await page.getByText("The game stopped with an error.").waitFor();
   await click("Restore original script");
   await wait(() => !studio.busy && !studio.edited["program:0"]);
+  // A changed cutscene has the same buttons and opens by itself.
+  await page.evaluate(async () => {
+    const { events } = await studio.catalog.cutscene("script:2:3"),
+      list = structuredClone(events[1]);
+    list[1][2] += 60;
+    await studio.edit("Longer", [
+      {
+        target: "script:2:3",
+        value: { kind: "cutscene", events: { 1: list } },
+      },
+    ]);
+    await studio.go("script:2:3");
+  });
+  await page.getByText("The project changes this script.").waitFor();
+  await click("Changes");
+  await page.getByText("Changed event list 1").waitFor();
+  await click("Try it in the game");
+  await started(3);
+  await page.getByText(/straight to this cutscene in .* · Scene 2\b/).waitFor();
+  await directions("script:29:1");
+  await page.getByText("Set SCENE to 29 and choose GO.").waitFor();
+  await directions("script:24:5");
+  await page.getByText("Set SCENE to 24 and choose GO.").waitFor();
+  await directions("script:2:3");
+  await click("Stop playtest");
+  await wait(() => !studio.job && !studio.test?.running);
+  await click("Restore original script");
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
   const restored = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await modeButton("Full mix").waitFor();

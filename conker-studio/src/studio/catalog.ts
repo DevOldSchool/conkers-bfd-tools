@@ -27,6 +27,7 @@ import {
   startingBehavior,
 } from "./scripts/behaviorNames.ts";
 import { valueNames } from "./scripts/valueNames.ts";
+import { loadCutsceneLists } from "./scenes/cutsceneEdit.ts";
 import { loadProgram } from "./scripts/eventProgram.ts";
 import eventNames from "./scripts/eventNames.json" with { type: "json" };
 export const spaces = [
@@ -846,6 +847,13 @@ export function createCatalog(
     requireThat(read, "This catalog cannot read scripts");
     return loadProgram(row, read);
   }
+  /** Reads all that a scene script stores. */
+  async function cutscene(id: string) {
+    const row = get(id);
+    requireThat(row.kind === "script", "Expected a scene script");
+    requireThat(read, "This catalog cannot read scripts");
+    return loadCutsceneLists(row, read);
+  }
   /** Names the plain numbers of an event program. */
   async function valueNamesFor(id: string) {
     const row = get(id);
@@ -882,6 +890,7 @@ export function createCatalog(
     syncDrafts,
     audioSource,
     program,
+    cutscene,
     valueNames: valueNamesFor,
     startingBehavior: startingBehaviorFor,
     instruments,

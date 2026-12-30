@@ -106,7 +106,7 @@ fn script_requests(rows: &Commands, entries: &[usize]) -> Vec<ScriptRequest> {
 }
 
 // The script loader computes the same sum in the game before it applies an edit.
-fn program_sum(bytes: &[u8]) -> u32 {
+pub(super) fn script_sum(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0, |sum: u32, &byte| {
         sum.wrapping_mul(31).wrapping_add(byte.into())
     })
@@ -180,7 +180,7 @@ fn event_program(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Value> {
         serde_json::to_vec(&(rows.as_slice(), constants))?,
     );
     Ok(
-        json!({"kind":"program","native":id,"file":file,"count":rows.len(),"flags":word(bytes,0),"stateBytes":word(bytes,6),"sum":program_sum(bytes),"entrypoints":entries,"scriptRequests":requests}),
+        json!({"kind":"program","native":id,"file":file,"count":rows.len(),"flags":word(bytes,0),"stateBytes":word(bytes,6),"sum":script_sum(bytes),"entrypoints":entries,"scriptRequests":requests}),
     )
 }
 

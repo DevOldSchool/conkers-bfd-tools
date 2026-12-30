@@ -8,7 +8,7 @@ const targets = {
   rtz: { label: "RT64 pack", hint: "Texture images · .rtz · v5", ready: true },
   nrm: {
     label: "Recomp script mod",
-    hint: "Edited event scripts · .nrm",
+    hint: "Edited scripts and cutscenes · .nrm",
     ready: true,
   },
   scene: {

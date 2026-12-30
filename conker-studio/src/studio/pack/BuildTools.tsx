@@ -34,8 +34,8 @@ function InstallSteps({
           <>
             <li>
               Start the game and turn the mod on in its <b>MODS</b> page. Turn
-              off any other mod that changes event scripts, because only one can
-              load.
+              off any other mod that changes event scripts or cutscenes, because
+              only one can load.
             </li>
             <li>
               Restart the game. A mod stays off online. To remove it, delete

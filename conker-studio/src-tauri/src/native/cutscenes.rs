@@ -1,6 +1,7 @@
 // The cutscenes a scene stores in bank 06. Each track has a path to move along,
 // values that change over time and a list of events. What the reader finds is
 // rebuilt and compared, so that no stored byte goes unnoticed.
+use super::logic::script_sum;
 use super::studio::real;
 use super::*;
 use serde_json::{json, Value};
@@ -279,7 +280,7 @@ pub(super) fn record(script: &[u8], scene: usize, slot: usize, out: &mut Studio)
         serde_json::to_vec(&(&rows, &cutscene.bindings, &cutscene.paths, &cutscene.keys))?,
     );
     Ok(
-        json!({"kind":"script","native":slot,"scene":scene,"file":file,"count":rows.len(),"tracks":cutscene.events.len(),"selectors":selectors,"actors":actors,"next":next,"textCount":texts.len(),"texts":texts,"eventsAudio":audio,"length":cutscene.length(),"start":cutscene.start(),"cameras":cutscene.cameras()}),
+        json!({"kind":"script","native":slot,"scene":scene,"file":file,"sum":script_sum(script),"count":rows.len(),"tracks":cutscene.events.len(),"selectors":selectors,"actors":actors,"next":next,"textCount":texts.len(),"texts":texts,"eventsAudio":audio,"length":cutscene.length(),"start":cutscene.start(),"cameras":cutscene.cameras()}),
     )
 }
 

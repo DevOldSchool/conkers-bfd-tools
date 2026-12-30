@@ -24,13 +24,20 @@ export function CutsceneInspector() {
 }
 
 function Properties({ script }: { script: Asset }) {
-  const { value: opened, error } = useCutscene(script);
+  const studio = useStudio(),
+    { value: opened, error } = useCutscene(script);
   return (
     <>
       <h4>Cutscene · {script.id}</h4>
       <h2>{cutsceneName(script) || "Cutscene " + script.native}</h2>
       <AssetLink id={"scene:" + script.scene} />
       <AssetLink id={script.id}>Open its commands in Scripts</AssetLink>
+      {studio.edited[script.id] && (
+        <p>
+          The project changes this cutscene. Studio still shows the original
+          one.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {opened && <Contents script={script} opened={opened} />}
     </>

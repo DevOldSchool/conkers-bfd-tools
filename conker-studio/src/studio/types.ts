@@ -1,4 +1,6 @@
 import type { motionInfo } from "../models/animationNames.ts";
+import type { StoredBinding, StoredKey } from "./scenes/cutscene.ts";
+import type { StoredPoint } from "./scenes/cutscenePath.ts";
 export type Vertex = number[];
 export type Part = {
   original?: {
@@ -88,6 +90,26 @@ export interface ScriptEdit {
   /** The command's stored offset, the operand's index and its new number. */
   values: number[][];
 }
+/** One event of a cutscene track, without the track and place it is stored at. */
+export type CutsceneRecord = [
+  kind: number,
+  delay: number,
+  value: number,
+  a: number,
+  b: number,
+  c: number,
+];
+/** Whole lists by their number. One after the last stored list adds a list. */
+export type ChangedLists<T> = Record<string, T>;
+/** The lists of a scene script that the project replaces. */
+export interface CutsceneEdit {
+  kind: "cutscene";
+  events?: ChangedLists<CutsceneRecord[]>;
+  keys?: ChangedLists<StoredKey[]>;
+  paths?: ChangedLists<StoredPoint[]>;
+  bindings?: ChangedLists<StoredBinding>;
+  texts?: ChangedLists<string>;
+}
 export interface Transform extends Pose {
   scale: number[];
   dimensions: number[];
@@ -95,6 +117,7 @@ export interface Transform extends Pose {
 type EditFields =
   | keyof MeshEdit
   | keyof ScriptEdit
+  | keyof CutsceneEdit
   | keyof TextureEdit
   | keyof AudioEdit
   | keyof Transform
@@ -104,6 +127,7 @@ type Only<T> = T & Partial<Record<Exclude<EditFields, keyof T>, never>>;
 export type Edit =
   | Only<MeshEdit>
   | Only<ScriptEdit>
+  | Only<CutsceneEdit>
   | Only<TextureEdit>
   | Only<AudioEdit>
   | Only<Partial<Transform>>
@@ -115,6 +139,7 @@ export type Change = {
     | Draft
     | MeshEdit
     | ScriptEdit
+    | CutsceneEdit
     | TextureEdit
     | AudioEdit
     | Config
@@ -454,7 +479,7 @@ export interface Asset extends AudioInfo, Transform {
   entrypoints: number[];
   /** Bytes of memory an event program keeps for its variables. */
   stateBytes: number;
-  /** Identifies the stored bytes of an event program. */
+  /** Identifies the stored bytes of an event program or scene script. */
   sum: number;
   count: number;
   file: string;
