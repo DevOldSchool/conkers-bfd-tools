@@ -13,6 +13,8 @@ export interface Clip {
 }
 /** Seconds that sound and picture may be apart before the sound jumps. */
 export const LARGEST_GAP = 0.05;
+/** Ticks that a sound is prepared ahead, so that a slow frame cannot clip it. */
+export const AHEAD = 6;
 /** Past this, a reported delay is not believed. */
 const LONGEST_DELAY = 0.5;
 

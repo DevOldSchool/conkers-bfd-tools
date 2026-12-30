@@ -1,7 +1,7 @@
 import { getAudioContext } from "../audio/audioBuffers.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import { ticksPerSecond, type Cutscene } from "./cutscene.ts";
-import { LARGEST_GAP, loadClip, type Clip } from "./cutsceneClips.ts";
+import { AHEAD, LARGEST_GAP, loadClip, type Clip } from "./cutsceneClips.ts";
 import {
   effectsVolume,
   firstSide,
@@ -20,8 +20,6 @@ interface Sounding {
   /** When it started or will start, by the clock of the sound card. */
   at: number;
 }
-/** Ticks that a sound is prepared ahead, so that a slow frame cannot clip it. */
-const AHEAD = 6;
 
 /** Plays the sound effects of a cutscene along with its timeline. */
 export function createEffectPlayer(

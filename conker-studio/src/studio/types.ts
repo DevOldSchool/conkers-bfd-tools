@@ -309,12 +309,16 @@ export interface AudioInfo {
   loop: number[];
   keys: number[];
   gain: number[];
+  /** How far a full bend changes the pitch, in cents. */
+  bend: number;
   envelope: number[];
   bytes: number;
   offset: number;
   channels: number;
   cues: number[];
   mouth: MouthRecord[];
+  /** Set on a sequence, up to 32767. */
+  volume?: number;
 }
 /** What a speech stream does to the mouth of who says it. */
 export type MouthRecord = [
@@ -323,6 +327,12 @@ export type MouthRecord = [
   /** An expression. 0 is the usual face, and 1 holds the last. */
   expression: number,
   ticks: number,
+];
+export type SceneTune = [
+  sequence: number,
+  volume: number,
+  /** A bit for each channel that is off. */
+  off: number,
 ];
 // Flattened catalog projection. Consumers select by kind before accessing family-specific metadata.
 export interface Asset extends AudioInfo, Transform {
@@ -420,6 +430,8 @@ export interface Asset extends AudioInfo, Transform {
   /** How long a scene script runs and where it starts, in 1/60 s. */
   length: number;
   start: number;
+  /** What the scene of a script plays by itself. */
+  music?: SceneTune[];
   /** The camera tracks of a scene script that the game uses. */
   cameras: number;
   scenes: number[];

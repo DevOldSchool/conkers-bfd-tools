@@ -15,10 +15,10 @@ interface Sounding extends Voice {
   /** When it started, by the clock of the sound card. */
   at: number;
 }
-/** On each side. The game puts speech in the middle, as loud as it can be. */
-const MIDDLE = Math.SQRT1_2;
+/** On each side, next to music and sound effects, as measured in the game. */
+const LOUDEST = 0.483;
 const loudness = ({ level }: Voice, muted: boolean) =>
-  muted ? 0 : level * MIDDLE;
+  muted ? 0 : level * LOUDEST;
 
 /** Plays the speech of a cutscene along with its timeline. */
 export function createSpeechPlayer(

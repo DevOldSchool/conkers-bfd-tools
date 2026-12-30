@@ -16,6 +16,7 @@ import { displayText } from "../audio/dialogue.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 import { cutsceneName } from "../scripts/referenceNames.ts";
 import type { StudioController } from "../controller/StudioController.ts";
+import type { Asset } from "../types.ts";
 import { useStudio } from "../StudioContext.ts";
 import { useResource } from "../useResource.ts";
 import {
@@ -35,6 +36,8 @@ import { soundDelay } from "./cutsceneClips.ts";
 import { streamsOf } from "./cutsceneSpeech.ts";
 import { createEffectPlayer } from "./effectPlayer.ts";
 import { createSpeechPlayer } from "./speechPlayer.ts";
+import { loadMusic, type Score } from "./cutsceneMusic.ts";
+import { createMusicPlayer } from "./musicPlayer.ts";
 
 const views = ["Camera", "Outside"] as const;
 /**
@@ -47,20 +50,23 @@ const LONGEST_STEP = 1000;
 function createSound(
   studio: StudioController,
   cutscene: Cutscene,
-  scene: number | undefined,
+  script: Asset,
+  scores: Map<number, Score>,
 ) {
   const speech = createSpeechPlayer(studio, cutscene),
-    effects = createEffectPlayer(studio, cutscene, scene),
-    players = [speech, effects];
+    effects = createEffectPlayer(studio, cutscene, script.scene),
+    music = createMusicPlayer(studio, cutscene, script, scores),
+    players = [speech, effects, music];
   return {
     /** Returns the names of what it cannot play. */
     async load() {
-      const [streams, sounds] = await Promise.all(
+      const [streams, sounds, sequences] = await Promise.all(
         players.map((player) => player.load()),
       );
       return [
         ...streams.map((stream) => `speech ${stream}`),
         ...sounds.map((sound) => `sound effect ${sound}`),
+        ...sequences.map((sequence) => `music ${sequence}`),
       ];
     },
     follow(time: number, muted: boolean) {
@@ -69,6 +75,7 @@ function createSound(
     mute(time: number, muted: boolean) {
       speech.mute(muted);
       effects.mute(time, muted);
+      music.mute(muted);
     },
     stop() {
       for (const player of players) player.stop();
@@ -93,10 +100,16 @@ export function CutsceneTimeline({
   const studio = useStudio(),
     tab = studio.tab,
     script = studio.catalog.get(id),
-    { value: cutscene, error } = useResource(async () => {
+    { value: loaded, error } = useResource(async () => {
       const bytes = await readViewerBytes(script.file);
-      return readCutscene(script, JSON.parse(new TextDecoder().decode(bytes)));
+      return loadMusic(
+        readCutscene(script, JSON.parse(new TextDecoder().decode(bytes))),
+        script,
+        studio.catalog.records,
+        readViewerBytes,
+      );
     }, [script]),
+    cutscene = loaded?.cutscene,
     subtitles = useMemo(
       () => (cutscene ? readBubbles(cutscene, script.texts) : []),
       [cutscene, script],
@@ -109,6 +122,7 @@ export function CutsceneTimeline({
     ),
     sound = useRef<ReturnType<typeof createSound> | null>(null),
     [silent, setSilent] = useState<string[]>([]),
+    [ready, setReady] = useState(false),
     [playing, setPlaying] = useState(false),
     frame = useRef(0),
     [, redraw] = useReducer((count: number) => count + 1, 0),
@@ -135,18 +149,22 @@ export function CutsceneTimeline({
 
   useEffect(() => () => show(null), []);
   useEffect(() => {
-    if (!cutscene) return;
-    const player = createSound(studio, cutscene, script.scene);
+    if (!loaded) return;
+    const player = createSound(studio, loaded.cutscene, script, loaded.scores);
     let open = true;
     sound.current = player;
-    player.load().then((failed) => open && setSilent(failed));
+    player.load().then((failed) => {
+      if (!open) return;
+      setSilent(failed);
+      setReady(true);
+    });
     return () => {
       open = false;
       player.close();
       sound.current = null;
     };
     // What the project has in place of a recording is played instead.
-  }, [cutscene, studio.project?.id, studio.revision]);
+  }, [loaded, studio.project?.id, studio.revision]);
   useEffect(() => {
     studio.stopAudio = pause;
     return () => {
@@ -269,6 +287,7 @@ export function CutsceneTimeline({
           {trackLabel(cutscene.tracks[list[shot]?.track], list[shot]?.track)}
         </small>
         <span className="flexible-spacer" />
+        {!ready && <small role="status">Loading sound…</small>}
         <Button
           active={!!tab.mute}
           icon="Volume2"
@@ -340,10 +359,12 @@ export function CutsceneTimeline({
           shown
         </summary>
         <p>
-          Studio plays the cameras, characters, objects, speech, subtitles and
-          sound effects, without music, echoes or the background sounds of the
-          scene. Characters that the cutscene does not move are hidden, as in
-          the game. Eyes do not look around yet, and items such as gloves are
+          Studio plays the cameras, characters, objects, speech, subtitles,
+          sound effects and music, without the echo of sound effects or the
+          background sounds of the scene. The game does not store what music
+          already plays when a cutscene starts, so Studio uses the most likely
+          tune. Characters that the cutscene does not move are hidden, as in the
+          game. Eyes do not look around yet, and items such as gloves are
           missing.
           {cutscene.tracks.some(
             (track) => track.kind === trackKind.set && isPlaced(track),

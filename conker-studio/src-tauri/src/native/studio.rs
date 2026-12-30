@@ -14,6 +14,9 @@ fn vector(bytes: &[u8], offset: usize) -> [f32; 3] {
     std::array::from_fn(|axis| real(bytes, offset + axis * 4))
 }
 
+/// The volume and flags of each sequence (gMusicTuneInfo, 8002B074).
+const TUNES: usize = 0x2b074;
+
 fn scene(rom: &[u8], scene: usize, table: &[u8]) -> Result<Vec<Value>> {
     let bundle = asset(rom, 12, scene)?;
     let scenery = asset(rom, 11, scene)?;
@@ -524,6 +527,7 @@ impl Studio {
                     external_data[sound + 13],
                     external_data[sound + 12]
                 ]);
+                row["bend"] = json!(word(src, start + 12));
                 row["envelope"] = json!([
                     u32be(external_data, envelope),
                     u32be(external_data, envelope + 4),
@@ -563,7 +567,8 @@ impl Studio {
             let sample = format!("sequence-{i}");
             self.files
                 .insert(sample.clone(), sequences[offset..offset + bytes].to_vec());
-            audio.push(json!({"format":"Sequence","slot":i,"offset":offset,"bytes":bytes,"rate":rate,"channels":2,"sample":sample}));
+            let tune = &rom[TUNES + i * 16..];
+            audio.push(json!({"format":"Sequence","slot":i,"offset":offset,"bytes":bytes,"rate":rate,"channels":2,"sample":sample,"volume":word(tune, 0),"flags":u32be(tune, 4)}));
         }
         let streams = &rom[0x1330478..];
         for i in 0..u32be(streams, 0) / 8 {

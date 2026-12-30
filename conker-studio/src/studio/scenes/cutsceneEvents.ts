@@ -115,6 +115,7 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
       kind === eventKind.cut ||
       kind === eventKind.subtitle ||
       kind === eventKind.speech ||
+      kind === eventKind.music ||
       kind === eventKind.sound ||
       kind === eventKind.loop
     )

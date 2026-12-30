@@ -322,6 +322,35 @@ try {
     heard!.map(({ subtitles }) => subtitles.map(({ text }) => text)),
     [[], ["EAT LEAD, MUTHER BUZZER!"], [], []],
   );
+  // Music makes room for speech, and one song starts the voice that sings it.
+  const quieter = heard!.map(({ music }) => music[0]);
+  assert(quieter.every(({ sequence }) => sequence === "sequence:1"));
+  assert(quieter[1].level < quieter[0].level);
+  // Scene 54 also starts one with every channel off.
+  const quiet = await call("cutscene_tracks", {
+    source,
+    id: "script:54:1",
+    times: [100],
+  });
+  assert.deepEqual(
+    quiet.heard![0].music.map(({ sequence }) => sequence),
+    ["sequence:85"],
+  );
+  const song = await call("cutscene_tracks", {
+    source,
+    id: "script:53:0",
+    times: [0, 1900],
+  });
+  assert.deepEqual(
+    song.heard!.map(({ music, speech }) => [
+      ...music.map(({ sequence }) => sequence),
+      speech?.stream,
+    ]),
+    [
+      ["sequence:75", undefined],
+      ["sequence:75", "sequence:66", "stream:239"],
+    ],
+  );
   const track = await call("cutscene_tracks", {
     source,
     id: "script:33:1",

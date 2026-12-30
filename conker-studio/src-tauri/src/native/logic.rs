@@ -218,12 +218,34 @@ fn behavior(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> 
     ))
 }
 
+/// The sequences that a scene starts with (music_start_level, 150000B0), with
+/// their volumes and a bit for each channel that is off.
+fn scene_music(header: &[u8]) -> Vec<[usize; 3]> {
+    const FIRST_ONLY: u8 = 4;
+    // These start only when a saved game opens in the scene.
+    const AFTER_LOADING: [u8; 2] = [1, 3];
+    let Some(music) = header.get(0x2c..0x39) else {
+        return vec![];
+    };
+    let count = match music[12] {
+        FIRST_ONLY => 1,
+        mode if AFTER_LOADING.contains(&mode) => 0,
+        _ => 2,
+    };
+    (music.chunks_exact(6).take(count))
+        .map(|tune| [word(tune, 0), word(tune, 2), word(tune, 4)])
+        .filter(|tune| tune[0] > 0)
+        .collect()
+}
+
 pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> Result<Vec<Value>> {
     let mut logic = vec![];
     let mut scenes = BTreeMap::<usize, Vec<usize>>::new();
     for scene in 0..69 {
         let event_list = asset(rom, 0x15, scene)?;
+        let mut music = vec![];
         if !event_list.is_empty() {
+            music = scene_music(segment(&event_list, 0));
             let ids = segment(&event_list, 1);
             ensure!(
                 ids.len() == usize::from(segment(&event_list, 0)[18]) * 2,
@@ -243,7 +265,10 @@ pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> 
                 continue;
             }
             match inflate(stream).and_then(|data| cutscenes::record(&data, scene, slot, out)) {
-                Ok(script) => logic.push(script),
+                Ok(mut script) => {
+                    script["music"] = json!(music);
+                    logic.push(script)
+                }
                 Err(error) => issues.push(format!("Scene {scene} script {slot}: {error}")),
             }
         }
@@ -292,4 +317,25 @@ pub(super) fn attachments(data: &[u8], ids: &BTreeSet<usize>) -> Result<Value> {
         actions.insert(id, parts);
     }
     Ok(json!(actions))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scene_starts_the_music_its_mode_allows() {
+        let mut header = vec![0; 0x4c];
+        for (at, value) in [(0x2c, 6), (0x2e, 18000), (0x30, 7), (0x32, 9), (0x34, 500)] {
+            header[at..at + 2].copy_from_slice(&u16::to_be_bytes(value));
+        }
+        assert_eq!(scene_music(&header), [[6, 18000, 7], [9, 500, 0]]);
+        for (mode, count) in [(4, 1), (1, 0), (3, 0), (2, 2)] {
+            header[0x38] = mode;
+            assert_eq!(scene_music(&header).len(), count);
+        }
+        header[0x2c..0x2e].fill(0);
+        assert_eq!(scene_music(&header), [[9, 500, 0]]);
+        assert!(scene_music(&header[..0x30]).is_empty());
+    }
 }

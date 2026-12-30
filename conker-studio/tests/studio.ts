@@ -4,6 +4,7 @@ import type {
   Asset,
   Change,
   NativeIndex,
+  SceneTune,
   SpawnFields,
   CastActor,
 } from "../src/studio/types.ts";
@@ -94,6 +95,12 @@ import {
   voiceAt,
 } from "../src/studio/scenes/cutsceneSpeech.ts";
 import {
+  loadMusic,
+  readMusic,
+  type Spoken,
+  type Tune,
+} from "../src/studio/scenes/cutsceneMusic.ts";
+import {
   effectsVolume,
   readSounds,
   soundLevel,
@@ -182,6 +189,7 @@ const catalog = createCatalog(
         keys: [],
         gain: [],
         envelope: [],
+        bend: 0,
         bytes: 9,
         offset: 0,
         channels: 1,
@@ -768,7 +776,12 @@ console.log(
 // Opposite track order, a duplicate playback, and an unrelated embedded
 // callback must not change the speech page clock.
 import { indexDialogue, nativeTrack } from "../src/studio/audio/dialogue.ts";
-import { schedule } from "../src/studio/audio/sequence.ts";
+import { echo } from "../src/studio/audio/echo.ts";
+import {
+  measureSequence,
+  renderSequence,
+  schedule,
+} from "../src/studio/audio/sequence.ts";
 {
   const stream = fixtureAsset({
     frames: 600,
@@ -822,16 +835,139 @@ import { schedule } from "../src/studio/audio/sequence.ts";
     255,
     47,
   );
+  // A tick is a whole number of microseconds, so times are a bit short.
+  const seconds = (time: number) => +time.toFixed(3);
   assert.deepEqual(
     schedule(sequence)
       .filter((event) => event.off)
-      .map((event) => [event.key, event.time, event.off!.time]),
+      .map(({ key, time, off }) => [key, seconds(time), seconds(off!.time)]),
     [
       [60, 0, 0.5],
       [61, 0.5, 0.75],
     ],
   );
   assert.throws(() => schedule(sequence.slice(0, -1)), /Malformed/);
+  // Two notes, of which the second loops from marker 101 for good.
+  const looping = Uint8Array.of(
+      ...header,
+      ...[0, 0xb0, 27, 2, 0, 26, 5],
+      ...[0, 0x90, 60, 100, 24],
+      ...[48, 255, 46, 101, 255],
+      ...[0, 0x90, 61, 99, 24],
+      ...[48, 255, 45, 255, 255, 0, 0, 0, 14],
+      ...[0, 255, 47],
+    ),
+    notes = (pass?: Parameters<typeof schedule>[1]) =>
+      schedule(looping, pass)
+        .filter(({ status }) => status === 9)
+        .map(({ key, time }) => [key, seconds(time)]);
+  assert.deepEqual(notes(), [
+    [60, 0],
+    [61, 0.5],
+  ]);
+  assert.deepEqual(notes({ seconds: 1.6 }), [
+    [60, 0],
+    [61, 0.5],
+    [61, 1],
+    [61, 1.5],
+  ]);
+  assert.deepEqual(notes({ marker: 1, seconds: 0.6 }), [
+    [61, 0],
+    [61, 0.5],
+  ]);
+  // At half the tempo, the rest of a note takes twice as long.
+  const slower = Uint8Array.of(
+    ...header,
+    ...[0, 0x90, 60, 100, 48],
+    ...[24, 255, 81, 0x0f, 0x42, 0x40, 0, 255, 47],
+  );
+  assert.equal(seconds(schedule(slower)[0].off!.time), 0.75);
+  // The stream that it starts belongs before the marker.
+  assert(schedule(looping).some(({ key }) => key === 26));
+  assert(!schedule(looping, { marker: 1 }).some(({ key }) => key === 26));
+  assert.throws(() => schedule(looping, { marker: 2 }), /Unknown marker/);
+  assert.equal(measureSequence(looping).length, Infinity);
+  assert.equal(seconds(measureSequence(sequence).length), 0.75);
+
+  // A steady wave shows how loud a performance is, and when.
+  const tone = fixtureAsset({
+      keys: [0, 127, 0, 127, 60, 0],
+      gain: [127, 64, 127, 64],
+      envelope: [0, 0, 0, 127, 127],
+      bend: 200,
+      sample: "wave",
+      format: "VADPCM",
+      order: 2,
+      book: Array(16).fill(0),
+      frames: 16000,
+    }),
+    wave = new Uint8Array(9000).fill(0x11).map((byte, at) =>
+      // Each sample is 1 times 2 to the 14th.
+      at % 9 ? byte : 0xe0,
+    ),
+    play = async (
+      levels: number[],
+      controls: number[] = [],
+      pass: { marker?: number; seconds: number } = { seconds: 1.6 },
+    ) => {
+      const bytes = Uint8Array.of(
+          ...header,
+          ...controls,
+          ...looping.slice(header.length),
+        ),
+        result = await renderSequence(
+          fixtureAsset({ sample: "sequence", rate: 22050 }),
+          new Map([[1, [tone]]]),
+          async (key) => (key === "wave" ? wave : bytes),
+          { ...pass, levels: Array(16).fill(Uint8Array.from(levels)) },
+        );
+      return (time: number, side = 0) =>
+        result!.channels![side][Math.round(time * 22050)];
+    },
+    close = (actual: number, expected: number) =>
+      assert(Math.abs(actual - expected) < 1e-3, `${actual} for ${expected}`),
+    // The volume of the first note and of the middle.
+    first = 0.5 * 0.9615 * (100 / 127) * Math.cos((64 / 127) * (Math.PI / 2)),
+    second = (first * 99) / 100;
+  const full = await play([255]);
+  close(full(0.1), first);
+  for (const [time, level] of [
+    [0.4, 0],
+    [0.6, second],
+    [1.1, second],
+    [1.4, 0],
+  ])
+    close(full(time), level);
+  close((await play([255], [0, 0xb0, 7, 64]))(0.1), (first * 64) / 127);
+  const right = await play([255], [0, 0xb0, 10, 127]);
+  close(right(0.1), 0);
+  close(right(0.1, 1), 0.5 * 0.9615 * (100 / 127));
+  // A channel can change a note that sounds, but one that starts silent stays
+  // silent.
+  const fading = await play([255, 255, 255, 255, 255, 255, 51]);
+  close(fading(0.05), first);
+  close(fading(0.2), first / 5);
+  const silent = await play([0, 255]);
+  close(silent(0.1), 0);
+  close(silent(0.6), second);
+  close((await play([255], [], { marker: 1, seconds: 0.3 }))(0.1), second);
+  // The filter takes the start off a steady wave.
+  const filtered = await play([255], [0, 0xb0, 33, 1, 0, 34, 64]);
+  close(filtered(0.2), (first * (26768 - 1280)) / 32768);
+  assert(filtered(0.0001) < first / 10);
+  // A wave of half the full size, made three times as loud, reaches the top.
+  close((await play([255], [0, 0xb0, 35, 2]))(0.1), (first * 2) / 3);
+  // The echo of a sound on the right is in the middle.
+  const echoed = await play([255], [0, 0xb0, 10, 127, 0, 91, 127]);
+  assert(echoed(0.2) !== 0);
+  close(echoed(0.2), echoed(0.2, 1));
+  const click = new Float32Array(44100);
+  click[0] = 1;
+  const answer = echo(click);
+  // Worked out by hand from the first two delays and the last.
+  close(answer[0], 0.0308);
+  close(answer[192], -0.0786);
+  assert(answer.slice(-2000).every((sample) => Math.abs(sample) < 1e-3));
   assert.throws(
     () => schedule(Uint8Array.of(...header, 0, 254, 1, 0, 4)),
     /Malformed/,
@@ -1749,6 +1885,141 @@ assert.deepEqual(attachmentModels(0), []);
     ]).map(({ track }) => track),
     [2, 0],
   );
+  // Music has three players, and the game's own volume for each sequence.
+  const song = (id: number, volume = 32767, flags = 0) =>
+      ["sequence:" + id, fixtureAsset({ volume, flags, sample: "" })] as const,
+    songs = new Map([
+      song(1),
+      song(2, 16384),
+      song(3),
+      song(4),
+      song(5, 32767, 3),
+      song(6, 32767, 5),
+      song(7, 32767, 1),
+      song(8, 32767, 0x40),
+    ]),
+    scores = new Map(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((id) => [
+        id,
+        { tick: 0.005, length: id === 4 ? 2 : Infinity },
+      ]),
+    ),
+    tunesOf = (
+      rows: number[][],
+      music: SceneTune[] = [],
+      speech: Spoken[] = [],
+      script = {},
+    ) =>
+      readMusic(
+        spoken(rows),
+        { scene: 1, native: 1, music, ...script },
+        songs,
+        scores,
+        speech,
+      ),
+    volumesOf = (tune: Tune, ...times: number[]) =>
+      times.map((time) => tune.volume[time - tune.from] ?? 0),
+    channelOf = (tune: Tune, channel: number, ...times: number[]) =>
+      times.map((time) => tune.channels[channel][time - tune.from]);
+  const [loud] = tunesOf([
+    [0, 100, 8, 1],
+    [0, 200, 8, 1, 6, 0, 0],
+    [0, 260, 8, 1, 7],
+    [0, 300, 8, 1, 2, 0, 50],
+    [0, 400, 8, 1, 9],
+  ]);
+  assert.equal(loud.from, 101);
+  near(
+    volumesOf(loud, 101, 200, 230, 300, 399, 401),
+    [1, 1, 0.5, 0.5, 0.5, 0].map((value, at) =>
+      at === 3 || at === 4 ? (50 * 328) / 32768 : value,
+    ),
+  );
+  // One more than the players there are is never heard. One that ends makes
+  // way for another.
+  assert.deepEqual(
+    tunesOf([
+      [0, 10, 8, 1],
+      [0, 20, 8, 4],
+      [0, 30, 8, 2],
+      [0, 40, 8, 3],
+      [0, 400, 8, 7],
+    ]).map(({ sequence }) => sequence),
+    [1, 4, 2, 7],
+  );
+  // Channels are turned on and off, fade, and can start off.
+  const [mixed] = tunesOf(
+    [
+      [0, 100, 8, 1, 1, 1, 1],
+      [0, 100, 8, 1, 1, 2, 0],
+      [0, 200, 8, 1, 4, 3, 0],
+      [0, 260, 8, 1, 5, 3],
+    ],
+    [[1, 32767, 1]],
+  );
+  assert.deepEqual(channelOf(mixed, 0, 99, 101), [0, 255]);
+  assert.deepEqual(channelOf(mixed, 1, 99, 101), [255, 0]);
+  const [before, during, after] = channelOf(mixed, 2, 200, 230, 700);
+  assert(before === 255 && during > 0 && during < 255 && after === 0);
+  // A jump to a marker starts another part.
+  assert.deepEqual(
+    tunesOf([
+      [0, 100, 8, 1],
+      [0, 300, 8, 1, 8, 0, 4],
+    ]).map(({ marker, from }) => [marker, from]),
+    [
+      [null, 101],
+      [4, 300],
+    ],
+  );
+  // Speech, and tunes that play alone or first, make the others quieter.
+  const talk = (stream: number) => [{ stream, begin: 100, end: 500 }],
+    talkedOver = (id: number, stream: number) =>
+      volumesOf(tunesOf([], [[id, 32767, 0]], talk(stream))[0], 99, 400, 900);
+  near(talkedOver(1, 1), [1, 14000 / 32768, 1]);
+  near(talkedOver(7, 1), [1, 1, 1]);
+  near(talkedOver(1, 125), [1, 1, 1]);
+  for (const [id, under, own] of [
+    [5, 500 / 32768, 1],
+    [6, 6000 / 32768, 1],
+  ]) {
+    const [below, above] = tunesOf([[0, 100, 8, id]], [[1, 32767, 0]]);
+    near([...volumesOf(below, 900), ...volumesOf(above, 900)], [under, own]);
+  }
+  near(volumesOf(tunesOf([[0, 100, 8, 6]], [[8, 32767, 0]])[0], 900), [1]);
+  // An event from before the start of the cutscene waits for it.
+  const [{ from }] = readMusic(
+    { ...spoken([[0, 60, 8, 1]]), start: 100 },
+    { scene: 1, native: 1 },
+    songs,
+    scores,
+  );
+  assert.equal(from, 101);
+  // What plays as it opens is what it changes without starting it, or else
+  // the music of the scene.
+  const opening = (...rows: number[][]) =>
+    tunesOf(rows, [[1, 9000, 0]])
+      .filter(({ from }) => from === 0)
+      .map(({ sequence, volume }) => [sequence, +volume[0].toFixed(3)]);
+  assert.deepEqual(opening(), [[1, 0.275]]);
+  assert.deepEqual(opening([0, 100, 8, 2, 9]), [[2, 0.5]]);
+  assert.deepEqual(opening([0, 100, 8, 1]), []);
+  assert.deepEqual(opening([0, 900, 8, 4, 9]), [[1, 0.275]]);
+  assert.deepEqual(opening([0, 100, 8, 1, 9], [0, 200, 8, 1]), [[1, 0.275]]);
+  // A song starts the voices that sing it, as if the cutscene did.
+  const sung = await loadMusic(
+    spoken([[0, 100, 8, 1]]),
+    { scene: 1, native: 1 },
+    songs,
+    // The controllers of stream 205, and one note.
+    async () =>
+      Uint8Array.of(
+        ...[...Array(3).fill(0), 68, ...Array(63).fill(0), 48],
+        ...[0, 0xb0, 27, 2, 0, 26, 5, 0, 0x90, 60, 100, 48, 48, 255, 47],
+      ),
+  );
+  assert.deepEqual(streamsOf(sung.cutscene), [205]);
+  assert.equal(voiceAt(sung.cutscene, () => 5, 163.5)!.elapsed, 1);
   // The volume of all of them goes a tenth of the way every other tick.
   const quiet = spoken([[0, 100, 5, 0x63, 0, 0, 0]]);
   near(

@@ -3,11 +3,13 @@ import AudioWorker from "./audio-worker.ts?worker&inline";
 import { musicPlan } from "./music.ts";
 
 import type { Channels, Cue } from "./music.ts";
+import type { Performance } from "./sequence.ts";
 export type AudioJob = {
   key: string;
   row: Asset;
   bank: Catalog["instruments"] | null;
   plan: ReturnType<typeof musicPlan>;
+  performance?: Performance;
 };
 export type Rendered<T> = {
   tracks?: Record<string, T & { lines: number[][] | null }>;
@@ -30,7 +32,8 @@ const ready = new Map<string, Cached>(),
   pending = new Map<string, Promise<Cached>>();
 // A long score must not block ordinary effects or dialogue auditions.
 const scores: Lane = { queue: Promise.resolve() },
-  sounds: Lane = { queue: Promise.resolve() };
+  sounds: Lane = { queue: Promise.resolve() },
+  performances: Lane = { queue: Promise.resolve() };
 let used = 0;
 const limit = 192 * 1024 * 1024;
 
@@ -124,5 +127,27 @@ export function sourceAudio(
     .finally(() => pending.delete(key));
   pending.set(key, job);
   lane.queue = job.catch(() => {});
+  return job;
+}
+
+/** Renders a sequence as a cutscene plays it. Null if nothing is heard. */
+export function performedAudio(
+  catalog: Catalog,
+  row: Asset,
+  performance: Performance,
+  read: Read,
+  /** Whether it is still needed when its turn comes. */
+  wanted: () => boolean,
+) {
+  const job = performances.queue.then(async () => {
+    if (!wanted()) return null;
+    const { tracks } = await run(
+      performances,
+      { key: "", row, bank: catalog.instruments, plan: null, performance },
+      read,
+    );
+    return tracks?.Original.channels ?? null;
+  });
+  performances.queue = job.catch(() => {});
   return job;
 }

@@ -114,6 +114,8 @@ export interface CutsceneCamera {
   position: Vector;
   /** A unit vector. */
   direction: Vector;
+  /** How far away the point is that it looks at. */
+  distance: number;
   /** Degrees. Above 0 the camera leans to its left. */
   roll: number;
   /** Degrees, across and down the picture. */
@@ -208,6 +210,9 @@ const radians = Math.PI / 180;
 /** The field of view changes by at most this much either way (15020EC4). */
 const zoom = (value = 0) => Math.max(-20, Math.min(value, 40));
 
+/** Where a camera looks if it has angles instead of a target (80089544). */
+const AHEAD = 400;
+
 /** The camera of a track as cutscene_apply_tracks (15020EC4) places it. */
 export function cameraAt(
   { tracks }: Cutscene,
@@ -220,7 +225,8 @@ export function cameraAt(
   const position: Vector = [...trackPosition(track, time)],
     height = read(channel.height),
     shared = zoom(read(channel.zoom));
-  let direction: Vector;
+  let direction: Vector,
+    distance = AHEAD;
   if (track.subject === lookMode.angles) {
     const yaw = read(channel.yaw) * radians,
       pitch = read(channel.pitch) * radians;
@@ -238,14 +244,15 @@ export function cameraAt(
         x - position[0],
         y + track.height + height - position[1],
         z - position[2],
-      ],
-      distance = Math.hypot(...toTarget) || 1;
+      ];
+    distance = Math.hypot(...toTarget) || 1;
     direction = toTarget.map((value) => value / distance) as Vector;
   }
   return {
     track: index,
     position,
     direction,
+    distance,
     roll: read(channel.roll),
     fieldOfView: {
       x: fieldOfView.x + zoom(read(channel.zoomX)) + shared,

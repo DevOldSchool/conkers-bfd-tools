@@ -15,6 +15,7 @@ import {
   objectSwitches,
   readCutscene,
   shots,
+  ticksPerSecond,
   trackKind,
   trackOf,
 } from "../../src/studio/scenes/cutscene.ts";
@@ -29,8 +30,10 @@ import {
   readFace,
   speakerCues,
 } from "../../src/studio/scenes/cutsceneFaces.ts";
+import { loadMusic, readMusic } from "../../src/studio/scenes/cutsceneMusic.ts";
 import {
   mouthCues,
+  spokenParts,
   streamLength,
   voiceAt,
 } from "../../src/studio/scenes/cutsceneSpeech.ts";
@@ -130,7 +133,7 @@ export function registerSceneTools({
     ),
     registerTool(
       "cutscene_tracks",
-      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, and the text of each subtitle. Edits to audio, sound effects and music are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second), its face and the actor and joint that hold it, which replace its own position. A face has the mouth shapes it changes between and how far from 0 to 1, the numbers of its two eye pictures and two others, and the degrees that a command opens its jaw. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
+      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, the same for each music sequence, and the text of each subtitle. The seconds of music count from its start or its last jump. The game does not store what already plays when a cutscene starts, so that music is a guess. Edits to audio and sound effects are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second), its face and the actor and joint that hold it, which replace its own position. A face has the mouth shapes it changes between and how far from 0 to 1, the numbers of its two eye pictures and two others, and the degrees that a command opens its jaw. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
       {
         ...asset,
         track: index.optional(),
@@ -144,18 +147,43 @@ export function registerSceneTools({
         const stored = JSON.parse(
           new TextDecoder().decode(await library.read(record.file)),
         );
-        const cutscene = readCutscene(record, stored);
+        const { cutscene, scores } = await loadMusic(
+          readCutscene(record, stored),
+          record,
+          catalog.records,
+          (key) => library.read(key),
+        );
         requireThat(
           (input.times ?? []).every((time) => time <= cutscene.length),
           `This cutscene ends at ${cutscene.length}`,
         );
+        const lengthOf = (stream: number) =>
+            streamLength(catalog.records, stream),
+          tunes = input.times
+            ? readMusic(
+                cutscene,
+                record,
+                catalog.records,
+                scores,
+                spokenParts(cutscene, lengthOf),
+              )
+            : [],
+          music = (time: number) =>
+            tunes.flatMap(({ sequence, from, volume, channels }) => {
+              const level = volume[time - from];
+              return level && channels.some((levels) => levels[time - from])
+                ? [
+                    {
+                      sequence: "sequence:" + sequence,
+                      seconds: (time - from) / ticksPerSecond,
+                      level,
+                    },
+                  ]
+                : [];
+            });
         const bubbles = readBubbles(cutscene, record.texts),
           speech = (time: number) => {
-            const voice = voiceAt(
-              cutscene,
-              (stream) => streamLength(catalog.records, stream),
-              time,
-            );
+            const voice = voiceAt(cutscene, lengthOf, time);
             return (
               voice && {
                 stream: "stream:" + voice.stream,
@@ -188,13 +216,16 @@ export function registerSceneTools({
           asset: record.id,
           start: cutscene.start,
           length: cutscene.length,
-          cameras: input.times?.map((time) => ({
-            time,
-            camera: cameraAt(cutscene, liveCamera(cutscene, time), time),
-          })),
+          cameras: input.times?.map((time) => {
+            const camera = cameraAt(cutscene, liveCamera(cutscene, time), time);
+            if (!camera) return { time, camera };
+            const { distance: _, ...view } = camera;
+            return { time, camera: view };
+          }),
           heard: input.times?.map((time) => ({
             time,
             speech: speech(time),
+            music: music(time),
             subtitles: bubbles.flatMap((bubble) => {
               const state = bubbleAt(bubble, time);
               return state

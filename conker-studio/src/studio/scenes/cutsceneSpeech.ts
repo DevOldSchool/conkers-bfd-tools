@@ -131,6 +131,17 @@ function readSpeech(cutscene: Cutscene, duration: (stream: number) => number) {
   return stretches;
 }
 
+/** When something speaks, in ticks, from the event that starts it. */
+export const spokenParts = (
+  cutscene: Cutscene,
+  duration: (stream: number) => number,
+) =>
+  readSpeech(cutscene, duration).map(({ stream, origin, begin, end }) => ({
+    stream,
+    begin: begin - LEAD,
+    end: Math.min(end, origin + duration(stream) * ticksPerSecond),
+  }));
+
 /** What is heard at a time. */
 export function voiceAt(
   cutscene: Cutscene,
