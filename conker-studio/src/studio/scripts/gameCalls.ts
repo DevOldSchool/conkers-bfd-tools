@@ -116,6 +116,30 @@ export const referenceClasses: Record<number, string> = {
   15: "helpers",
 };
 
+/** The scene that keeps the cutscenes for all of them. */
+const SHARED_CUTSCENES = 37;
+/**
+ * The scene of the cutscene that an action plays, by the values after the
+ * action. Undefined is the scene that is loaded and null is not known. Matches
+ * script_requests in the reader.
+ */
+export function cutsceneScene(
+  action: number | null,
+  values: (number | null)[],
+): number | null | undefined {
+  // playWithFlags has its flags first and two more values.
+  const extra = action === 3 ? values.length - 2 : values.length,
+    last = values.at(-1) ?? null;
+  if (action === 4 || action === 5) return SHARED_CUTSCENES;
+  if (action !== 1 && action !== 2 && action !== 3) return undefined;
+  if (extra === 0 || extra === 4) return undefined;
+  if (extra !== 1) return null;
+  // Without flags, the value can also be the actor that it is for.
+  return action !== 3 && last !== null && last >>> 12 === ACTOR
+    ? undefined
+    : last;
+}
+
 // Where the game has no known use for a field, the name gives its offset in the
 // record, such as setFlags101 for the actor byte at 0x101.
 const actions: Record<number, Calls> = {

@@ -20,8 +20,12 @@ fn duration(character: usize, animation: usize, stored: usize) -> usize {
 /// By character and animation.
 pub(super) type Motions = BTreeMap<usize, BTreeMap<usize, Value>>;
 
+const ATTACH: u64 = 105;
+const DETACH: u64 = 106;
+
 /// Each holds the pair, its length in frames, whether it repeats when told to
-/// stop, and its file if the model's own clips lack it.
+/// stop, its file if the model's own clips lack it, and when it adds or removes
+/// a set of parts: the frame, the set and whether it adds it.
 pub(super) fn motions(
     rom: &[u8],
     layouts: &[Layout],
@@ -61,7 +65,14 @@ pub(super) fn motions(
             } else {
                 None
             };
-            rows.insert(animation, json!([pair, duration, playback.repeats, file]));
+            let parts: Vec<_> = (table[animation][1].as_array().into_iter().flatten())
+                .filter(|event| matches!(event[1].as_u64(), Some(ATTACH | DETACH)))
+                .map(|event| json!([event[0], event[2], event[1] == ATTACH]))
+                .collect();
+            rows.insert(
+                animation,
+                json!([pair, duration, playback.repeats, file, parts]),
+            );
         }
         motions.insert(character, rows);
     }

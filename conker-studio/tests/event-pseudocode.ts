@@ -418,6 +418,7 @@ const actors = [
     scale: [1, 1] as [number, number],
     modelOffsetY: 0,
     fadesOnDeath: false,
+    attachmentSet: 0,
   })),
 );
 const nameIn = (...scenes: number[]) =>
@@ -516,6 +517,67 @@ assert.deepEqual(
     parts.map((part) => part.text).join(""),
   ),
 );
+
+// A call can play the cutscene of another scene, and some have no words.
+{
+  const scripts = new Map(
+    (
+      [
+        { id: "script:1:2", texts: ["here"] },
+        { id: "script:2:2", texts: [] },
+        { id: "script:7:2", texts: ["there"] },
+        { id: "script:37:2", texts: [] },
+      ] as unknown as Asset[]
+    ).map((row) => [row.id, row]),
+  );
+  const played = (
+    scenes: number[],
+    ...numbers: number[]
+  ): (string | number | null | undefined)[] => {
+    const rows = assemble(
+        ENTER,
+        ...numbers
+          .toReversed()
+          .map((item): [number, Operand] => [24, value(item)]),
+        [25, native(6)],
+        END,
+      ),
+      [{ lines }] = readableProgram(
+        rows,
+        {},
+        [32],
+        referenceNames({ records: scripts, actors: [] }, {
+          kind: "program",
+          scenes,
+        } as Asset),
+      ),
+      { parts } = lines[0];
+    return parts.flatMap<string | number | null | undefined>(
+      ({ note, text, asset, edit }) =>
+        note && !/^ ?[/*]/.test(text)
+          ? [text, asset]
+          : edit?.scene === undefined
+            ? []
+            : [edit.scene],
+    );
+  };
+  const CALLED = 0x1002,
+    here = ['"here"', "script:1:2"],
+    there = ['"there"', "script:7:2"],
+    silent = (scene: number) => ["no words", `script:${scene}:2`];
+  assert.deepEqual(played([1], CALLED, 1), here);
+  assert.deepEqual(played([1], CALLED, 1, 7), [7, ...there]);
+  // An actor to play it for, not a scene.
+  assert.deepEqual(played([1], CALLED, 1, ACTORS), here);
+  assert.deepEqual(played([1], CALLED, 3, 1, 2, 7), [7, ...there]);
+  assert.deepEqual(played([1], CALLED, 5), [37, ...silent(37)]);
+  assert.deepEqual(played([2], CALLED, 1), silent(2));
+  // Two scenes without words still have different cutscenes.
+  const [first, record, second] = played([2, 37], CALLED, 1);
+  assert.match(String(first), /^no words in /);
+  assert.equal(record, "script:2:2");
+  assert.notEqual(second, first);
+}
 
 // A plain number is named by what it is used for. A behavior is one that the
 // actor's own character has, so it follows a variable to where it was spawned.

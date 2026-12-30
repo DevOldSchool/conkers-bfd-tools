@@ -24,16 +24,20 @@ type FoundName = Omit<ReferenceName, "scenes"> & { shared?: string };
 /**
  * What a script's number stands for. `spawning` is set for a number that asks
  * for a new record, because actors are spawned by ID but used by position.
+ * `scene` is set for a cutscene of another scene. Null means it is not known.
  */
 export type ReferenceNames = (
   kind: number,
   index: number,
   spawning?: boolean,
+  scene?: number | null,
 ) => ReferenceName[];
 
 /** Stored for an actor that has no model. */
 export const NO_MODEL = 255;
 const MAX_SPEECH = 32;
+/** Stands for a cutscene that has no text. */
+const WORDLESS = "no words";
 
 export function recordTitle(records: Catalog["records"], id: string) {
   const record = records.get(id);
@@ -120,8 +124,12 @@ export function referenceNames(
     if (kind === ACTOR) return actor(scene, index, spawning);
     if (kind === CUTSCENE) {
       const script = records.get(["script", scene, index].join(":"));
-      const text = script && cutsceneName(script);
-      return text ? { text, asset: script.id } : undefined;
+      return (
+        script && {
+          text: cutsceneName(script) || WORDLESS,
+          asset: script.id,
+        }
+      );
     }
     if (kind === ZONE) {
       const zone = records.get(["trigger", scene, index].join(":"));
@@ -141,7 +149,7 @@ export function referenceNames(
     return undefined;
   }
 
-  return (kind, index, spawning) => {
+  return (kind, index, spawning, other) => {
     if (kind === EVENT) {
       const event = records.get("program:" + index);
       return event?.title
@@ -157,9 +165,13 @@ export function referenceNames(
         : [];
     }
     const names = new Map<string, ReferenceName & FoundName>();
-    for (const scene of scenes) {
+    const searched = other === undefined ? scenes : [other ?? []].flat();
+    for (const scene of searched) {
       const found = find(scene, kind, index, spawning);
       if (!found) continue;
+      // These are different cutscenes, although nothing tells them apart.
+      if (found.text === WORDLESS && searched.length > 1)
+        found.text += " in " + sceneName(scene);
       const same = names.get(found.text);
       if (!same) names.set(found.text, { ...found, scenes: [scene] });
       else {
@@ -185,9 +197,11 @@ export function referenceChoices(
   script: Asset,
   kind: number,
   spawning?: boolean,
+  scene?: number | null,
 ) {
   const { records, actors } = catalog;
-  const scenes = scriptScenes(script),
+  const scenes =
+      scene === undefined ? scriptScenes(script) : [scene ?? []].flat(),
     names = referenceNames(catalog, script);
   const numbers = new Set<number>();
   if (kind === EVENT)
@@ -215,7 +229,7 @@ export function referenceChoices(
   return [...numbers]
     .sort((a, b) => a - b)
     .flatMap((value) => {
-      const text = names(kind, value, spawning)
+      const text = names(kind, value, spawning, scene)
         .map((name) => name.text)
         .join(" or ");
       return text ? [{ value, text }] : [];

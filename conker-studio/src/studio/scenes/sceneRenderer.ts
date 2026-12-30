@@ -21,7 +21,7 @@ import { transformChanges } from "./sceneEdit.ts";
 import { selection, locked } from "./placements.ts";
 import * as THREE from "three";
 import { sceneFields } from "../project.ts";
-import { modelViewer } from "../desktopViewer.ts";
+import { modelViewer, readViewerBytes } from "../desktopViewer.ts";
 import {
   radians,
   createPartMesh,
@@ -55,7 +55,17 @@ import {
   trackOf,
   type CutsceneTrack,
 } from "./cutscene.ts";
-import { movedRecord, objectAt } from "./cutsceneActors.ts";
+import {
+  isFixed,
+  movedRecord,
+  objectAt,
+  objectRecord,
+} from "./cutsceneActors.ts";
+import {
+  applyChange,
+  changesBefore,
+  type ObjectChange,
+} from "./earlierEvents.ts";
 import { createSubtitleOverlay } from "./subtitleOverlay.ts";
 import {
   createCutsceneStage,
@@ -306,6 +316,10 @@ export function createSceneRenderer(
   const replaced = new Map<string, THREE.Object3D>();
   /** What the open cutscene moves, by the ID of its record. */
   const moved = new Map<string, CutsceneTrack>();
+  /** What the game changed before the open cutscene, by the ID of a record. */
+  const changed = new Map<string, ObjectChange>();
+  /** The objects that the game finds by their number. */
+  const named = new Set<string>();
 
   async function castBody(id: string) {
     const model = await modelViewer()
@@ -342,13 +356,31 @@ export function createSceneRenderer(
     for (const [id, object] of replaced) entries.set(id, object);
     replaced.clear();
     moved.clear();
+    changed.clear();
   }
   async function setStage(wanted: CutsceneFrame) {
     const { id, cutscene } = wanted;
     clearStage();
     // Bodies are cloned and entries replaced, so the scene has to be there.
     await ready;
+    const before = await changesBefore(
+      studio.catalog,
+      studio.catalog.get(id),
+      async ({ file }) =>
+        JSON.parse(new TextDecoder().decode(await readViewerBytes(file))),
+    ).catch((error) => {
+      console.warn("Earlier events unavailable", id, error);
+      return new Map<number, ObjectChange>();
+    });
     if (closed || !isSamePlay(cutsceneFrame, wanted)) return;
+    for (const { selector } of rows) {
+      const row = objectRecord(rows, selector);
+      if (row) named.add(row.id);
+    }
+    for (const [selector, change] of before) {
+      const row = objectRecord(rows, selector);
+      if (row) changed.set(row.id, change);
+    }
     for (const track of cutscene.tracks) {
       const row =
         trackOf(cutscene, track.kind, track.subject) === track &&
@@ -357,21 +389,34 @@ export function createSceneRenderer(
     }
     sync();
     if (!(await stage.open(id, cutscene, rows[0]?.scene)) || closed) return;
-    for (const [actor, object] of stage.objects()) {
+    for (const { id: actor, object, parts } of stage.objects()) {
       const row = rows.find(
           ({ id, spawn }) => spawn?.id === actor && moved.has(id),
         ),
         stored = row && entries.get(row.id);
       if (!row || !stored) continue;
-      object.traverse((part) => {
-        part.userData.id = row.id;
-      });
+      for (const group of [object, ...parts])
+        group.traverse((part) => {
+          part.userData.id = row.id;
+        });
       stored.visible = false;
       replaced.set(row.id, stored);
       entries.set(row.id, object);
     }
     await refresh();
     sync();
+  }
+  /** Whether the game shows an object. Undefined if nothing says so. */
+  function shownBy(
+    row: Asset,
+    switches: ReturnType<typeof objectSwitches>,
+  ): boolean | undefined {
+    if (!named.has(row.id)) return undefined;
+    // The game shows what a cutscene moves, even if it was hidden.
+    return (
+      switches.get(row.selector) ??
+      (moved.has(row.id) || changed.get(row.id)?.shown)
+    );
   }
   /** Puts what the cutscene moves in its place and hides what it leaves out. */
   function playCutscene({ cutscene, time, through }: CutsceneFrame) {
@@ -390,9 +435,19 @@ export function createSceneRenderer(
       );
       if (row.spawn && (track || !everyone))
         object.visible = object.userData.inLayers && chosen;
-      if (row.spawn || !track) continue;
-      const shown = switches.get(row.selector) ?? true,
-        state = objectAt(track, row, time);
+      if (row.spawn) continue;
+      const change = changed.get(id),
+        shown = shownBy(row, switches) ?? true,
+        state = track
+          ? objectAt(track, row, time)
+          : change && !isFixed(row)
+            ? {
+                position: applyChange(row.position, change.position),
+                rotation: applyChange(row.rotation, change.rotation),
+                scale: applyChange(row.scale, change.scale),
+              }
+            : null;
+      if (!track && !change && shown) continue;
       object.visible = object.userData.inLayers && (shown || chosen);
       const pickup = pickups.get(id),
         surface = collisionMeshes.get(id);
@@ -420,7 +475,8 @@ export function createSceneRenderer(
    * What must not show through a cutscene's camera: Studio's own markers, and
    * characters and objects that the game does not show at that time.
    */
-  function outOfShot() {
+  function outOfShot({ cutscene, time }: CutsceneFrame) {
+    const switches = objectSwitches(cutscene, time);
     const objects = [...entries].flatMap(([id, object]) => {
       const row = studio.catalog.records.get(id);
       if (!row) return [];
@@ -429,7 +485,7 @@ export function createSceneRenderer(
         row.drawEnabled === false ||
         (row.spawn
           ? !replaced.has(id) && (!row.model || addedLater(row))
-          : !!row.model && !moved.has(id) && offAtStart(row));
+          : !!row.model && !(shownBy(row, switches) ?? !offAtStart(row)));
       return absent ? [object] : [];
     });
     return [
@@ -448,7 +504,7 @@ export function createSceneRenderer(
       shot = cameraAt(cutscene, live, time);
     if (!shot) return false;
     lookThrough(lens, shot);
-    const hidden = outOfShot().filter((object) => object.visible);
+    const hidden = outOfShot(cutsceneFrame).filter((object) => object.visible);
     for (const object of hidden) object.visible = false;
     renderer.setClearColor(0x000000);
     renderer.clear();
@@ -695,7 +751,9 @@ export function createSceneRenderer(
     // Hidden layers, such as large trigger zones, must not push the camera out.
     // Nor may characters that wait far away from the level, or nodes, whose size
     // depends on the view.
-    const actors = new Set(stage.objects().map(([, object]) => object)),
+    const actors = new Set<THREE.Object3D>(
+        stage.objects().flatMap(({ object, parts }) => [object, ...parts]),
+      ),
       shown = root.children.filter((object) => object.visible),
       level = shown.filter((object) => {
         const row = studio.catalog.records.get(object.userData.id);

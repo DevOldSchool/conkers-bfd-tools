@@ -29,6 +29,7 @@ import {
   trackKind,
   type Cutscene,
 } from "./cutscene.ts";
+import { CutsceneLinks } from "./CutsceneLinks.tsx";
 import { eventLabel, eventsNotShown, trackLabel } from "./cutsceneEvents.ts";
 import type { CutsceneFrame } from "./cutsceneOverlay.ts";
 import { bubbleAt, readBubbles } from "./cutsceneSubtitles.ts";
@@ -354,6 +355,10 @@ export function CutsceneTimeline({
         </p>
       )}
       <details>
+        <summary>Characters, sound and scripts</summary>
+        <CutsceneLinks script={script} cutscene={cutscene} jump={jump} />
+      </details>
+      <details>
         <summary>
           {cutsceneName(script) || script.label} · {notShown.length} events not
           shown
@@ -364,8 +369,9 @@ export function CutsceneTimeline({
           background sounds of the scene. The game does not store what music
           already plays when a cutscene starts, so Studio uses the most likely
           tune. Characters that the cutscene does not move are hidden, as in the
-          game. Eyes do not look around yet, and items such as gloves are
-          missing.
+          game. Objects are where the events before the cutscene leave them, as
+          far as the game always does the same. Eyes do not look around yet, and
+          items that change their picture keep the first one.
           {cutscene.tracks.some(
             (track) => track.kind === trackKind.set && isPlaced(track),
           ) &&

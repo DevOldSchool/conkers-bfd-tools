@@ -12,6 +12,7 @@ declare const heard: {
   stops: number;
 }[];
 declare const usualFace: import("../src/studio/types.ts").FaceModel;
+declare const usualEyes: import("../src/studio/types.ts").AttachedPart[];
 import { displayText } from "../src/studio/audio/dialogue.ts";
 // Release-webview integration test. Chromium intercepts all requests locally.
 // Use the actual native reader and application, with memory-only file dialogs.
@@ -750,7 +751,7 @@ try {
   await timeline.getByRole("button", { name: "Pause" }).click();
   const played = +(await slider.inputValue());
   assert(played > paused && played < paused + 200, `${paused} to ${played}`);
-  await timeline.getByText(/35 events not shown/).click();
+  await timeline.getByText(/31 events not shown/).click();
   // Its speech plays along, from the right place and until it is paused.
   await page.evaluate(() => {
     Object.assign(globalThis, { heard: [] });
@@ -884,6 +885,8 @@ try {
       await timeline.getByRole("button", { name: "Close cutscene" }).click();
       return pixels;
     };
+    // The first time loads the bodies, however long that takes.
+    await watch();
     const complete = await watch();
     assert((await watch()) === complete, `${script} varies`);
     await page.evaluate(
@@ -899,6 +902,54 @@ try {
       studio.catalog.faces[body] = usualFace;
     }, body);
   }
+  // An expression makes eyes pop out here, and an earlier event broke the wall.
+  const watchTunnel = async (time: number) => {
+    await page.evaluate(() => studio.go("script:2:3"));
+    await page.getByRole("button", { name: "Watch in Scenes" }).click();
+    await slider.waitFor();
+    await acting(time);
+    await page.waitForTimeout(700);
+    return acting(time);
+  };
+  const closeCutscene = () =>
+    timeline.getByRole("button", { name: "Close cutscene" }).click();
+  await watchTunnel(270);
+  await closeCutscene();
+  const eyesOut = await watchTunnel(270);
+  await closeCutscene();
+  const openTunnel = await watchTunnel(120);
+  await closeCutscene();
+  await page.evaluate(() => {
+    const { attachments, records } = studio.catalog;
+    Object.assign(globalThis, { usualEyes: attachments[5] });
+    attachments[5] = [];
+    records.get("program:88")!.needs = [];
+  });
+  assert.notEqual(await watchTunnel(270), eyesOut);
+  await closeCutscene();
+  assert.notEqual(await watchTunnel(120), openTunnel);
+  await page.evaluate(() => {
+    const { attachments, records } = studio.catalog;
+    attachments[5] = usualEyes;
+    records.get("program:88")!.needs = [87];
+  });
+  // Its links go to a time, to what starts it and back.
+  await timeline.getByText("Characters, sound and scripts").click();
+  await timeline
+    .getByRole("button", { name: "Go to 0:04.1, Sound effect 88" })
+    .click();
+  assert.equal(await slider.inputValue(), "250");
+  await timeline.getByRole("button", { name: /Enter Bronto cavern/ }).click();
+  await page
+    .getByText("Cutscenes it can play in the original game · 1")
+    .waitFor();
+  assert.equal(await page.evaluate(() => studio.tab.id), "program:88");
+  await page.getByRole("button", { name: /Script 3 · "hey, maestro/ }).click();
+  await slider.waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => [studio.tab.id, studio.tab.cutscene]),
+    ["scene:2", "script:2:3"],
+  );
   // A subtitle has its bubble in the picture, and its text below it.
   await page.evaluate(() => studio.go("script:6:8"));
   await page.getByRole("button", { name: "Watch in Scenes" }).click();

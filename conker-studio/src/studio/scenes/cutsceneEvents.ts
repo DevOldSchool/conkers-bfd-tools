@@ -44,7 +44,9 @@ const kinds: Record<number, Label> = {
     ][marker],
   11: ({ value }) => `Speech ${value}`,
   12: ({ value }) => `Expression ${value}`,
-  13: ({ value }) => `Attachment ${value + 1}`,
+  [eventKind.attach]: ({ value, arguments: [action] }) =>
+    [`Attachment ${value + 1}`, `Remove attachment ${value + 1}`][action] ??
+    `Picture of attachment ${value + 1}`,
   17: ({ value, arguments: [on] }) =>
     [
       on ? "Face along the path" : "Stop facing along the path",
@@ -55,6 +57,8 @@ const commands: Record<number, Label> = {
   0x01: ({ arguments: [end] }) => (end ? "End of fade" : "Fade"),
   [command.showEveryone]: ({ arguments: [end] }) =>
     end ? "Hide other characters" : "Show other characters",
+  [command.animationEvents]: ({ arguments: [off] }) =>
+    off ? "Events of animations off" : "Events of animations on",
   [command.remove]: ({ arguments: [remove] }) =>
     remove ? "Remove character" : "Character dies",
   [command.attach]: ({ arguments: [end, , actor] }) =>
@@ -91,11 +95,13 @@ export const eventLabel = (event: Described, texts: string[] = []) =>
     : `Event kind ${event.kind}`);
 
 /** What Studio plays of an actor's events. A turn has two known values. */
-const actorEvents = ({ kind, value }: CutsceneEvent) =>
+const actorEvents = ({ kind, value, arguments: [action] }: CutsceneEvent) =>
   kind === eventKind.animation ||
   kind === eventKind.mouthShape ||
   kind === eventKind.eyes ||
   kind === eventKind.expression ||
+  // Adding or removing parts. The other actions change their picture.
+  (kind === eventKind.attach && action <= 1) ||
   (kind === eventKind.turn && value <= 1) ||
   (kind === eventKind.command && actorCommands.includes(value));
 const actorCommands = [

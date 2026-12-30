@@ -305,19 +305,22 @@ export function actorAt(
 }
 
 /** Whether the game has nothing that redraws a level piece once it is loaded. */
-const isFixed = (row: Asset) =>
+export const isFixed = (row: Asset) =>
   !!(row.transformFlags & 1) && !row.callbacks?.some((address) => +address);
 
 const objectKinds = ["scenery", "placement"];
+/** The object with an ID, of which the game takes the first. */
+export const objectRecord = (rows: Asset[], selector: number) =>
+  rows.find(
+    (row) => objectKinds.includes(row.kind) && row.selector === selector,
+  );
 /** The record a track moves. The game takes the first with its ID. */
 export const movedRecord = (rows: Asset[], { kind, subject }: CutsceneTrack) =>
-  rows.find((row) =>
-    kind === trackKind.actor
-      ? row.spawn?.id === subject
-      : kind === trackKind.prop &&
-        objectKinds.includes(row.kind) &&
-        row.selector === subject,
-  );
+  kind === trackKind.actor
+    ? rows.find((row) => row.spawn?.id === subject)
+    : kind === trackKind.prop
+      ? objectRecord(rows, subject)
+      : undefined;
 
 /** An object that a cutscene moves, as 15020EC4 places it. */
 export function objectAt(

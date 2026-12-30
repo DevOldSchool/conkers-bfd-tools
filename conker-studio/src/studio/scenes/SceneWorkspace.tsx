@@ -14,6 +14,7 @@ import { CutsceneTimeline } from "./CutsceneTimeline.tsx";
 import { isInCamera } from "./openCutscene.ts";
 import { characterModel } from "../scripts/behaviorNames.ts";
 import type { CutsceneFrame } from "./cutsceneOverlay.ts";
+import { partModel } from "./cutsceneParts.ts";
 
 export function SceneWorkspace() {
   const studio = useStudio(),
@@ -65,10 +66,14 @@ export function SceneWorkspace() {
                 ? row.members.map((member) => member.model)
                 : [row.model],
             ),
-            // A cutscene also draws the player, who has no record.
+            // A cutscene also draws the player, who has no record, and what
+            // the characters wear.
             ...(studio.catalog.actors[selected.scene] ?? []).map(({ body }) =>
               body === null ? "" : characterModel(body),
             ),
+            ...Object.values(studio.catalog.attachments)
+              .flat()
+              .map(([, model]) => partModel(model)),
           ]
             .map((key) => studio.edited["model:" + key]?.sha256)
             .join("|")

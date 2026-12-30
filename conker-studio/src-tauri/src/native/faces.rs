@@ -92,6 +92,7 @@ fn shapes(data: &[u8], group: &[u8]) -> Result<Shapes> {
 /// By the entry of bank 01.
 pub(super) fn faces(
     rom: &[u8],
+    tables: &[u8],
     layouts: &[Layout],
     images: &[Texture],
     out: &mut Studio,
@@ -103,7 +104,7 @@ pub(super) fn faces(
     let mut faces = BTreeMap::new();
     for (entry, face, shapes) in bodies
         .into_par_iter()
-        .map(|layout| face(rom, layout, images, &out.pictures))
+        .map(|layout| face(rom, tables, layout, images, &out.pictures))
         .collect::<Result<Vec<_>>>()?
     {
         if let Some(shapes) = shapes {
@@ -116,6 +117,7 @@ pub(super) fn faces(
 
 fn face(
     rom: &[u8],
+    tables: &[u8],
     layout: &Layout,
     images: &[Texture],
     known: &pictures::Pictures,
@@ -133,7 +135,10 @@ fn face(
     let expressions = u32be(&defaults, 8);
     face["expressions"] = defaults[expressions..expressions + size(&defaults, 12)]
         .chunks_exact(EXPRESSION)
-        .map(|row| json!([row[0], row[1], row[2], row[3], row[8], row[9]]))
+        .map(|row| {
+            let worn = parts::expression_set(tables, entry, row[4]);
+            json!([row[0], row[1], row[2], row[3], row[8], row[9], worn])
+        })
         .collect();
 
     let shapes = SHAPED

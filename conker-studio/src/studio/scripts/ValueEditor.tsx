@@ -72,6 +72,7 @@ export function ValueEditor({
             row,
             referenceClass(item.value),
             item.spawning,
+            item.scene,
           )
         : values.choices(form, original, item.actors);
   const isBehavior = runsBehavior(form);

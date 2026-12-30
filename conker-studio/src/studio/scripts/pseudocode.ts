@@ -10,7 +10,9 @@ import {
 } from "./decompileEvents.ts";
 import {
   ACTOR,
+  CUTSCENE,
   actorOnly,
+  cutsceneScene,
   gameCall,
   plainNatives,
   referenceClasses,
@@ -36,6 +38,8 @@ export interface EditableValue extends ValuePlace {
   form?: ArgumentForm;
   /** Set when the number asks for a new record. Actors are spawned by ID. */
   spawning?: boolean;
+  /** Set when a cutscene is not one of the loaded scene. Null is not known. */
+  scene?: number | null;
   /** The actors a behavior is for. */
   actors?: ActorSource[];
   /** What the script uses the number for, such as the call it is given to. */
@@ -482,8 +486,8 @@ export function readableProgram(
     const lines: CodeLine[] = [];
 
     /** What a reference stands for, such as a character. Empty if unknown. */
-    const notes = (value: number, spawning?: boolean) =>
-      comment(names(referenceClass(value), value & 0xfff, spawning));
+    const notes = (value: number, spawning?: boolean, other?: number | null) =>
+      comment(names(referenceClass(value), value & 0xfff, spawning, other));
     const comment = (list: ReferenceName[]): CodePart[] =>
       list.flatMap((name, i, all) => [
         { text: i ? " or " : " /* ", note: true },
@@ -499,12 +503,14 @@ export function readableProgram(
       { value, place }: NumberExpression,
       form?: ArgumentForm,
       spawning?: boolean,
+      scene?: number | null,
     ): Pick<CodePart, "edit"> | undefined =>
-      place && { edit: { ...place, value, form, spawning } };
+      place && { edit: { ...place, value, form, spawning, scene } };
     /** `actor(3)`, or null when the number holds no reference. */
     function reference(
       stored: NumberExpression,
       spawning?: boolean,
+      other?: number | null,
     ): CodePart[] | null {
       const { value } = stored;
       if (value < 0x1000 || value > 0xffff) return null;
@@ -512,8 +518,8 @@ export function readableProgram(
         index = value & 0xfff;
       const name = referenceClasses[kind];
       const start = (name ?? "class" + kind) + "(";
-      const known = notes(value, spawning),
-        edit = editable(stored, "reference", spawning);
+      const known = notes(value, spawning, other),
+        edit = editable(stored, "reference", spawning, other);
       if (known.length)
         return [
           plain(start),
@@ -638,8 +644,20 @@ export function readableProgram(
           ? known.evidence
           : "inferred"
         : "unknown";
+      const plays =
+          native === ACT &&
+          subject.kind === "number" &&
+          referenceClass(subject.value) === CUTSCENE,
+        other = plays
+          ? cutsceneScene(
+              number ?? null,
+              args
+                .slice(2)
+                .map((item) => (item.kind === "number" ? item.value : null)),
+            )
+          : undefined;
       const target =
-        (subject.kind === "number" && reference(subject, known?.byId)) ||
+        (subject.kind === "number" && reference(subject, known?.byId, other)) ||
         print(subject, "reference", acts || !known ? 11 : 0);
       if (!acts) {
         if (!known) {

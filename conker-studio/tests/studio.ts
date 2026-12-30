@@ -160,6 +160,7 @@ const catalog = createCatalog(
     motions: {},
     faces: {},
     attachments: {},
+    part_motions: {},
     level_faces: {},
     level_decals: {},
     pinned: {},
@@ -1543,6 +1544,7 @@ assert.deepEqual(attachmentModels(0), []);
       scale: [0.5, 0.5],
       modelOffsetY: 10,
       fadesOnDeath: false,
+      attachmentSet: 0,
     },
     carrier: CastActor = { ...player, character: 12, id: 3, scale: [2, 1] };
   const play: StoredCutscene = [
@@ -1607,7 +1609,7 @@ assert.deepEqual(attachmentModels(0), []);
     ].toSorted((a, b) => a.time - b.time),
   };
   const cast = readCast(acted, [player, carrier], {
-    0: { 4: [20, 21, true, null], 5: [21, 80, false, null] },
+    0: { 4: [20, 21, true, null, []], 5: [21, 80, false, null, []] },
   });
   assert.deepEqual([...cast.keys()], [1, 3]);
   const start = actorAt(cast, 1, 0)!;
@@ -1659,9 +1661,9 @@ assert.deepEqual(attachmentModels(0), []);
     actorAt(
       readCast({ ...acted, events }, [player], {
         0: {
-          4: [20, 21, true, null],
-          5: [21, 80, false, null],
-          6: [22, 10, false, null],
+          4: [20, 21, true, null, []],
+          5: [21, 80, false, null, []],
+          6: [22, 10, false, null, []],
         },
       }),
       1,
@@ -2079,10 +2081,10 @@ assert.deepEqual(attachmentModels(0), []);
       shapes: "shapes.json",
       slots: {},
       expressions: [
-        [5, 5, 0, 6, 0, 0],
-        [5, 5, 1, 6, 0, 0],
-        [6, 7, 2, 4, 0, 3],
-        [5, 5, 3, 4, 0, 0],
+        [5, 5, 0, 6, 0, 0, 0],
+        [5, 5, 1, 6, 0, 0, 0],
+        [6, 7, 2, 4, 0, 3, 0],
+        [5, 5, 3, 4, 0, 0, 0],
       ],
     },
     faceOf = (rows: number[][], cues: MouthCue[] = []) => {
@@ -2415,6 +2417,7 @@ assert.deepEqual(attachmentModels(0), []);
       motions: {},
       faces: {},
       attachments: {},
+      part_motions: {},
       level_faces: {},
       level_decals: {},
       pinned: {},

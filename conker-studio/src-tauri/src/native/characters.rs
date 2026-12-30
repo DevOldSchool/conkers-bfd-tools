@@ -211,6 +211,7 @@ pub(super) fn body(rom: &[u8], scene: usize, bytes: &[u8], player: bool) -> Resu
         "scale": [spawn.scale_xz, spawn.scale_y],
         "modelOffsetY": height_offset(&defaults)?,
         "fadesOnDeath": fades_on_death(&defaults)?,
+        "attachmentSet": spawn.attachment_set,
     }))
 }
 

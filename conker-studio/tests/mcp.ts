@@ -308,6 +308,19 @@ try {
   assert.deepEqual(cameraless.cameras, [{ time: 0, camera: null }]);
   assert("shots" in cameraless && !cameraless.shots.length);
   assert("shots" in cutscene && cutscene.shots.length === 6);
+  const linked = async (direction: "incoming" | "outgoing") =>
+    (
+      await call("asset_references", {
+        source,
+        id: "script:2:3",
+        direction,
+        limit: 100,
+      })
+    ).edges.map((edge) => (direction === "incoming" ? edge.from : edge.to));
+  assert((await linked("incoming")).includes("program:88"));
+  const used = await linked("outgoing");
+  for (const id of ["character:2:13", "stream:253", "sequence:87", "bank:0:87"])
+    assert(used.includes(id), `No link to ${id}`);
   const { heard } = await call("cutscene_tracks", {
     source,
     id: "script:6:8",

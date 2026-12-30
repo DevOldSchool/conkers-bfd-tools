@@ -16,6 +16,11 @@ const FIRST_COMMAND: usize = 4;
 const NO_LENGTH: i16 = -9999;
 /// The event that says how far in a cutscene starts.
 const START: (i8, i16) = (5, 0x77);
+/// The command that plays another script of the scene next (1502460C).
+const NEXT: (i8, i16) = (5, 0x1e);
+const SOUND: i8 = 6;
+const LOOP: i8 = 10;
+const ATTACH: i8 = 13;
 
 /// X, Y, Z and whether the path runs straight from here (0 is a curve).
 type Point = (i16, i16, i16, u16);
@@ -225,6 +230,12 @@ pub(super) fn record(script: &[u8], scene: usize, slot: usize, out: &mut Studio)
         .filter(|(binding, path)| binding.0 == 3 && !path.is_empty())
         .map(|(binding, _)| binding.1)
         .collect();
+    let actors: BTreeSet<_> = (cutscene.bindings.iter())
+        .zip(&cutscene.paths)
+        .filter(|(binding, path)| binding.0 == ACTOR && binding.1 != 0 && !path.is_empty())
+        .map(|(binding, _)| binding.1)
+        .collect();
+    let mut next = None;
     let texts: Vec<String> = (cutscene.texts.iter())
         .map(|bytes| {
             let text = bytes.iter().take_while(|&&byte| byte != 0);
@@ -250,7 +261,14 @@ pub(super) fn record(script: &[u8], scene: usize, slot: usize, out: &mut Studio)
                     out.played.insert((scene, id, animation));
                 }
             }
-            if matches!(event.0, 7 | 8 | 11) {
+            // The numbers of sets start at 1 and those of events at 0.
+            if (event.0, event.3) == (ATTACH, 0) {
+                out.worn.insert(event.2 as usize + 1);
+            }
+            if (event.0, event.2) == NEXT {
+                next = Some(event.3 as u8);
+            }
+            if matches!(event.0, SOUND | 7 | 8 | 11) || (event.0, event.3) == (LOOP, 0) {
                 audio.push(json!({"track":track,"position":position,"tick":tick,"op":event.0,"target":event.2 as u16,"action":event.3 as u8}));
             }
         }
@@ -261,7 +279,7 @@ pub(super) fn record(script: &[u8], scene: usize, slot: usize, out: &mut Studio)
         serde_json::to_vec(&(&rows, &cutscene.bindings, &cutscene.paths, &cutscene.keys))?,
     );
     Ok(
-        json!({"kind":"script","native":slot,"scene":scene,"file":file,"count":rows.len(),"tracks":cutscene.events.len(),"selectors":selectors,"textCount":texts.len(),"texts":texts,"eventsAudio":audio,"length":cutscene.length(),"start":cutscene.start(),"cameras":cutscene.cameras()}),
+        json!({"kind":"script","native":slot,"scene":scene,"file":file,"count":rows.len(),"tracks":cutscene.events.len(),"selectors":selectors,"actors":actors,"next":next,"textCount":texts.len(),"texts":texts,"eventsAudio":audio,"length":cutscene.length(),"start":cutscene.start(),"cameras":cutscene.cameras()}),
     )
 }
 

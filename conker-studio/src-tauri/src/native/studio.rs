@@ -276,6 +276,7 @@ pub(super) struct StudioIndex {
     pictures: Vec<Value>,
     logic: Vec<Value>,
     attachments: Value,
+    part_motions: BTreeMap<u8, Vec<Option<usize>>>,
     pub(super) issues: Vec<String>,
 }
 
@@ -287,6 +288,8 @@ pub struct Studio {
     pub files: HashMap<String, Vec<u8>>,
     /// Scene, spawn ID and animation of what each cutscene plays.
     pub(super) played: BTreeSet<(usize, u8, usize)>,
+    /// The sets of parts that cutscenes add.
+    pub(super) worn: BTreeSet<usize>,
 }
 
 // Keep the live scene metadata independent of cached model files. Alpha
@@ -321,6 +324,8 @@ fn scene_materials(
                 &payload
             };
             let level = bank == 4 && layout.segment < 4;
+            // Scenery, levels and the parts that characters wear.
+            let placed = matches!(bank, 3 | 4 | 9);
             let id = format!("{bank:02}-{:04}-{:02}", layout.entry, layout.segment);
             let deform = ripple.contains(id.as_str());
             let mut pinned = BTreeSet::new();
@@ -328,7 +333,7 @@ fn scene_materials(
             let mut culling = String::new();
             model_faces(rom, data, layout, |corners, mode| {
                 culling.push(mode.model_side());
-                if !matches!(bank, 3 | 4) {
+                if !placed {
                     return;
                 }
                 let alpha = mode
@@ -348,7 +353,7 @@ fn scene_materials(
                 "Model triangle count mismatch {id}"
             );
             model_culling.insert(id.clone(), culling);
-            if !matches!(bank, 3 | 4) {
+            if !placed {
                 continue;
             }
             if deform {
@@ -368,10 +373,11 @@ fn scene_materials(
                     decals.push(!span.is_empty() && span.iter().all(|face| face.2));
                 }
                 if !span.is_empty() && span.iter().all(|face| face.1.is_some()) {
-                    alpha.insert(
-                        index,
-                        span.iter().flat_map(|face| face.1.unwrap()).collect(),
-                    );
+                    let values: Vec<u8> = span.iter().flat_map(|face| face.1.unwrap()).collect();
+                    // Worn parts blend only to fade, such as the beam of a lamp.
+                    if bank != 9 || values.iter().any(|value| *value != values[0]) {
+                        alpha.insert(index, values);
+                    }
                 }
                 offset = end;
             }
@@ -444,18 +450,25 @@ impl Studio {
                 picture["character"] = json!(char::from(data[0x80085930 - 0x80082b20 + index]));
             }
         }
-        let logic = logic::decode(rom, &mut out, &mut issues)?;
-        let mut actions = BTreeSet::new();
+        let logic = logic::decode(rom, &data, &mut out, &mut issues)?;
+        let mut worn = std::mem::take(&mut out.worn);
+        worn.extend(parts::expression_sets(&data));
+        worn.extend(
+            (spawns.iter().flatten())
+                .filter_map(|actor| actor["attachmentSet"].as_u64())
+                .map(|set| set as usize),
+        );
         for rows in tables.values() {
             for row in rows {
                 for event in row[1].as_array().unwrap() {
                     if matches!(event[1].as_u64(), Some(105 | 106)) {
-                        actions.insert(event[2].as_u64().unwrap() as usize);
+                        worn.insert(event[2].as_u64().unwrap() as usize);
                     }
                 }
             }
         }
-        let attachments = logic::attachments(&data, &actions)?;
+        let attachments = parts::attachments(&data, &worn)?;
+        let part_motions = parts::part_motions(rom, &data, &worn, &mut out)?;
         let mut played: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
         for &(scene, id, animation) in &out.played {
             // The game takes the first record with an ID, and 0 is none.
@@ -468,7 +481,7 @@ impl Studio {
             }
         }
         let motions = motions(rom, &layouts, &tables, &played, &mut out)?;
-        let faces = faces::faces(rom, &layouts, &images, &mut out)?;
+        let faces = faces::faces(rom, &data, &layouts, &images, &mut out)?;
         let index = StudioIndex {
             source: US,
             tables,
@@ -482,6 +495,7 @@ impl Studio {
             pictures,
             logic,
             attachments,
+            part_motions,
             issues,
         };
         Ok((out, index))

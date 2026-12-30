@@ -32,6 +32,7 @@ const catalog = createCatalog(
     motions: {},
     faces: {},
     attachments: {},
+    part_motions: {},
     level_faces: {},
     level_decals: {},
     pinned: {},

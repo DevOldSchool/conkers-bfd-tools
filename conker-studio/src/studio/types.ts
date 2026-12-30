@@ -437,7 +437,16 @@ export interface Asset extends AudioInfo, Transform {
   scenes: number[];
   /** The game's own name for an event program. */
   title?: string;
-  scriptRequests: number[][];
+  /** For a program. The scene is null for the one that it runs in. */
+  scriptRequests: [offset: number, slot: number, scene: number | null][];
+  /** The events that have to be complete before an event starts. */
+  needs: number[];
+  /** The events that completing an event completes as well. */
+  completes: number[];
+  /** The spawn IDs that a cutscene moves. */
+  actors: number[];
+  /** The slot of the cutscene that follows by itself. */
+  next: number | null;
   entrypoints: number[];
   /** Bytes of memory an event program keeps for its variables. */
   stateBytes: number;
@@ -467,6 +476,8 @@ export interface CastActor extends SpawnedActor {
   modelOffsetY: number;
   /** The game fades this model out when it dies. Others go at once. */
   fadesOnDeath: boolean;
+  /** The parts it wears from the start. 0 for none. */
+  attachmentSet: number;
 }
 /** An animation that a cutscene plays. */
 export type Motion = [
@@ -477,6 +488,21 @@ export type Motion = [
   repeats: boolean,
   /** Its file, if the clips of its model lack it. */
   file: string | null,
+  /** The sets of parts that it adds and removes, and at which frame. */
+  parts: [frame: number, set: number, adds: boolean][],
+];
+/** A model that a character wears or holds. */
+export type AttachedPart = [
+  /** 0 is another character, 1 a still model and 2 one that moves. */
+  kind: number,
+  model: number,
+  updater: number,
+  joint: number,
+  /** The set and joint of another part that holds it. No set is 0. */
+  onSet: number,
+  onJoint: number,
+  /** The animations it lasts for. None means all. */
+  during: number[],
 ];
 /** What the game changes in the face of a character model. */
 export interface FaceModel {
@@ -500,6 +526,8 @@ export type Expression = [
   /** 0 for the usual one of the model. */
   picture1: number,
   picture2: number,
+  /** The set of parts it adds, or 0. */
+  parts: number,
 ];
 /** The other stored fields of a character's spawn record. */
 export interface SpawnFields {
@@ -568,7 +596,10 @@ export interface NativeIndex {
   motions: Record<number, Record<number, Motion>>;
   /** By model. */
   faces: Record<number, FaceModel>;
-  attachments: Record<number, number[][]>;
+  /** By set. */
+  attachments: Record<number, AttachedPart[]>;
+  /** By model: the length of each of its animations. Null if it has none. */
+  part_motions: Record<number, (number | null)[]>;
   level_faces: Record<string, number[]>;
   level_decals: Record<string, number[]>;
   pinned: Record<string, number[][]>;

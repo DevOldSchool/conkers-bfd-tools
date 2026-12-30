@@ -58,6 +58,7 @@ if (mode === "hang") {
     motions: {},
     faces: {},
     attachments: {},
+    part_motions: {},
     level_faces: {},
     level_decals: {},
     pinned: {},

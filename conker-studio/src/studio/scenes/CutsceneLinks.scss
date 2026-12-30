@@ -1,0 +1,26 @@
+.cutscene-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0 24px;
+
+  h4 {
+    margin: 8px 0 4px;
+  }
+}
+
+.cutscene-use {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  > button:first-child {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Shares the line with the time instead of taking all of it.
+  .navigation-link {
+    flex: 1;
+    min-width: 0;
+  }
+}

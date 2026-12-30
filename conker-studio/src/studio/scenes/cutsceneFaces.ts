@@ -28,6 +28,8 @@ interface JawMove {
 export interface Face {
   looks: { time: number; pictures: Pictures }[];
   blends: Blend[];
+  /** The set of parts that each expression adds. 0 is none. */
+  parts: { time: number; set: number }[];
   jaw: JawMove[];
   /** How many times faster than usual its jaw moves. */
   jawRate: number;
@@ -59,7 +61,7 @@ const speakers: Record<string, number> = Object.fromEntries([
 ]);
 
 /** The events of a track that happen, in the order that the game runs them. */
-const inOrder = (events: CutsceneEvent[]) =>
+export const inOrder = (events: CutsceneEvent[]) =>
   events
     .filter(({ time }) => time >= 0)
     .toReversed()
@@ -107,6 +109,8 @@ function createFace(
     until: Infinity,
     shape: 0,
     ticks: RESTORE,
+    /** Another each time that an expression adds or removes parts. */
+    parts: { set: 0 },
     get pictures() {
       return pictures;
     },
@@ -124,7 +128,10 @@ function createFace(
     apply(expression: number, ticks: number, until: number) {
       const row = expressions[expression];
       if (!row) return;
-      const [eye1, eye2, shape, own, picture1, picture2] = row;
+      const [eye1, eye2, shape, own, picture1, picture2, set] = row,
+        // The game leaves everything as it is if nothing changes.
+        carriesOn = expression === face.expression && until === face.until;
+      if (!carriesOn && (set || face.parts.set)) face.parts = { set };
       Object.assign(face, { expression, until });
       if (shape !== face.shape) {
         face.shape = shape;
@@ -178,8 +185,10 @@ export function readFace(
   const { start, length } = cutscene,
     face = createFace(model, pictureRules[actor.body ?? -1]),
     looks: Face["looks"] = [],
-    blends: Blend[] = [{ time: start, from: 0, to: 0, ticks: 1 }];
-  let version = 1;
+    blends: Blend[] = [{ time: start, from: 0, to: 0, ticks: 1 }],
+    parts: Face["parts"] = [];
+  let version = 1,
+    worn = face.parts;
   function run(event: CutsceneEvent, time: number) {
     const { kind, value } = event,
       [a, b, c] = event.arguments,
@@ -217,6 +226,8 @@ export function readFace(
       });
     if (looks.at(-1)?.pictures !== face.pictures)
       looks.push({ time, pictures: face.pictures });
+    if (worn !== face.parts) parts.push({ time, set: face.parts.set });
+    worn = face.parts;
   }
 
   const ordered = inOrder(events),
@@ -250,6 +261,7 @@ export function readFace(
   return {
     looks,
     blends,
+    parts,
     jaw: readJaw(ordered, start),
     jawRate: actor.body === FAST_JAW ? 2 : 1,
   };

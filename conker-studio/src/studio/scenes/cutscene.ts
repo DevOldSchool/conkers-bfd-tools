@@ -65,12 +65,14 @@ export const eventKind = {
   loop: 10,
   speech: 11,
   expression: 12,
+  attach: 13,
   turn: 17,
 };
 /** Commands of 1502460C that Studio plays. */
 export const command = {
   showEveryone: 0x08,
   remove: 0x14,
+  animationEvents: 0x15,
   jaw: 0x17,
   showObject: 0x1d,
   attach: 0x3d,

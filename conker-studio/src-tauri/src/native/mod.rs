@@ -17,6 +17,7 @@ mod faces;
 mod motions;
 mod output;
 mod pack;
+mod parts;
 mod paths;
 mod routes;
 mod starts;
@@ -208,6 +209,7 @@ impl FaceMode {
                     | 0xfc26a004151092ff
                     | 0xfc26a0041f1093ff
                     | 0xfc26a0041f9493ff
+                    | 0xfcff9880f514feff
             )
     }
 }

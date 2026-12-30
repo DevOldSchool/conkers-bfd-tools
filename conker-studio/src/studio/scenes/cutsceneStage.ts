@@ -29,6 +29,16 @@ import {
   type Face,
   type FaceState,
 } from "./cutsceneFaces.ts";
+import {
+  hiddenJoints,
+  partAt,
+  partClips,
+  partModel,
+  readParts,
+  wornAt,
+  type PartState,
+  type WornPart,
+} from "./cutsceneParts.ts";
 import { mouthCues, type MouthCue } from "./cutsceneSpeech.ts";
 import { radians } from "./sceneGeometry.ts";
 
@@ -58,6 +68,16 @@ interface FaceMaterials {
   usual: THREE.MeshBasicMaterial;
   pictures: Map<number, THREE.MeshBasicMaterial>;
 }
+/** A model on a joint of a figure, or on a joint of another of its parts. */
+interface FigurePart {
+  /** Each time it is worn. */
+  worn: WornPart[];
+  object: THREE.Group;
+  model: ViewerModel;
+  clips: Map<number, AnimationClip | null>;
+  joints: number[][];
+  posed: string;
+}
 interface Figure {
   member: CastMember;
   face: Face | null;
@@ -68,6 +88,7 @@ interface Figure {
   object: THREE.Group;
   model: ViewerModel;
   clips: Map<number, AnimationClip | null>;
+  parts: FigurePart[];
   /** Where each joint is, for whatever it holds. */
   joints: number[][];
   /** The pose that is drawn, so that it is not worked out twice. */
@@ -117,8 +138,16 @@ function setPose(
   figure: Figure,
   { motion, old, head }: ActorState,
   face: FaceState | null,
+  hidden: number[],
 ) {
-  const wanted = JSON.stringify([motion, old, head, face?.mouth, face?.jaw]);
+  const wanted = JSON.stringify([
+    motion,
+    old,
+    head,
+    face?.mouth,
+    face?.jaw,
+    hidden,
+  ]);
   if (figure.posed === wanted) return;
   figure.posed = wanted;
   const { model, member, clips, object, shapes } = figure,
@@ -135,22 +164,43 @@ function setPose(
     head ? headTurns(body, head) : [],
   );
   slideJaw(body, figure.joints, jaw);
-  const skin = skinMatrices(model, figure.joints);
+  moveVertices(
+    object,
+    model,
+    // Parts are still on a joint that does not show.
+    figure.joints.map((joint, i) =>
+      hidden.includes(i) ? shrink(joint) : joint,
+    ),
+    (part) => (shapes && face ? mouthOffsets(shapes, part, face.mouth) : null),
+  );
+}
+
+/** Draws all that is on a joint as one point, as actor_hide_joints does. */
+const shrink = (joint: number[]) =>
+  joint.map((value, i) => (i % 4 === 3 ? value : 0));
+
+function moveVertices(
+  object: THREE.Group,
+  model: ViewerModel,
+  joints: number[][],
+  offsetsOf?: (part: number) => Map<number, number[]> | null,
+) {
+  const skin = skinMatrices(model, joints);
   for (const mesh of meshes(object)) {
     const { position } = mesh.geometry.attributes,
-      offsets =
-        shapes && face
-          ? mouthOffsets(shapes, mesh.userData.part, face.mouth)
-          : null;
-    for (const [i, [x, y, z, , , , , , joint]] of model.parts[
-      mesh.userData.part
-    ].vertices.entries()) {
-      const [byX, byY, byZ] = offsets?.get(i) ?? [0, 0, 0],
+      offsets = offsetsOf?.(mesh.userData.part);
+    const { vertices, indices } = model.parts[mesh.userData.part],
+      // A mesh that blends has a vertex for each corner of a face.
+      order = mesh.geometry.index ? vertices.keys() : indices;
+    let at = 0;
+    for (const i of order) {
+      const [x, y, z, , , , , , joint] = vertices[i],
+        [byX, byY, byZ] = offsets?.get(i) ?? [0, 0, 0],
         moved = [x + byX, y + byY, z + byZ],
         [atX, atY, atZ] = skin[joint]
           ? transform(skin[joint], ...moved)
           : moved;
-      position.setXYZ(i, atX, atY, atZ);
+      position.setXYZ(at++, atX, atY, atZ);
     }
     position.needsUpdate = true;
     // A click and a selection box measure the shape again.
@@ -158,6 +208,42 @@ function setPose(
     mesh.geometry.boundingSphere = null;
   }
 }
+
+function setPartPose(part: FigurePart, { motion, old }: PartState) {
+  const wanted = JSON.stringify([motion, old]);
+  if (!motion || part.posed === wanted) return;
+  part.posed = wanted;
+  const { model, clips, object } = part,
+    sample = ({ animation, frame }: NonNullable<PartState["motion"]>) =>
+      poseAt(model, clips.get(animation) ?? null, frame),
+    pose = old
+      ? mixPoses(sample(motion), sample(old), old.weight)
+      : sample(motion);
+  part.joints = jointMatrices(model, pose);
+  moveVertices(object, model, part.joints);
+}
+
+const jointMatrix = (joint: number[]) => {
+  const [a, b, c, d, e, f, g, h, i, j, k, l] = joint;
+  return new THREE.Matrix4().set(
+    a,
+    b,
+    c,
+    d,
+    e,
+    f,
+    g,
+    h,
+    i,
+    j,
+    k,
+    l,
+    0,
+    0,
+    0,
+    1,
+  );
+};
 
 /** Shows the pictures of the eyes. */
 function setPictures({ object, materials }: Figure, { pictures }: FaceState) {
@@ -188,12 +274,26 @@ function setOpacity(object: THREE.Group, opacity: number) {
   }
 }
 
-function dispose({ object }: Figure) {
-  object.removeFromParent();
-  for (const mesh of meshes(object)) {
-    mesh.geometry.dispose();
-    mesh.userData.faded?.dispose();
+function dispose({ object, parts }: Figure) {
+  for (const group of [object, ...parts.map((part) => part.object)]) {
+    group.removeFromParent();
+    for (const mesh of meshes(group)) {
+      mesh.geometry.dispose();
+      mesh.userData.faded?.dispose();
+    }
   }
+}
+
+/** A copy of a body with vertices of its own to move. */
+function cloneBody({ template }: Body) {
+  const object = template.clone();
+  object.matrixAutoUpdate = false;
+  object.visible = false;
+  for (const mesh of meshes(object)) {
+    mesh.geometry = mesh.geometry.clone();
+    mesh.frustumCulled = false;
+  }
+  return object;
 }
 
 /** The characters of a cutscene, each with a body of its own to move. */
@@ -253,6 +353,46 @@ export function createCutsceneStage(
     return shapeFiles.get(file)!;
   }
 
+  /** The parts of a figure. One without a model is left out. */
+  async function loadParts(
+    member: CastMember,
+    face: Face | null,
+    cutscene: Cutscene,
+  ) {
+    const bySource = Map.groupBy(
+        readParts(member, face, studio.catalog, cutscene),
+        ({ set, model }) => set + ":" + model,
+      ),
+      parts = await Promise.all(
+        [...bySource.values()].map(async (worn): Promise<FigurePart | null> => {
+          const { model: number } = worn[0],
+            lengths = studio.catalog.partMotions[number] ?? [],
+            found = await body(partModel(number));
+          if (!found) return null;
+          const { model } = found,
+            clips = new Map(
+              await Promise.all(
+                partClips(member, worn[0]).map(
+                  async (clip) =>
+                    [
+                      clip,
+                      lengths[clip] == null
+                        ? null
+                        : await modelViewer().motion(
+                            model,
+                            `part-${number}-${clip}.json`,
+                          ),
+                    ] as const,
+                ),
+              ),
+            );
+          const object = cloneBody(found);
+          return { worn, object, model, clips, joints: [], posed: "" };
+        }),
+      );
+    return parts.filter((part) => part !== null);
+  }
+
   async function join(
     member: CastMember,
     cutscene: Cutscene,
@@ -263,14 +403,8 @@ export function createCutsceneStage(
     if (!found) return null;
     const faceModel = studio.catalog.faces[member.actor.body],
       face = faceModel && readFace(member, faceModel, cutscene, cues);
-    const { model, template } = found,
-      object = template.clone();
-    object.matrixAutoUpdate = false;
-    object.visible = false;
-    for (const mesh of meshes(object)) {
-      mesh.geometry = mesh.geometry.clone();
-      mesh.frustumCulled = false;
-    }
+    const { model } = found,
+      object = cloneBody(found);
     const animations = new Set(member.takes.map((take) => take.animation)),
       clips = new Map(
         await Promise.all(
@@ -292,9 +426,51 @@ export function createCutsceneStage(
       object,
       model,
       clips,
+      parts: await loadParts(member, face ?? null, cutscene),
       joints: [],
       posed: "",
     };
+  }
+
+  const jointOf = ({ joints, object }: Figure, joint: number) =>
+    joints[joint] && jointMatrix(joints[joint]).premultiply(object.matrix);
+  /** Where a part holds another one. Without it the other cannot be. */
+  function jointOfPart(
+    figure: Figure,
+    states: Map<FigurePart, PartState>,
+    { set, joint }: NonNullable<PartState["on"]>,
+  ) {
+    const [holder, state] =
+        [...states].find(([part]) => part.worn[0].set === set) ?? [],
+      place = state && jointOf(figure, state.joint);
+    return (
+      holder?.joints[joint] &&
+      place?.multiply(jointMatrix(holder.joints[joint]))
+    );
+  }
+  /** Puts the parts of a figure on it, once it is in its own place. */
+  function placeParts(figure: Figure, time: number, shown: boolean) {
+    const state = actorAt(cast, figure.member.actor.id, time),
+      states = new Map<FigurePart, PartState>();
+    for (const part of figure.parts) {
+      const worn = wornAt(part.worn, time);
+      part.object.visible = false;
+      if (!worn || !state || !shown) continue;
+      const lengths = studio.catalog.partMotions[worn.model],
+        partState = partAt(figure.member, worn, lengths, state, time);
+      setPartPose(part, partState);
+      states.set(part, partState);
+    }
+    for (const [part, { joint, on }] of states) {
+      const place = on
+        ? jointOfPart(figure, states, on)
+        : jointOf(figure, joint);
+      if (!place) continue;
+      part.object.matrix.copy(place);
+      part.object.matrixWorldNeedsUpdate = true;
+      part.object.visible = true;
+      setOpacity(part.object, state!.opacity);
+    }
   }
 
   /** Where a figure stands, after the one that holds it. */
@@ -305,8 +481,9 @@ export function createCutsceneStage(
     const figure = figures.get(id),
       state = actorAt(cast, id, time);
     if (!figure || !state) return false;
-    const face = figure.face && faceAt(figure.face, time);
-    setPose(figure, state, face);
+    const face = figure.face && faceAt(figure.face, time),
+      worn = figure.parts.flatMap((part) => wornAt(part.worn, time) ?? []);
+    setPose(figure, state, face, hiddenJoints(worn));
     if (face) setPictures(figure, face);
     setOpacity(figure.object, state.opacity);
     const { matrix } = figure.object,
@@ -316,19 +493,12 @@ export function createCutsceneStage(
       if (!carrier || !place(state.carrier.id, time, placed)) return false;
       const held = carrier.joints[state.carrier.joint];
       if (!held) return false;
-      const [a, b, c, d, e, f, g, h, i, j, k, l] = held;
-      matrix
-        .set(a, b, c, d, e, f, g, h, i, j, k, l, 0, 0, 0, 1)
-        .premultiply(carrier.object.matrix);
+      matrix.copy(jointMatrix(held)).premultiply(carrier.object.matrix);
+      const at = new THREE.Vector3().setFromMatrixPosition(matrix);
       const axes = [0, 1, 2].map((axis) =>
         new THREE.Vector3().setFromMatrixColumn(matrix, axis).normalize(),
       );
-      matrix
-        .makeBasis(axes[0], axes[1], axes[2])
-        .setPosition(
-          new THREE.Vector3(d, h, l).applyMatrix4(carrier.object.matrix),
-        )
-        .scale(size);
+      matrix.makeBasis(axes[0], axes[1], axes[2]).setPosition(at).scale(size);
     } else {
       const [x, y, z] = state.rotation.map(radians);
       matrix.compose(
@@ -369,7 +539,7 @@ export function createCutsceneStage(
       for (const [id, figure] of joined) {
         if (!figure) continue;
         figures.set(id, figure);
-        root.add(figure.object);
+        root.add(figure.object, ...figure.parts.map((part) => part.object));
       }
       return true;
     },
@@ -379,15 +549,20 @@ export function createCutsceneStage(
       figures.forEach(dispose);
       figures = new Map();
     },
+    /** The body of each actor and what it wears. */
     objects: () =>
-      [...figures].map(([id, { object }]): [number, THREE.Object3D] => [
+      [...figures].map(([id, { object, parts }]) => ({
         id,
         object,
-      ]),
+        parts: parts.map((part) => part.object),
+      })),
     pose(time: number, shown: boolean) {
       const placed = new Map<number, boolean>();
-      for (const [id, { object }] of figures)
+      for (const [id, figure] of figures) {
+        const { object } = figure;
         object.visible = place(id, time, placed) && shown;
+        placeParts(figure, time, object.visible);
+      }
     },
   };
 }

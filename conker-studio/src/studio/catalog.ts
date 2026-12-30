@@ -632,6 +632,14 @@ export function createCatalog(
     if (row.kind === "script") {
       indexDialogue(records.get(id)!, records, link);
       link("scene:" + row.scene, id, "Stored script");
+      const spawned = index.actors[row.scene] ?? [];
+      for (const actor of new Set(row.actors ?? [])) {
+        const target = `character:${row.scene}:${spawned.findIndex((spawn) => spawn.id === actor)}`;
+        // The players have no record in a scene.
+        if (records.has(target)) link(id, target, `Moves character ${actor}`);
+      }
+      if (row.next != null)
+        link(id, `script:${row.scene}:${row.next}`, "Continues with");
       for (const selector of row.selectors) {
         const candidates = bySelector.get(row.scene + "-" + selector) || [];
         for (const target of candidates)
@@ -646,8 +654,10 @@ export function createCatalog(
     if (row.kind === "program")
       for (const scene of row.scenes) {
         link("scene:" + scene, id, "Declared event");
-        for (const [offset, slot] of row.scriptRequests || []) {
-          const via = "script:" + scene + ":" + slot;
+        for (const [offset, slot, other] of row.scriptRequests || []) {
+          // One that names its scene is the same call in all of the event's.
+          if (other !== null && scene !== row.scenes[0]) continue;
+          const via = "script:" + (other ?? scene) + ":" + slot;
           if (!records.has(via)) continue;
           const role =
             "Conditional script " + slot + " @ 0x" + offset.toString(16);
@@ -855,6 +865,8 @@ export function createCatalog(
     actors: index.actors,
     motions: index.motions ?? {},
     faces: index.faces ?? {},
+    attachments: index.attachments ?? {},
+    partMotions: index.part_motions ?? {},
     list,
     categories,
     issues,
