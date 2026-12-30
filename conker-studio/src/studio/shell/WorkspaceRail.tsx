@@ -8,6 +8,7 @@ const workspaceIcons = [
   "Images",
   "AudioLines",
   "Map",
+  "Film",
   "FileCode2",
   "Package",
 ] as const;

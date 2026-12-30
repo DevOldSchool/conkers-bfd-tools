@@ -1,6 +1,7 @@
 import { getAudioContext, loadAudioBuffer } from "../audio/audioBuffers.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import { ticksPerSecond } from "./cutscene.ts";
+import { repeats } from "./cutsceneSounds.ts";
 
 /** What a cutscene plays of a recording, in seconds. */
 export interface Clip {
@@ -37,12 +38,7 @@ export async function loadClip(
   if (!buffer) throw Error("No sound");
   const rate = buffer.sampleRate,
     [from, to] = edit?.trim ?? [0, buffer.length],
-    stored = row?.loop?.[2] ? row.loop : null,
-    // The editor only saves a loop that the user chose, so the stored one stays
-    // if its part of the wave is still there.
-    keeps =
-      !edit || (!edit.wav && stored && stored[0] >= from && stored[1] <= to),
-    loop = edit?.loop ?? (keeps ? stored : null);
+    loop = repeats(row, edit);
   return {
     buffer,
     trimmed: from / rate,

@@ -271,6 +271,20 @@ try {
   const capture = await call("view_capture", { ...view, file: "view.png" });
   assert.deepEqual(capture.unstagedTextures, [asset.id]);
 
+  // A cutscene shows through its camera, also if someone left that.
+  const cutscene = { ...view, id: "script:2:3", space: 4 };
+  await call("view_focus", { ...cutscene, time: 270 });
+  await page.getByRole("button", { name: "Outside", exact: true }).click();
+  await call("view_focus", cutscene);
+  const picture = await call("view_capture", {
+    ...cutscene,
+    file: "cutscene.png",
+  });
+  assert.deepEqual(
+    [picture.space, picture.cutscene, picture.cutsceneTime],
+    [4, "script:2:3", 270],
+  );
+
   assert.deepEqual(await page.evaluate(() => studio.issues), []);
   assert.deepEqual(errors, []);
   console.log(

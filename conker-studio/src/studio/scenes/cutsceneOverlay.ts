@@ -8,7 +8,7 @@ import {
 } from "./cutscene.ts";
 import type { Bubble } from "./cutsceneSubtitles.ts";
 import { disposeSceneResources, radians } from "./sceneGeometry.ts";
-import { cameraOutline, cameraPath } from "./scenePaths.ts";
+import { cameraOutline, cameraPath, type CameraUse } from "./scenePaths.ts";
 
 /** The shape of the picture on a television. */
 const PICTURE = 4 / 3;
@@ -28,6 +28,9 @@ export interface CutsceneFrame {
   /** Whether the view is the camera's own. */
   through: boolean;
   subtitles: Bubble[];
+  /** The tracks and the subtitle that are picked out. */
+  chosen: number[];
+  chosenSubtitle: Bubble | null;
 }
 
 function turn(
@@ -68,12 +71,15 @@ export function pictureArea(width: number, height: number) {
   return [(width - wide) / 2, (height - high) / 2, wide, high] as const;
 }
 
+/** How many pixels a click can miss a path by. */
+const PICK_MARGIN = 5;
+
 /** The cameras of a cutscene and their paths, seen from outside. */
 export function createCutsceneOverlay() {
   const group = new THREE.Group(),
     paths = new THREE.Group(),
-    outline = cameraOutline();
-  group.add(paths, outline);
+    outlines = new THREE.Group();
+  group.add(paths, outlines);
   group.visible = false;
   let drawn = "",
     owner: Cutscene | null = null;
@@ -82,31 +88,62 @@ export function createCutsceneOverlay() {
     draw(frame: CutsceneFrame | null, view: THREE.Vector3) {
       const shot = frame && cameraAt(frame.cutscene, frame.live, frame.time);
       group.visible = !!shot && !frame!.through;
-      if (!group.visible || !shot || !frame) return;
-      const { cutscene, live } = frame;
-      if (owner !== cutscene || drawn !== String(live)) {
+      if (!group.visible || !frame) return;
+      const { cutscene, live, chosen, time } = frame,
+        isCamera = (track: number) =>
+          cutscene.tracks[track]?.kind === trackKind.camera,
+        picked = chosen.filter(isCamera),
+        look = [live, ...picked].join();
+      if (owner !== cutscene || drawn !== look) {
         owner = cutscene;
-        drawn = String(live);
-        disposeSceneResources(paths);
-        paths.clear();
-        for (const track of cutscene.tracks)
-          if (track.kind === trackKind.camera && track.points.length > 1)
-            paths.add(cameraPath(track.path.line, track.index === live));
+        drawn = look;
+        for (const old of [paths, outlines]) {
+          disposeSceneResources(old);
+          old.clear();
+        }
+        const useOf = (track: number): CameraUse =>
+          picked.includes(track) ? "chosen" : track === live ? "live" : "other";
+        for (const { kind, points, path, index } of cutscene.tracks)
+          if (kind === trackKind.camera && points.length > 1) {
+            const line = cameraPath(path.line, useOf(index));
+            line.userData.track = index;
+            paths.add(line);
+          }
+        for (const track of new Set([live, ...picked])) {
+          const outline = cameraOutline(useOf(track));
+          outline.userData.track = track;
+          outlines.add(outline);
+        }
       }
-      turn(outline, shot);
-      const [x, y] = halfSize(shot),
-        depth = Math.max(
-          MIN_OUTLINE,
-          view.distanceTo(outline.position) * OUTLINE_SIZE,
-        );
-      outline.scale.set(x * depth, y * depth, depth);
+      for (const outline of outlines.children) {
+        const camera = cameraAt(cutscene, outline.userData.track, time);
+        outline.visible = !!camera;
+        if (!camera) continue;
+        turn(outline, camera);
+        const [x, y] = halfSize(camera),
+          depth = Math.max(
+            MIN_OUTLINE,
+            view.distanceTo(outline.position) * OUTLINE_SIZE,
+          );
+        outline.scale.set(x * depth, y * depth, depth);
+      }
     },
-    /** The space the cameras and characters move in. */
-    bounds({ tracks }: Cutscene) {
+    /** The track of the camera at a click. */
+    pick(ray: THREE.Raycaster): number | undefined {
+      if (!group.visible) return undefined;
+      ray.params.Line2 = { threshold: PICK_MARGIN };
+      return ray.intersectObjects([...outlines.children, ...paths.children])[0]
+        ?.object.userData.track;
+    },
+    /** The space some tracks move in, or else all cameras and characters. */
+    bounds({ tracks }: Cutscene, chosen: number[] = []) {
       const bounds = new THREE.Box3();
       for (const track of tracks)
         if (
-          (track.kind === trackKind.camera || track.kind === trackKind.actor) &&
+          (chosen.length
+            ? chosen.includes(track.index)
+            : track.kind === trackKind.camera ||
+              track.kind === trackKind.actor) &&
           isPlaced(track)
         )
           for (const point of track.path.line)

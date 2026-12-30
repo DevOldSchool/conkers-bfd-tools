@@ -6,9 +6,15 @@ import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import { TextureTools } from "../textures/TextureTools.tsx";
 import { AudioInspector } from "../audio/AudioInspector.tsx";
 import { SceneInspector } from "../scenes/SceneInspector.tsx";
+import { CutsceneInspector } from "../cutscenes/CutsceneInspector.tsx";
 import { BuildTools } from "../pack/BuildTools.tsx";
 import { ScriptInspector } from "../scripts/ScriptInspector.tsx";
-import { builderSpace, coverage, scriptSpace } from "../catalog.ts";
+import {
+  builderSpace,
+  coverage,
+  cutsceneSpace,
+  scriptSpace,
+} from "../catalog.ts";
 import { References } from "../inspector/References.tsx";
 import { Events } from "../inspector/Events.tsx";
 import { Changes } from "../inspector/Changes.tsx";
@@ -27,6 +33,7 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
     TextureTools,
     AudioInspector,
     SceneInspector,
+    CutsceneInspector,
     ScriptInspector,
     BuildTools,
   ][studio.space];
@@ -67,10 +74,12 @@ export function Inspector({ pinned = false }: { pinned?: boolean }) {
             "Metadata",
             "Validation",
           ]
-            // The Scripts workspace already shows the commands.
+            // These workspaces already show the commands.
             .filter(
               (name) =>
-                pinned || studio.space !== scriptSpace || name !== "Events",
+                pinned ||
+                ![cutsceneSpace, scriptSpace].includes(studio.space) ||
+                name !== "Events",
             )
             .map((name) => (
               <Button

@@ -52,6 +52,7 @@ import {
   cameraAt,
   objectSwitches,
   showsEveryone,
+  trackKind,
   trackOf,
   type CutsceneTrack,
 } from "./cutscene.ts";
@@ -102,6 +103,8 @@ export function createSceneRenderer(
   rows: Asset[],
   report: (message: string) => void,
   setSpeed: (speed: number) => void,
+  /** Told which track of a cutscene is clicked. Records are chosen without it. */
+  pickTrack?: (track: number | null) => void,
 ) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -143,7 +146,8 @@ export function createSceneRenderer(
   const surfaceParts = new Map<string, Part[]>();
   const surfaceTemplates = new Map<string, THREE.Mesh>();
   scene.add(root);
-  let closed = false,
+  let staging: symbol | null = null,
+    closed = false,
     frame = 0,
     missing = 0;
   const motion: {
@@ -234,8 +238,10 @@ export function createSceneRenderer(
     draw();
   }
   const selected = new THREE.Group(),
+    /** Boxes around what the chosen tracks of a cutscene move. */
+    marked = new THREE.Group(),
     paths = new THREE.Group();
-  scene.add(selected, paths, cameras.group);
+  scene.add(selected, marked, paths, cameras.group);
   const handles = new TransformControls(camera, canvas);
   handles.setSize(0.72);
   scene.add(handles.getHelper());
@@ -302,6 +308,7 @@ export function createSceneRenderer(
     draw,
     setSpeed,
     isFrozen: () => !!cutsceneFrame?.through,
+    pick: pickTrack && ((event) => pickTrack(trackAt(event))),
   });
   const facePictures = new Map<
       string,
@@ -316,6 +323,8 @@ export function createSceneRenderer(
   const replaced = new Map<string, THREE.Object3D>();
   /** What the open cutscene moves, by the ID of its record. */
   const moved = new Map<string, CutsceneTrack>();
+  /** What each track of the open cutscene moves. */
+  const movedBy = new Map<number, THREE.Object3D>();
   /** What the game changed before the open cutscene, by the ID of a record. */
   const changed = new Map<string, ObjectChange>();
   /** The objects that the game finds by their number. */
@@ -352,15 +361,65 @@ export function createSceneRenderer(
     return facePictures.get(key)!;
   }
   function clearStage() {
+    staging = null;
+    studio.stagedCutscene = null;
     stage.close();
     for (const [id, object] of replaced) entries.set(id, object);
     replaced.clear();
     moved.clear();
+    movedBy.clear();
     changed.clear();
+    markTracks();
+  }
+  function markTracks() {
+    disposeSceneResources(marked);
+    marked.clear();
+    for (const track of cutsceneFrame?.chosen ?? []) {
+      const object = movedBy.get(track);
+      if (!object) continue;
+      const box = new THREE.BoxHelper(object, 0xffa057);
+      box.material.depthTest = false;
+      box.renderOrder = 3;
+      marked.add(box);
+    }
+  }
+  /** The track that moves what is drawn at a click. */
+  function trackAt(event: MouseEvent): number | null {
+    if (!cutsceneFrame) return null;
+    const { through } = cutsceneFrame,
+      { left, top, width, height } = canvas.getBoundingClientRect(),
+      [x, y, wide, high] = through
+        ? pictureArea(width, height)
+        : [0, 0, width, height],
+      pointer = new THREE.Vector2(
+        ((event.clientX - left - x) / wide) * 2 - 1,
+        1 - ((event.clientY - top - y) / high) * 2,
+      ),
+      ray = new THREE.Raycaster();
+    if (Math.abs(pointer.x) > 1 || Math.abs(pointer.y) > 1) return null;
+    ray.setFromCamera(pointer, through ? lens : camera);
+    // Cameras are drawn over everything, so a click finds them first.
+    const picked = cameras.pick(ray);
+    if (picked !== undefined) return picked;
+    const absent = new Set(through ? outOfShot(cutsceneFrame) : []),
+      hit = ray
+        .intersectObjects(
+          root.children.filter(
+            (object) =>
+              object.visible &&
+              !absent.has(object) &&
+              studio.catalog.records.get(object.userData.id)?.kind !==
+                "trigger",
+          ),
+        )
+        .find(({ object }) => object instanceof THREE.Mesh)?.object.userData;
+    return hit?.track ?? moved.get(hit?.id)?.index ?? null;
   }
   async function setStage(wanted: CutsceneFrame) {
     const { id, cutscene } = wanted;
     clearStage();
+    // The same cutscene can be asked for again before this is done.
+    const own = (staging = Symbol());
     // Bodies are cloned and entries replaced, so the scene has to be there.
     await ready;
     const before = await changesBefore(
@@ -372,7 +431,7 @@ export function createSceneRenderer(
       console.warn("Earlier events unavailable", id, error);
       return new Map<number, ObjectChange>();
     });
-    if (closed || !isSamePlay(cutsceneFrame, wanted)) return;
+    if (staging !== own) return;
     for (const { selector } of rows) {
       const row = objectRecord(rows, selector);
       if (row) named.add(row.id);
@@ -385,11 +444,24 @@ export function createSceneRenderer(
       const row =
         trackOf(cutscene, track.kind, track.subject) === track &&
         movedRecord(rows, track);
-      if (row) moved.set(row.id, track);
+      if (!row) continue;
+      moved.set(row.id, track);
+      const object = entries.get(row.id);
+      if (object) movedBy.set(track.index, object);
     }
+    markTracks();
     sync();
-    if (!(await stage.open(id, cutscene, rows[0]?.scene)) || closed) return;
+    if (!(await stage.open(id, cutscene, rows[0]?.scene)) || staging !== own)
+      return;
     for (const { id: actor, object, parts } of stage.objects()) {
+      const track = trackOf(cutscene, trackKind.actor, actor);
+      if (track) {
+        movedBy.set(track.index, object);
+        for (const group of [object, ...parts])
+          group.traverse((part) => {
+            part.userData.track = track.index;
+          });
+      }
       const row = rows.find(
           ({ id, spawn }) => spawn?.id === actor && moved.has(id),
         ),
@@ -403,8 +475,11 @@ export function createSceneRenderer(
       replaced.set(row.id, stored);
       entries.set(row.id, object);
     }
+    markTracks();
     await refresh();
+    if (staging !== own) return;
     sync();
+    studio.stagedCutscene = id;
   }
   /** Whether the game shows an object. Undefined if nothing says so. */
   function shownBy(
@@ -465,7 +540,7 @@ export function createSceneRenderer(
       surface?.rotation.copy(object.rotation);
       surface?.scale.copy(object.scale);
     }
-    for (const box of selected.children)
+    for (const box of [...selected.children, ...marked.children])
       if (box instanceof THREE.BoxHelper) {
         box.visible = box.object.visible;
         box.update();
@@ -505,6 +580,9 @@ export function createSceneRenderer(
     if (!shot) return false;
     lookThrough(lens, shot);
     const hidden = outOfShot(cutsceneFrame).filter((object) => object.visible);
+    for (const box of marked.children)
+      if (box instanceof THREE.BoxHelper && hidden.includes(box.object))
+        hidden.push(box);
     for (const object of hidden) object.visible = false;
     renderer.setClearColor(0x000000);
     renderer.clear();
@@ -516,6 +594,7 @@ export function createSceneRenderer(
     subtitles.draw(
       renderer,
       cutsceneFrame.subtitles,
+      cutsceneFrame.chosenSubtitle,
       time,
       pictureArea(width, height),
     );
@@ -745,6 +824,7 @@ export function createSceneRenderer(
     fitBounds(bounds.expandByScalar(NODE_MARGIN));
   }
   function fit(all: boolean) {
+    if (!all && cutsceneFrame) return fitCutscene(cutsceneFrame);
     const target = all ? null : entries.get(tab.id);
     const bounds = new THREE.Box3();
     if (!all && nodeMarkers.has(tab.id)) return fitNode();
@@ -773,6 +853,8 @@ export function createSceneRenderer(
     draw();
   }
   function showCutscene(frame: CutsceneFrame | null) {
+    // The renderer that takes its place gets the frame too.
+    if (closed) return;
     const before = cutsceneFrame;
     cutsceneFrame = frame;
     if (!isSamePlay(before, frame)) {
@@ -783,10 +865,17 @@ export function createSceneRenderer(
     if (!isSamePlay(before, frame) || before?.through !== frame?.through)
       sync();
     else draw();
+    if (before?.chosen.join() !== frame?.chosen.join()) markTracks();
   }
-  /** Moves the view to show the paths of a cutscene's cameras. */
-  function fitCutscene() {
-    if (cutsceneFrame) fitBounds(cameras.bounds(cutsceneFrame.cutscene));
+  /** Moves the view to what is chosen, or else to all the cameras. */
+  function fitCutscene({ cutscene, chosen }: CutsceneFrame) {
+    const bounds = new THREE.Box3(),
+      objects = chosen.flatMap((track) => movedBy.get(track) ?? []);
+    for (const object of objects)
+      if (object.visible) bounds.expandByObject(object);
+    if (bounds.isEmpty()) bounds.copy(cameras.bounds(cutscene, chosen));
+    if (bounds.isEmpty()) bounds.copy(cameras.bounds(cutscene));
+    fitBounds(bounds);
   }
   /** The meshes of a model, which every record that uses it clones. */
   async function createTemplate(model: ViewerModel, pose?: string) {
@@ -993,7 +1082,6 @@ export function createSceneRenderer(
     ready,
     fit,
     fitPath,
-    fitCutscene,
     showCutscene,
     sync,
     refresh,
@@ -1001,6 +1089,8 @@ export function createSceneRenderer(
     draw,
     close() {
       closed = true;
+      staging = null;
+      studio.stagedCutscene = null;
       stage.close();
       subtitles.close();
       controls.dispose();

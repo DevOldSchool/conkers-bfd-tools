@@ -18,10 +18,10 @@ interface Sounding {
 const FADE_OUT = ticksPerSecond;
 
 /** Edits to speech change how loud music is, but not what has to be rendered. */
-const rendered = new WeakMap<
-  Cutscene,
-  Map<string, Promise<AudioBuffer | null>>
->();
+let rendered: {
+  cutscene: Cutscene;
+  buffers: Map<string, Promise<AudioBuffer | null>>;
+} | null = null;
 
 /** The open one. Its players share what they render. */
 let current: Cutscene | null = null;
@@ -40,10 +40,12 @@ export function createMusicPlayer(
     output: GainNode | null = null,
     closed = false;
   current = cutscene;
+  // Only the last cutscene keeps its music, which can take 40 MB.
+  if (rendered?.cutscene !== cutscene)
+    rendered = { cutscene, buffers: new Map() };
+  const ready = rendered.buffers;
   function render(tune: Tune) {
-    if (!rendered.has(cutscene)) rendered.set(cutscene, new Map());
-    const ready = rendered.get(cutscene)!,
-      key = [tune.sequence, tune.marker, tune.from].join(":"),
+    const key = [tune.sequence, tune.marker, tune.from].join(":"),
       row = records.get("sequence:" + tune.sequence)!,
       seconds = (tune.volume.length + FADE_OUT) / ticksPerSecond;
     if (!ready.has(key)) {

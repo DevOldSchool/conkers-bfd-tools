@@ -1,5 +1,5 @@
 import type { StudioController, ProjectPicture } from "./StudioController.ts";
-import { requireThat } from "../catalog.ts";
+import { cutsceneSpace, requireThat, sceneSpace } from "../catalog.ts";
 import { modelViewer } from "../desktopViewer.ts";
 import { layer } from "../textures/textureLayer.ts";
 import { editableImage, encodeReplacement } from "../textures/adjustTexture.ts";
@@ -183,7 +183,10 @@ export function createTextureDrafts(studio: StudioController) {
     for (const tab of studio.tabs[1])
       if (tab.id === id && tab.layer === "Edit") tab.layer = "Compare";
     if (!studio.project && !drafts.size)
-      for (const tab of studio.tabs[3])
+      for (const tab of [
+        ...studio.tabs[sceneSpace],
+        ...studio.tabs[cutsceneSpace],
+      ])
         if (tab.surface === "Project") tab.surface = "Original";
     studio.syncProjectLayer();
     refresh();

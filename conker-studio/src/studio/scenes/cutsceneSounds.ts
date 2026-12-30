@@ -1,4 +1,4 @@
-import type { Asset } from "../types.ts";
+import type { Asset, AudioEdit } from "../types.ts";
 import {
   cameraAt,
   command,
@@ -44,6 +44,9 @@ export interface CutsceneSound {
   /** Ticks and levels of 0 to 1, with straight lines between them. */
   levels: [time: number, level: number][];
 }
+
+/** What a project can change about a recording. */
+export type ClipEdit = Partial<Pick<AudioEdit, "loop" | "trim" | "wav">>;
 
 /** The number that the game knows a sound by is one above its slot. */
 export const soundRecord = (number: number) => "bank:0:" + (number - 1);
@@ -187,6 +190,33 @@ export function waveTime(
   return loop && played >= loop[1]
     ? loop[0] + ((played - loop[0]) % (loop[1] - loop[0]))
     : played;
+}
+
+/** The tick at which a wave of some seconds ends, if nothing repeats. */
+export function waveEnd({ from, rate, glide }: CutsceneSound, seconds: number) {
+  const ticks = (seconds * ticksPerSecond) / rate,
+    bend = (glide * Math.LN2) / 1200;
+  if (!bend) return from + ticks;
+  // One that slows down enough never gets there.
+  return ticks * bend <= -1 ? Infinity : from + Math.log1p(ticks * bend) / bend;
+}
+
+/**
+ * The part of a sound that repeats, in frames. The editor only saves a loop
+ * that the user chose, so the stored one stays if its part of the wave does.
+ */
+export function repeats(
+  row: Pick<Asset, "loop"> | undefined,
+  edit?: ClipEdit,
+): number[] | null {
+  const stored = row?.loop?.[2] ? row.loop : null;
+  if (!edit?.trim) return stored;
+  const isKept =
+    !edit.wav &&
+    stored &&
+    stored[0] >= edit.trim[0] &&
+    stored[1] <= edit.trim[1];
+  return edit.loop ?? (isKept ? stored : null);
 }
 
 const quarter = Math.PI / 4;

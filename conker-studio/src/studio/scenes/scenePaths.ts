@@ -9,6 +9,14 @@ const SELECTED = 0xffa057;
 const PATH = 0xff7bac;
 const AREA = 0x6ab9ff;
 const CAMERA = 0xc997ff;
+const LIVE = 0xffffff;
+/** What is chosen, what has the picture, and the rest. */
+export type CameraUse = "chosen" | "live" | "other";
+const cameraColors: Record<CameraUse, number> = {
+  chosen: SELECTED,
+  live: LIVE,
+  other: CAMERA,
+};
 /** Points that do different jobs can share one scene. */
 const USES: Record<NodeUse, number> = {
   bots: 0x5fd4a4,
@@ -36,7 +44,7 @@ function line(ends: number[], color: number, active = false) {
     new LineSegments2(
       geometry,
       new LineMaterial({
-        color: active ? SELECTED : color,
+        color,
         linewidth: active ? 3 : 2,
         depthTest: false,
         transparent: true,
@@ -53,13 +61,13 @@ const stretches = (points: number[][]) =>
     .flatMap((point, i) => [...points[i].slice(0, 3), ...point.slice(0, 3)]);
 
 export const pathLine = (points: number[][], active: boolean) =>
-  line(stretches(points), PATH, active);
+  line(stretches(points), active ? SELECTED : PATH, active);
 
-export const cameraPath = (points: number[][], active: boolean) =>
-  line(stretches(points), CAMERA, active);
+export const cameraPath = (points: number[][], use: CameraUse) =>
+  line(stretches(points), cameraColors[use], use !== "other");
 
 /** A camera that looks down -Z, with its picture at a distance of 1. */
-export function cameraOutline() {
+export function cameraOutline(use: CameraUse) {
   const corners = [
     [-1, -1, -1],
     [1, -1, -1],
@@ -69,7 +77,7 @@ export function cameraOutline() {
   const picture = stretches([...corners, corners[0]]),
     sides = corners.flatMap((corner) => [0, 0, 0, ...corner]),
     top = stretches([corners[3], [0, 1.5, -1], corners[2]]);
-  return line([...picture, ...sides, ...top], CAMERA, true);
+  return line([...picture, ...sides, ...top], cameraColors[use], true);
 }
 
 /** The game ignores height here, so a flat circle shows the whole area. */
@@ -131,7 +139,7 @@ export function graphLines(nodes: Asset[], selected: string[], useOf: UseOf) {
       lines.set(key, line);
     }
   return [...lines.values()].map(({ row, active, ends }) =>
-    line(ends, USES[useOf(row)], active),
+    line(ends, active ? SELECTED : USES[useOf(row)], active),
   );
 }
 

@@ -5,8 +5,8 @@ import { CutsceneLink } from "../../components/CutsceneLink/CutsceneLink.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import { clock, type Cutscene } from "./cutscene.ts";
-import { cutsceneNeighbors, cutsceneUses } from "./cutsceneLinks.ts";
+import { clock, type Cutscene } from "../scenes/cutscene.ts";
+import { cutsceneNeighbors, cutsceneUses } from "../scenes/cutsceneLinks.ts";
 
 /** What a cutscene uses, what starts it and what follows it. */
 export function CutsceneLinks({

@@ -11,11 +11,13 @@ import {
   type CutsceneTrack,
 } from "./cutscene.ts";
 
-/** A record that a cutscene uses. */
-export interface CutsceneUse {
+export interface NamedRecord {
   /** Missing if the catalog has no record of it. */
   id?: string;
   name: string;
+}
+/** A record that a cutscene uses. */
+export interface CutsceneUse extends NamedRecord {
   /** The first tick that it plays or moves. */
   time: number;
 }
@@ -24,15 +26,71 @@ export interface CutsceneUses {
   rows: CutsceneUse[];
 }
 const STARTS = 0;
+type Names = Pick<Catalog, "records" | "actors">;
+
+/** What the numbers in a cutscene stand for. */
+export function cutsceneNames(catalog: Names, script: Asset) {
+  const { records, actors } = catalog,
+    names = referenceNames(catalog, script);
+  const known = (id: string) => (records.has(id) ? id : undefined);
+  return {
+    /** Nothing if the scene has no such character. The game skips it. */
+    character(subject: number): NamedRecord | null {
+      const actor = (actors[script.scene] ?? []).find(
+        ({ id }) => id === subject,
+      );
+      if (!actor) return null;
+      const [found] = names(ACTOR, subject, true),
+        model =
+          actor.body === null ? "" : "model:" + characterModel(actor.body);
+      return {
+        id: found?.asset ?? known(model),
+        name:
+          found?.text ?? recordTitle(records, model) ?? `character ${subject}`,
+      };
+    },
+    object(subject: number): NamedRecord {
+      const [found] = names(SCENE_OBJECT, subject);
+      return { id: found?.asset, name: found?.text ?? `object ${subject}` };
+    },
+    speech(stream: number): NamedRecord {
+      const id = "stream:" + stream,
+        words = records
+          .get(id)
+          ?.playbacks?.filter((playback) => playback.script === script.id)
+          .flatMap(({ lines }) => lines.map(({ text }) => text))
+          .join(" ");
+      return {
+        id: known(id),
+        name: words
+          ? displayText(words)
+          : (recordTitle(records, id) ?? `speech ${stream}`),
+      };
+    },
+    music(sequence: number): NamedRecord {
+      const id = "sequence:" + sequence;
+      return {
+        id: known(id),
+        name: recordTitle(records, id) ?? `music ${sequence}`,
+      };
+    },
+    effect(sound: number): NamedRecord {
+      const id = effectRecord(sound);
+      return {
+        id: known(id),
+        name: records.get(id)?.review?.name ?? `Sound effect ${sound}`,
+      };
+    },
+  };
+}
 
 /** What a cutscene moves and plays, each once and in order of time. */
 export function cutsceneUses(
-  catalog: Pick<Catalog, "records" | "actors">,
+  catalog: Names,
   script: Asset,
   { tracks, events, start, length }: Cutscene,
 ): CutsceneUses[] {
-  const { records, actors } = catalog,
-    names = referenceNames(catalog, script);
+  const names = cutsceneNames(catalog, script);
   const inTime = (rows: CutsceneUse[]) =>
     rows
       .map((row) => ({
@@ -55,37 +113,16 @@ export function cutsceneUses(
       ...events.filter(({ track }) => track === index).map(({ time }) => time),
     );
   const characters = moved(trackKind.actor).flatMap((track) => {
-    const actor = (actors[script.scene] ?? []).find(
-      ({ id }) => id === track.subject,
-    );
-    if (!actor) return [];
-    const [found] = names(ACTOR, track.subject, true),
-      model = actor.body === null ? "" : "model:" + characterModel(actor.body);
-    return [
-      {
-        id: found?.asset ?? (records.has(model) ? model : undefined),
-        name:
-          found?.text ??
-          recordTitle(records, model) ??
-          `character ${track.subject}`,
-        time: firstKey(track),
-      },
-    ];
+    const named = names.character(track.subject);
+    return named ? [{ ...named, time: firstKey(track) }] : [];
   });
-  const objects = moved(trackKind.prop).map((track) => {
-    const [found] = names(SCENE_OBJECT, track.subject);
-    return {
-      id: found?.asset,
-      name: found?.text ?? `object ${track.subject}`,
-      time: firstKey(track),
-    };
-  });
+  const objects = moved(trackKind.prop).map((track) => ({
+    ...names.object(track.subject),
+    time: firstKey(track),
+  }));
 
   /** Each value of the events of some kinds, from when it first starts. */
-  function played(
-    kinds: number[],
-    name: (value: number) => Omit<CutsceneUse, "time">,
-  ) {
+  function played(kinds: number[], name: (value: number) => NamedRecord) {
     const first = new Map<number, number>();
     for (const { kind, value, time, arguments: args } of events) {
       // A single sound effect has no action.
@@ -95,41 +132,15 @@ export function cutsceneUses(
     }
     return [...first].map(([value, time]) => ({ ...name(value), time }));
   }
-  const known = (id: string) => (records.has(id) ? id : undefined);
-  const speech = played([eventKind.speech], (stream) => {
-      const id = "stream:" + stream,
-        words = records
-          .get(id)
-          ?.playbacks?.filter((playback) => playback.script === script.id)
-          .flatMap(({ lines }) => lines.map(({ text }) => text))
-          .join(" ");
-      return {
-        id: known(id),
-        name: words
-          ? displayText(words)
-          : (recordTitle(records, id) ?? `speech ${stream}`),
-      };
-    }),
-    music = played([eventKind.music], (sequence) => {
-      const id = "sequence:" + sequence;
-      return {
-        id: known(id),
-        name: recordTitle(records, id) ?? `music ${sequence}`,
-      };
-    }),
-    effects = played([eventKind.sound, eventKind.loop], (sound) => {
-      const id = effectRecord(sound);
-      return {
-        id: known(id),
-        name: records.get(id)?.review?.name ?? `Sound effect ${sound}`,
-      };
-    });
   return [
     { title: "Characters", rows: characters },
     { title: "Objects", rows: objects },
-    { title: "Speech", rows: speech },
-    { title: "Music", rows: music },
-    { title: "Sound effects", rows: effects },
+    { title: "Speech", rows: played([eventKind.speech], names.speech) },
+    { title: "Music", rows: played([eventKind.music], names.music) },
+    {
+      title: "Sound effects",
+      rows: played([eventKind.sound, eventKind.loop], names.effect),
+    },
   ]
     .map(({ title, rows }) => ({ title, rows: inTime(rows) }))
     .filter(({ rows }) => rows.length);

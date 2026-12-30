@@ -16,7 +16,7 @@ import { readStoredList, updateStoredList } from "../storedList.ts";
 
 function LayoutPresets() {
   const studio = useStudio(),
-    key = "studio-presets-" + studio.space;
+    key = "studio-presets-" + studio.layoutKey;
   type Preset = {
     title: string;
     layout: StudioController["layout"];
@@ -41,7 +41,7 @@ function LayoutPresets() {
   }
   async function restore(option: Preset) {
     if (studio.space === 0) modelViewer().restorePanels(option.models ?? {});
-    else studio.layouts[studio.space] = { ...option.layout };
+    else studio.layouts[studio.layoutKey] = { ...option.layout };
     studio.update();
     await studio.recoverViews?.();
     studio.open(null);
@@ -193,7 +193,7 @@ export function SettingsDialog() {
         </Button>
       )}
       <h4>Keyboard shortcuts</h4>
-      <PropertyRow label="Workspaces">⌘ / Ctrl + 1–6</PropertyRow>
+      <PropertyRow label="Workspaces">⌘ / Ctrl + 1–7</PropertyRow>
       <PropertyRow label="Find asset">⌘ / Ctrl + K</PropertyRow>
       <PropertyRow label="Back / Forward">Alt + ← / →</PropertyRow>
       <PropertyRow label="Undo / Redo">⌘ / Ctrl + Z / Shift Z</PropertyRow>

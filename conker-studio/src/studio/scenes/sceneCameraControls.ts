@@ -17,6 +17,7 @@ export function attachSceneCameraControls({
   draw,
   setSpeed,
   isFrozen,
+  pick,
 }: {
   canvas: HTMLCanvasElement;
   controller: StudioController;
@@ -28,6 +29,8 @@ export function attachSceneCameraControls({
   setSpeed: (speed: number) => void;
   /** Whether the view belongs to a cutscene's camera. */
   isFrozen: () => boolean;
+  /** What a click does instead of selecting a record. */
+  pick?: (event: MouseEvent) => void;
 }) {
   let closed = false;
   const held = new Set<string>();
@@ -37,7 +40,6 @@ export function attachSceneCameraControls({
     return (
       !closed &&
       !isFrozen() &&
-      controller.space === 3 &&
       controller.tab === tab &&
       !controller.modal &&
       !controller.prompt &&
@@ -236,6 +238,7 @@ export function attachSceneCameraControls({
     const click = drag && !drag.look && !drag.moved && !drag.pan;
     endDrag();
     if (!click) return;
+    if (pick) return pick(event);
     const box = canvas.getBoundingClientRect(),
       ray = new THREE.Raycaster();
     ray.setFromCamera(
@@ -280,6 +283,10 @@ export function attachSceneCameraControls({
     if (id && !tab.previewModel)
       toggleSelection(controller, id, event.shiftKey);
   };
+  // A camera that has the view still lets its picture be clicked.
+  canvas.onclick = (event) => {
+    if (isFrozen()) pick?.(event);
+  };
   function zoom(factor: number) {
     tab.distance = Math.max(
       30,
@@ -310,6 +317,7 @@ export function attachSceneCameraControls({
         canvas.onpointermove =
         canvas.onpointerup =
         canvas.onpointercancel =
+        canvas.onclick =
         canvas.onwheel =
         canvas.oncontextmenu =
           null;

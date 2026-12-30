@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import { useStudio } from "../StudioContext.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
@@ -7,11 +7,11 @@ import { ExpandableList } from "../../components/ExpandableList/ExpandableList.t
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { selection, toggleSelection } from "./placements.ts";
 import type { Asset } from "../types.ts";
-import { sceneName } from "../catalog.ts";
+import { isCutscene, sceneName } from "../catalog.ts";
 import { triggerKindName } from "./triggerKinds.ts";
 import { addedLater, isCharacter } from "./characters.ts";
 import { clock } from "./cutscene.ts";
-import { openCutscene } from "./openCutscene.ts";
+import { openCutscene } from "../cutscenes/openCutscene.ts";
 import { cutsceneName } from "../scripts/referenceNames.ts";
 import { sceneRecords, sceneScripts, offAtStart } from "./sceneRecords.ts";
 
@@ -36,15 +36,7 @@ const layerLabels = {
 export function SceneObjectTree() {
   const studio = useStudio(),
     tab = studio.tab,
-    selected = studio.catalog.get(studio.tab.id),
-    cutsceneList = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (!tab.cutscene || !cutsceneList.current) return;
-    cutsceneList.current.open = true;
-    cutsceneList.current
-      .querySelector('[aria-pressed="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [tab.cutscene]);
+    selected = studio.catalog.get(studio.tab.id);
   const records = sceneRecords(studio, selected.scene);
   const matches = (row: Asset) => row.search.includes(tab.query.toLowerCase());
   // Keep the current choice listed when another scene has none of that kind.
@@ -59,7 +51,7 @@ export function SceneObjectTree() {
     nodes = matching.filter((row) => row.node),
     rows = matching.filter((row) => !isCharacter(row) && !row.node),
     scripts = sceneScripts(studio, selected.scene).filter(matches),
-    cutscenes = scripts.filter((row) => row.cameras > 0),
+    cutscenes = scripts.filter(isCutscene),
     later = records.filter(addedLater).length,
     layersShown = Object.keys(layerLabels).filter(
       (layer) => tab.layers[layer],
@@ -180,14 +172,21 @@ export function SceneObjectTree() {
         <small>Y up · World units</small>
       </details>
       {cutscenes.length > 0 && (
-        <details ref={cutsceneList}>
+        <details
+          open={tab.isCutsceneListOpen}
+          onToggle={(event) => {
+            const isCutsceneListOpen = event.currentTarget.open;
+            if (isCutsceneListOpen !== !!tab.isCutsceneListOpen)
+              studio.set({ isCutsceneListOpen });
+          }}
+        >
           <summary>Cutscenes · {cutscenes.length}</summary>
           {cutscenes.map((row) => (
             <Button
               className="asset-row cutscene-row"
               key={row.id}
               icon="Film"
-              active={tab.cutscene === row.id}
+              title="Open in Cutscenes"
               onClick={() => openCutscene(studio, row)}
             >
               <span>

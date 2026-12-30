@@ -123,7 +123,7 @@ function openStudio(answers: Answer[]) {
     catalog,
     session: null as Session | null,
     disk: null as ProjectFileHandle | null,
-    tabs: [[], [], [], [], [], []],
+    tabs: [[], [], [], [], [], [], []],
     pictures: new Map(),
     message: "",
     messageLink: null as string | null,

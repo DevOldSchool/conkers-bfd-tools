@@ -1,0 +1,98 @@
+import { useEffect, useRef } from "react";
+import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
+import { SceneViewport } from "../scenes/SceneViewport.tsx";
+import { SceneViewStatus } from "../scenes/SceneViewStatus.tsx";
+import { SceneViewTools } from "../scenes/SceneViewTools.tsx";
+import { useSceneView } from "../scenes/useSceneView.ts";
+import { useStudio } from "../StudioContext.ts";
+import { CutsceneTimeline } from "./CutsceneTimeline.tsx";
+import { useCutscene } from "./loadCutscene.ts";
+import { isInCamera } from "./openCutscene.ts";
+import { trackRow } from "./timelineRows.ts";
+import type { Asset } from "../types.ts";
+import type { SceneView } from "../scenes/useSceneView.ts";
+
+const views = ["Camera", "Outside"] as const;
+
+export function CutsceneWorkspace() {
+  const studio = useStudio(),
+    tab = studio.tab,
+    script = studio.catalog.get(tab.id),
+    inCamera = isInCamera(tab),
+    /** The cutscene on the timeline. */
+    open = useRef<string | null>(null),
+    /** The last one whose cameras the view was moved to. */
+    framed = useRef<string | null>(null),
+    /** Outside was chosen before this one had cameras to frame. */
+    waiting = useRef<string | null>(null);
+  const view = useSceneView({
+    scene: script.scene,
+    isLocked: inCamera,
+    unlock: () => studio.set({ cutsceneView: "Outside" }),
+    pickTrack: (track) =>
+      studio.set({ timelineRow: track === null ? null : trackRow(track) }),
+  });
+  function choose(next: (typeof views)[number]) {
+    studio.set({ cutsceneView: next });
+    waiting.current = null;
+    if (next === "Camera" || framed.current === script.id) return;
+    if (open.current === script.id) frame();
+    else waiting.current = script.id;
+  }
+  function frame() {
+    framed.current = script.id;
+    view.fit(false);
+  }
+  function timelineOpened() {
+    open.current = script.id;
+    // Back can open one Outside too, and then the view stays as it was.
+    if (waiting.current === script.id && !inCamera) frame();
+    waiting.current = null;
+    return () => {
+      open.current = null;
+    };
+  }
+  return (
+    <div className="workspace-content cutscene-workspace">
+      <SceneViewTools view={view}>
+        <SegmentedControl
+          values={views}
+          value={inCamera ? "Camera" : "Outside"}
+          onChange={choose}
+        />
+        {inCamera && !view.isOpen && <small role="status">{view.status}</small>}
+      </SceneViewTools>
+      <SceneViewport view={view} />
+      {!inCamera && <SceneViewStatus view={view} />}
+      <OpenTimeline
+        key={script.id}
+        script={script}
+        view={view}
+        onOpen={timelineOpened}
+      />
+    </div>
+  );
+}
+
+function OpenTimeline({
+  script,
+  view,
+  onOpen,
+}: {
+  script: Asset;
+  view: SceneView;
+  /** The view has the cutscene by then. */
+  onOpen: () => () => void;
+}) {
+  const { value: opened, error } = useCutscene(script);
+  useEffect(() => {
+    if (opened) return onOpen();
+  }, [opened]);
+  if (opened)
+    return <CutsceneTimeline script={script} opened={opened} view={view} />;
+  return (
+    <p className="cutscene-message" role={error ? "alert" : "status"}>
+      {error || "Reading cutscene…"}
+    </p>
+  );
+}

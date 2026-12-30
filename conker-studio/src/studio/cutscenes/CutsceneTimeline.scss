@@ -1,0 +1,65 @@
+.cutscene-timeline {
+  display: flex;
+  flex-direction: column;
+  // The workspace scrolls if this leaves too little for the picture.
+  flex: none;
+  max-height: max(48%, 290px);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  container-type: inline-size;
+
+  .studio-toolbar {
+    flex-wrap: nowrap;
+
+    @container (max-width: 700px) {
+      flex-wrap: wrap;
+    }
+  }
+}
+
+.cutscene-clock {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cutscene-shot,
+.cutscene-note {
+  flex: 0 10 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cutscene-note {
+  color: var(--ink);
+
+  // Its own line stays free, so that the rows do not move under the pointer.
+  @container (max-width: 700px) {
+    order: 1;
+    flex: 0 0 100%;
+    min-height: 1.5em;
+  }
+}
+
+.cutscene-subtitle {
+  // One line stays free, so that the picture keeps its size.
+  flex: none;
+  min-height: calc(1.45em + 4px);
+  margin: 0;
+  padding: 2px 14px;
+  border-top: 1px solid var(--line);
+  line-height: 1.45;
+  text-align: center;
+
+  span + span {
+    margin-left: 24px;
+  }
+}
+
+.cutscene-message {
+  flex: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}

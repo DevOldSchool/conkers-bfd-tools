@@ -1,0 +1,456 @@
+import { displayText } from "../audio/dialogue.ts";
+import {
+  channel,
+  eventKind,
+  isPlaced,
+  lookMode,
+  shots,
+  ticksPerSecond,
+  trackKind,
+  trackOf,
+  type Cutscene,
+  type CutsceneEvent,
+  type CutsceneTrack,
+} from "../scenes/cutscene.ts";
+import {
+  eventLabel,
+  eventsNotShown,
+  trackLabel,
+} from "../scenes/cutsceneEvents.ts";
+import { cutsceneNames, type NamedRecord } from "../scenes/cutsceneLinks.ts";
+import { readMusic, type Score } from "../scenes/cutsceneMusic.ts";
+import {
+  readSounds,
+  repeats,
+  soundRecord,
+  waveEnd,
+  type ClipEdit,
+  type CutsceneSound,
+} from "../scenes/cutsceneSounds.ts";
+import { spokenParts } from "../scenes/cutsceneSpeech.ts";
+import type { Bubble } from "../scenes/cutsceneSubtitles.ts";
+import type { Asset, Catalog } from "../types.ts";
+
+/** A key or an event, at its stored time. */
+export interface TimelineEntry {
+  time: number;
+  text: string;
+  isKey: boolean;
+}
+/** All that a row has at one time. */
+export interface TimelineMark extends TimelineEntry {
+  /** Whether Studio plays none of it. */
+  isMissing: boolean;
+}
+export interface TimelineBar {
+  from: number;
+  to: number;
+  text?: string;
+}
+export interface TimelineRow {
+  id: string;
+  name: string;
+  /** The number that the game knows it by. */
+  detail?: string;
+  /** Its record, if it has one. */
+  asset?: string;
+  /** What to pick out in the 3D view. */
+  tracks: number[];
+  subtitle?: Bubble;
+  bars: TimelineBar[];
+  marks: TimelineMark[];
+  entries: TimelineEntry[];
+}
+export interface TimelineGroup {
+  title: string;
+  rows: TimelineRow[];
+}
+
+export const trackRow = (track: number) => "track:" + track;
+
+/** How many things a mark names before it only counts them. */
+const NAMED = 4;
+const channelNames: Record<number, string> = {
+  [channel.headRoll]: "head roll",
+  [channel.headPitch]: "head pitch",
+  [channel.headYaw]: "head yaw",
+  [channel.scaleZ]: "depth",
+  [channel.scaleY]: "height",
+  [channel.scaleX]: "width",
+  [channel.roll]: "roll",
+  [channel.yaw]: "yaw",
+  [channel.pitch]: "pitch",
+  [channel.zoom]: "zoom",
+  [channel.progress]: "place on its path",
+  [channel.height]: "added height",
+  [channel.zoomY]: "zoom down",
+  [channel.zoomX]: "zoom across",
+};
+/** What some channels do to a bubble. */
+const bubbleChannels: Record<number, string> = {
+  [channel.pitch]: "place across",
+  [channel.yaw]: "place up",
+  [channel.roll]: "lean",
+};
+const effectKinds = [eventKind.sound, eventKind.loop];
+/** These have rows of their own, whatever track they are on. */
+const ownRows = [
+  eventKind.cut,
+  eventKind.speech,
+  eventKind.music,
+  ...effectKinds,
+];
+
+function keysOf(
+  { values }: CutsceneTrack,
+  names: Record<number, string>,
+): TimelineEntry[] {
+  const channels = Map.groupBy([...values.values()].flat(), ([time]) => time);
+  return [...channels]
+    .sort(([a], [b]) => a - b)
+    .map(([time, keys]) => ({
+      time,
+      text:
+        "Key: " +
+        keys
+          .map(([, id]) => names[id] ?? channelNames[id] ?? `value ${id}`)
+          .join(", "),
+      isKey: true,
+    }));
+}
+
+/**
+ * One row for each camera, character, object, subtitle, recording, tune and
+ * sound effect of a cutscene. Every event is on a row or is a cut.
+ */
+export function timelineRows(
+  catalog: Pick<Catalog, "records" | "actors">,
+  script: Asset,
+  { cutscene, scores }: { cutscene: Cutscene; scores: Map<number, Score> },
+  bubbles: Bubble[],
+  /** What the project changes. */
+  edited: Record<string, ClipEdit>,
+): TimelineGroup[] {
+  const { tracks, events, start, length } = cutscene,
+    names = cutsceneNames(catalog, script),
+    missing = new Set(eventsNotShown(cutscene)),
+    /** Those that the script does not have. Music starts some speech too. */
+    added = (event: CutsceneEvent) => event.position === Infinity;
+  const inside = (time: number) => Math.max(start, Math.min(time, length));
+
+  function marksOf(
+    entries: (TimelineEntry & { event?: CutsceneEvent })[],
+  ): TimelineMark[] {
+    return [...Map.groupBy(entries, ({ time }) => inside(time))]
+      .sort(([a], [b]) => a - b)
+      .map(([time, all]) => {
+        const texts = all.map(({ text }) => text),
+          more = texts.length - NAMED;
+        return {
+          time,
+          text:
+            texts.slice(0, NAMED).join(" · ") +
+            (more > 0 ? ` · ${more} more` : ""),
+          isKey: all.every(({ isKey }) => isKey),
+          isMissing: all.every(({ event }) => event && missing.has(event)),
+        };
+      });
+  }
+  function row(
+    fields: Omit<TimelineRow, "bars" | "marks" | "entries"> & {
+      bars?: TimelineBar[];
+    },
+    own: CutsceneEvent[],
+    keys: TimelineEntry[] = [],
+  ): TimelineRow {
+    const entries = [
+      ...keys,
+      ...own.map((event) => ({
+        time: event.time,
+        text:
+          eventLabel(event, script.texts) +
+          (missing.has(event) ? " (Studio does not show it)" : ""),
+        isKey: false,
+        event,
+      })),
+    ].sort((a, b) => a.time - b.time);
+    const bars = (fields.bars ?? [])
+      .map((bar) => ({ ...bar, from: inside(bar.from), to: inside(bar.to) }))
+      .filter(({ from, to }) => to > from);
+    return {
+      ...fields,
+      bars,
+      marks: marksOf(entries),
+      entries: entries.map(({ time, text, isKey }) => ({ time, text, isKey })),
+    };
+  }
+
+  /** The characters and objects that some events happen to. */
+  const sourcesOf = (own: CutsceneEvent[]) =>
+    [...new Set(own.map(({ track }) => track))].filter((track) =>
+      ([trackKind.actor, trackKind.prop] as number[]).includes(
+        tracks[track]?.kind,
+      ),
+    );
+  /** A row for each value of the events of some kinds. */
+  function played(
+    prefix: string,
+    kinds: number[],
+    name: (value: number) => NamedRecord,
+    bars: Map<number, TimelineBar[]>,
+  ) {
+    const byValue = Map.groupBy(
+      events.filter(({ kind }) => kinds.includes(kind)),
+      ({ value }) => value,
+    );
+    // Music can play that no event names.
+    for (const value of bars.keys())
+      if (!byValue.has(value)) byValue.set(value, []);
+    return [...byValue]
+      .map(([value, own]) => {
+        const { id, name: text } = name(value);
+        return row(
+          {
+            id: `${prefix}:${value}`,
+            name: text,
+            detail: String(value),
+            asset: id,
+            tracks: sourcesOf(own),
+            bars: bars.get(value),
+          },
+          own.filter((event) => !added(event)),
+        );
+      })
+      .sort((a, b) => firstTime(a) - firstTime(b));
+  }
+  const firstTime = ({ bars, marks }: TimelineRow) =>
+    Math.min(bars[0]?.from ?? Infinity, marks[0]?.time ?? Infinity);
+
+  const spoken = spokenParts(cutscene, spokenSeconds(catalog.records, edited)),
+    speech = Map.groupBy(spoken, ({ stream }) => stream),
+    tunes = readMusic(
+      cutscene,
+      script,
+      catalog.records,
+      scores,
+      spoken,
+    ).flatMap(({ sequence, from, volume, channels }) => {
+      const isHeard = (level: number, at: number) =>
+          level > 0 && channels.some((levels) => levels[at]),
+        first = volume.findIndex(isHeard);
+      if (first < 0) return [];
+      return [
+        {
+          sequence,
+          from: from + first,
+          to: from + volume.findLastIndex(isHeard) + 1,
+        },
+      ];
+    }),
+    sounds = Map.groupBy(
+      readSounds(cutscene, catalog.records),
+      ({ number }) => number,
+    );
+  const mapBars = <T>(all: Map<number, T[]>, bar: (part: T) => TimelineBar) =>
+    new Map([...all].map(([value, parts]) => [value, parts.map(bar)]));
+
+  const eventsOf = Map.groupBy(
+    events.filter(({ kind }) => !ownRows.includes(kind)),
+    ({ track }) => track,
+  );
+  /** An event on a subtitle's track belongs to the last one that is open. */
+  const ofBubble = (bubble: Bubble) => {
+    const others = bubbles.filter(({ track }) => track === bubble.track);
+    return ({ time }: { time: number }) =>
+      (others.findLast(({ from }) => from <= inside(time)) ?? others[0]) ===
+      bubble;
+  };
+  const subtitles = bubbles.map((bubble, index) => {
+    const isOwn = ofBubble(bubble);
+    return row(
+      {
+        id: "subtitle:" + index,
+        name: displayText(bubble.pages.join(" ")),
+        tracks: [],
+        subtitle: bubble,
+        bars: [{ from: bubble.from, to: bubble.until }],
+      },
+      (eventsOf.get(bubble.track.index) ?? []).filter(isOwn),
+      keysOf(bubble.track, bubbleChannels).filter(isOwn),
+    );
+  });
+
+  const hasBubbles = new Set(bubbles.map(({ track }) => track.index)),
+    list = shots(cutscene);
+  function trackFields(track: CutsceneTrack | undefined, index: number) {
+    const label = trackLabel(track, index),
+      follower = tracks.find(
+        ({ kind, subject, target }) =>
+          kind === trackKind.camera &&
+          subject === lookMode.track &&
+          target === index,
+      ),
+      isUsed =
+        !track ||
+        !isPlaced(track) ||
+        ![trackKind.actor, trackKind.prop].includes(track.kind) ||
+        trackOf(cutscene, track.kind, track.subject) === track,
+      detail = isUsed ? label : label + " · replaced by a later track";
+    if (track?.kind === trackKind.actor) {
+      const named = names.character(track.subject);
+      return {
+        name: named?.name ?? label,
+        asset: named?.id,
+        detail: named ? detail : "Not in this scene",
+      };
+    }
+    if (track?.kind === trackKind.prop) {
+      const { id, name } = names.object(track.subject);
+      return { name, asset: id, detail };
+    }
+    if (track?.kind !== trackKind.camera && follower)
+      return {
+        name: `What camera ${follower.index} looks at`,
+        detail: label,
+      };
+    return { name: label };
+  }
+  function animations(own: CutsceneEvent[]) {
+    const marks = own.filter(({ kind }) => kind === eventKind.animation);
+    return marks.flatMap(({ time, value, arguments: [ends] }, index) =>
+      // The game plays none that are stored before the first tick.
+      ends || time < 0
+        ? []
+        : [
+            {
+              from: time,
+              to: marks[index + 1]?.time ?? length,
+              text: `Animation ${value}`,
+            },
+          ],
+    );
+  }
+  const indexes = [
+    ...new Set([...tracks.map(({ index }) => index), ...eventsOf.keys()]),
+  ].filter((index) => !hasBubbles.has(index));
+  const moving = indexes.flatMap((index) => {
+    const track = tracks[index],
+      own = eventsOf.get(index) ?? [];
+    if (!own.length && !isPlaced(track)) return [];
+    return [
+      {
+        kind: track?.kind,
+        row: row(
+          {
+            id: trackRow(index),
+            tracks: [index],
+            ...trackFields(track, index),
+            bars:
+              track?.kind === trackKind.camera
+                ? list.flatMap(({ track, from, to }, shot) =>
+                    track === index
+                      ? [{ from, to, text: `Shot ${shot + 1}` }]
+                      : [],
+                  )
+                : track?.kind === trackKind.actor
+                  ? animations(own)
+                  : [],
+          },
+          own,
+          track ? keysOf(track, {}) : [],
+        ),
+      },
+    ];
+  });
+  const ofKind = (kind: number) =>
+    moving.filter((each) => each.kind === kind).map(({ row }) => row);
+  const named: number[] = [trackKind.camera, trackKind.actor, trackKind.prop];
+
+  return [
+    { title: "Cameras", rows: ofKind(trackKind.camera) },
+    { title: "Characters", rows: ofKind(trackKind.actor) },
+    { title: "Objects", rows: ofKind(trackKind.prop) },
+    { title: "Subtitles", rows: subtitles },
+    {
+      title: "Speech",
+      rows: played(
+        "speech",
+        [eventKind.speech],
+        names.speech,
+        mapBars(speech, ({ begin, end }) => ({ from: begin, to: end })),
+      ),
+    },
+    {
+      title: "Music",
+      rows: played(
+        "music",
+        [eventKind.music],
+        names.music,
+        mapBars(
+          Map.groupBy(tunes, ({ sequence }) => sequence),
+          ({ from, to }) => ({ from, to }),
+        ),
+      ),
+    },
+    {
+      title: "Sound effects",
+      rows: played(
+        "sound",
+        effectKinds,
+        names.effect,
+        mapBars(sounds, (sound) => ({
+          from: sound.from,
+          to: soundEnd(sound, catalog.records, edited),
+        })),
+      ),
+    },
+    {
+      title: "Other",
+      rows: moving
+        .filter(({ kind }) => !named.includes(kind))
+        .map(({ row }) => row),
+    },
+  ].filter(({ rows }) => rows.length);
+}
+
+/** The recording as the project has it, without the parts that it cuts. */
+export const spokenSeconds =
+  (records: Catalog["records"], edited: Record<string, ClipEdit>) =>
+  (stream: number) => {
+    const record = records.get("stream:" + stream);
+    return record?.frames ? trimmedSeconds(record, edited[record.id]?.trim) : 0;
+  };
+/** An edit counts the frames of its own recording, which can be longer. */
+const trimmedSeconds = (
+  { frames, rate }: Asset,
+  [first, last]: number[] = [0, frames],
+) => (last - first) / rate;
+
+/** When a sound effect has faded or its wave ends, whichever is first. */
+function soundEnd(
+  sound: CutsceneSound,
+  records: Catalog["records"],
+  edited: Record<string, ClipEdit>,
+) {
+  const id = soundRecord(sound.number),
+    record = records.get(id)!,
+    edit = [edited["sound:" + sound.number], edited[id]].find(
+      (edit) => edit?.trim,
+    );
+  if (sound.held || repeats(record, edit)) return sound.end;
+  return Math.min(
+    sound.end,
+    waveEnd(sound, trimmedSeconds(record, edit?.trim)),
+  );
+}
+
+/** Ticks between two times on the ruler, so that their labels stay apart. */
+export function rulerStep(ticks: number, width: number) {
+  const steps = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60].map(
+    (seconds) => seconds * ticksPerSecond,
+  );
+  return (
+    steps.find((step) => (step * width) / ticks >= LABEL_WIDTH) ?? steps.at(-1)!
+  );
+}
+const LABEL_WIDTH = 64;

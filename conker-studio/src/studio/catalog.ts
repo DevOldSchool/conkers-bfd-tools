@@ -34,11 +34,17 @@ export const spaces = [
   "Textures",
   "Audio",
   "Scenes",
+  "Cutscenes",
   "Scripts",
   "Mod Builder",
 ];
-export const scriptSpace = 4;
-export const builderSpace = 5;
+export const sceneSpace = 3;
+export const cutsceneSpace = 4;
+export const scriptSpace = 5;
+export const builderSpace = 6;
+/** A scene script without a camera has nothing to watch. */
+export const isCutscene = (row: Pick<Asset, "kind" | "cameras">) =>
+  row.kind === "script" && row.cameras > 0;
 const chapters: Record<string, number[]> = {
   Hungover: [41, 46],
   Windy: [0, 6, 39, 44],

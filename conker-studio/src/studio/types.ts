@@ -204,10 +204,14 @@ export interface Tab {
   tiles?: boolean;
   compare?: string[] | null;
   bookmark?: Partial<Tab> | null;
-  /** The scene script on the timeline, and where it is in ticks. */
-  cutscene?: string | null;
+  /** Whether the list beside a scene shows its cutscenes. */
+  isCutsceneListOpen?: boolean;
+  /** Where the timeline of a cutscene is, in ticks. */
   cutsceneTime?: number;
   cutsceneView?: "Camera" | "Outside";
+  /** The chosen row of its timeline, and the groups that are closed. */
+  timelineRow?: string | null;
+  closedGroups?: string[];
 }
 export interface Layer {
   error?: string;

@@ -18,7 +18,15 @@ import type {
   Catalog,
 } from "../types.ts";
 import { meshVariant } from "../models/mesh.ts";
-import { builderSpace, createCatalog, routeId } from "../catalog.ts";
+import {
+  builderSpace,
+  createCatalog,
+  cutsceneSpace,
+  isCutscene,
+  routeId,
+  sceneSpace,
+  spaces,
+} from "../catalog.ts";
 import type { Session } from "../project.ts";
 import { modelViewer, readViewerBytes } from "../desktopViewer.ts";
 import { createWorkspaceNavigation } from "./workspaceNavigation.ts";
@@ -172,6 +180,9 @@ export class StudioController {
   seekAudio?: ((sample: number) => void) | null;
   audition?: string | null;
   sceneReady?: Promise<unknown>;
+  seekCutscene?: ((time: number) => void) | null;
+  /** The cutscene whose characters are in the 3D view. */
+  stagedCutscene?: string | null;
   frameScene?: (() => void) | null;
   framePath?: (() => void) | null;
   grant?: { path?: string; project?: string; scopes: string[] } | null;
@@ -268,7 +279,11 @@ export class StudioController {
     return !!this.session?.dirty;
   }
   get layout() {
-    return (this.layouts[this.space] ??= { left: 256, right: 320 });
+    return (this.layouts[this.layoutKey] ??= { left: 256, right: 320 });
+  }
+  /** What a saved layout belongs to. The numbers after Scenes have changed. */
+  get layoutKey() {
+    return this.space > sceneSpace ? spaces[this.space] : String(this.space);
   }
   get revision() {
     return this.project?.revision;
@@ -305,6 +320,7 @@ export class StudioController {
         this.catalog.list.find((row) => row.space === 1)?.id,
         this.firstPlayableSound()?.id,
         "scene:1",
+        this.catalog.list.find(isCutscene)?.id,
         this.catalog.list.find((row) => row.kind === "program")?.id,
         "builder",
       ];
@@ -347,9 +363,11 @@ export class StudioController {
     const row = this.catalog.records.get(tab.id);
     return tab.space === builderSpace
       ? tab.config
-      : row?.kind === "model"
-        ? row.review?.name || modelViewer().title(row.key)
-        : row?.label || "Missing asset";
+      : tab.space === cutsceneSpace && row
+        ? `Scene ${row.scene} · Cutscene ${row.native}`
+        : row?.kind === "model"
+          ? row.review?.name || modelViewer().title(row.key)
+          : row?.label || "Missing asset";
   }
   note(
     message: string,

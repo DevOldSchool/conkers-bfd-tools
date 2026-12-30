@@ -49,6 +49,8 @@ const textColors: Record<Exclude<TextColor, "text">, Color> = {
   blue: [0, 0, 255],
   yellow: [255, 255, 0],
 };
+/** Marks what is chosen, as in the rest of the scene. */
+const CHOSEN = "#ffa057";
 const SHADOW = 64 / 255;
 const THOUGHT = 170 / 255;
 /** Ticks for each frame of a sign, and for the pulse of a text. */
@@ -201,7 +203,12 @@ export function createSubtitleOverlay(
     ctx.globalAlpha = 1;
   }
 
-  function drawBubble(bubble: Bubble, state: BubbleState, time: number) {
+  function drawBubble(
+    bubble: Bubble,
+    state: BubbleState,
+    time: number,
+    isChosen: boolean,
+  ) {
     const [w, h] = boxSize(font, bubble),
       { scale, parts, tip, angle } = state,
       color = bubbleColors[state.color] ?? WHITE,
@@ -288,11 +295,20 @@ export function createSubtitleOverlay(
       // Each code for a pulse on the page moves it on once more.
       PULSE / Math.max(1, page.split(PULSE_CODE).length - 1),
     );
+    if (!isChosen) return;
+    ctx.strokeStyle = CHOSEN;
+    ctx.strokeRect(
+      middle[0] - size[0] / 2,
+      middle[1] - size[1] / 2,
+      size[0],
+      size[1],
+    );
   }
 
   function redraw(
     size: number[],
     shown: { bubble: Bubble; state: BubbleState }[],
+    chosen: Bubble | null,
     time: number,
   ) {
     if (canvas.width !== size[0] || canvas.height !== size[1]) {
@@ -308,7 +324,7 @@ export function createSubtitleOverlay(
     ctx.clip();
     // The older of two is on top.
     for (const { bubble, state } of shown.toReversed())
-      drawBubble(bubble, state, time);
+      drawBubble(bubble, state, time, bubble === chosen);
     ctx.restore();
     map.needsUpdate = true;
   }
@@ -318,6 +334,7 @@ export function createSubtitleOverlay(
     draw(
       renderer: THREE.WebGLRenderer,
       bubbles: Bubble[],
+      chosen: Bubble | null,
       time: number,
       [, , width, height]: readonly number[],
     ) {
@@ -340,12 +357,13 @@ export function createSubtitleOverlay(
           shown.map(({ bubble, state }) => [
             bubbles.indexOf(bubble),
             state,
+            bubble === chosen,
             bubble.shape === "thought" && slideOf(bubble, tick),
             MOVING.test(bubble.pages[state.page]) && tick,
           ]),
         ]);
       if (drawn?.bubbles !== bubbles || drawn.look !== look) {
-        redraw(size, shown, tick);
+        redraw(size, shown, chosen, tick);
         drawn = { bubbles, look };
       }
       const { autoClear } = renderer;

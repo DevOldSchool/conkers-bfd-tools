@@ -1,4 +1,4 @@
-import { openCutscene } from "../scenes/openCutscene.ts";
+import { openCutscene } from "../cutscenes/openCutscene.ts";
 import { useStudio } from "../StudioContext.ts";
 import { useResource } from "../useResource.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
@@ -230,7 +230,7 @@ export function Program({ row }: { row: Asset }) {
       )}
       {row.kind === "script" && row.cameras > 0 && !studio.panel && (
         <Button icon="Film" onClick={() => openCutscene(studio, row)}>
-          Watch in Scenes
+          Open in Cutscenes
         </Button>
       )}
       {row.kind === "script" && row.texts?.length > 0 && (

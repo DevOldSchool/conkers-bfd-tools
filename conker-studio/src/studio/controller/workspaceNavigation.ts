@@ -3,7 +3,12 @@ import type {
   StudioController,
   NavigationRequest,
 } from "./StudioController.ts";
-import { builderSpace, scriptSpace } from "../catalog.ts";
+import {
+  builderSpace,
+  cutsceneSpace,
+  isCutscene,
+  scriptSpace,
+} from "../catalog.ts";
 import { modelViewer } from "../desktopViewer.ts";
 
 export function createWorkspaceNavigation(studio: StudioController) {
@@ -21,7 +26,10 @@ export function createWorkspaceNavigation(studio: StudioController) {
     scroll: 0,
     listLimit: 70,
     // Going back restores only the fields a tab had.
-    cutscene: null,
+    isCutsceneListOpen: false,
+    cutsceneTime: undefined,
+    cutsceneView: "Camera",
+    timelineRow: null,
     inspector: "Properties",
     layers: {
       initial: true,
@@ -37,10 +45,11 @@ export function createWorkspaceNavigation(studio: StudioController) {
       // Trigger volumes cover most of a scene.
       trigger: false,
       disabledTriggers: false,
-      collision: true,
+      // A cutscene shows what the game draws, without what Studio adds.
+      collision: space !== cutsceneSpace,
       surfaces: false,
       sphere: false,
-      spawn: true,
+      spawn: space !== cutsceneSpace,
       camera: false,
       draft: true,
     },
@@ -130,6 +139,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     return targetTab;
   }
   function resetTabForAsset(
+    space: number,
     targetTab: Tab,
     previous: Tab,
     row: Asset,
@@ -152,12 +162,22 @@ export function createWorkspaceNavigation(studio: StudioController) {
         center: null,
         bookmark: null,
         selection: [],
-        cutscene: null,
       });
+    if (space === cutsceneSpace) {
+      const previousScene = studio.catalog.records.get(targetTab.id)?.scene;
+      if (previousScene !== row.scene)
+        Object.assign(targetTab, { center: null, bookmark: null });
+      Object.assign(targetTab, {
+        cutsceneTime: undefined,
+        cutsceneView: "Camera",
+        timelineRow: null,
+        zoom: 1,
+      });
+    }
     // Selection within a library keeps its scroll and expanded page count.
     // Reset only when navigating into a different set of results.
     if (
-      row.space !== previous.space ||
+      space !== previous.space ||
       (row.space === 3 &&
         row.scene !== studio.catalog.records.get(targetTab.id)?.scene)
     )
@@ -166,7 +186,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       Object.assign(targetTab, { category: "", status: "" });
     if (row.space === 2 && previous.space !== row.space)
       targetTab.kind = undefined;
-    if (row.space === scriptSpace && previous.space !== row.space)
+    if (row.space === scriptSpace && previous.space !== space)
       Object.assign(targetTab, { kind: undefined, category: "", query: "" });
     Object.assign(targetTab, {
       id: destinationId,
@@ -188,7 +208,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
       targetTab.query = "";
   }
   async function navigate({
-    space = studio.space,
+    space: requested,
     id,
     tab,
     duplicate = false,
@@ -198,7 +218,8 @@ export function createWorkspaceNavigation(studio: StudioController) {
     restore,
     history: recordHistory = true,
   }: NavigationRequest = {}) {
-    if (studio.panel) return studio.mainNavigate({ id, time, part });
+    if (studio.panel)
+      return studio.mainNavigate({ space: requested, id, time, part });
     if (studio.restoring) return;
     let row = id ? studio.catalog.get(id) : null;
     if (row?.kind === "handler") {
@@ -208,7 +229,11 @@ export function createWorkspaceNavigation(studio: StudioController) {
     }
     if (row?.kind === "motion")
       row = studio.catalog.get(studio.catalog.refs(row.id).incoming[0].from);
-    if (row) space = row.space;
+    // A cutscene is a script, which has a workspace of its own.
+    const space =
+      row && !(requested === cutsceneSpace && isCutscene(row))
+        ? row.space
+        : (requested ?? studio.space);
     const destinationId =
       row?.kind === "route" ? "model:" + row.model : row?.id;
     if (
@@ -236,7 +261,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     if (destinationId && space === 3 && targetTab.previewModel)
       endModelPreview(targetTab);
     if (row && destinationId && destinationId !== targetTab.id)
-      resetTabForAsset(targetTab, previous, row, destinationId);
+      resetTabForAsset(space, targetTab, previous, row, destinationId);
     if (
       row?.space === 3 &&
       row.scene !== studio.catalog.records.get(previous.id)?.scene &&

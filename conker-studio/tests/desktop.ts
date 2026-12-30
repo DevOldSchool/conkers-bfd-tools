@@ -31,7 +31,7 @@ import {
 import type { TextureEdit } from "../src/studio/types.ts";
 import { behaviorTable } from "../src/studio/scripts/behaviorNames.ts";
 import { overrideKeys } from "../src/studio/textures/textureKeys.ts";
-import { chromium } from "playwright";
+import { chromium, type Locator } from "playwright";
 import { closeStudio, createStudioPage, origin } from "./studioPage.ts";
 const library = new Library({
   rom: process.env.TEST_ROM,
@@ -244,7 +244,7 @@ try {
   assert(
     await related.evaluate((element) => element === document.activeElement),
   );
-  for (const workspace of ["Textures", "Audio"]) {
+  for (const workspace of ["Textures", "Audio", "Cutscenes"]) {
     await click(workspace);
     const selected = page.locator(
       '.asset-library .asset-row[aria-pressed="true"]',
@@ -723,8 +723,11 @@ try {
   }, sceneLayers);
   await sceneFrame();
   await page.locator("summary", { hasText: "Cutscenes · 1" }).click();
-  await page.getByRole("button", { name: /^Cutscene 1/ }).click();
-  const slider = page.getByLabel("Cutscene time"),
+  const cutsceneRow = page.locator(".cutscene-row");
+  await cutsceneRow.click();
+  assert.equal(await page.evaluate(() => studio.tab.id), "script:33:1");
+  const cutscenes = page.locator(".asset-library"),
+    slider = page.getByLabel("Cutscene time"),
     timeline = page.locator(".cutscene-timeline");
   await slider.waitFor();
   const editorView = await sceneFrame();
@@ -738,20 +741,18 @@ try {
   await page.mouse.wheel(0, 400);
   assert.deepEqual(await sceneFrame(), editorView);
   const paused = +(await slider.inputValue());
-  // Choosing it again starts it over.
-  const cutsceneRow = page.locator(".cutscene-row");
-  await cutsceneRow.click();
+  await slider.press("Home");
   assert.equal(await slider.inputValue(), "0");
   await timeline.getByRole("button", { name: "Next shot" }).click();
   await timeline.getByText("Shot 2 of 6").waitFor();
   await page.evaluate((time) => studio.set({ cutsceneTime: time }), paused);
   await timeline.getByText("Shot 4 of 6").waitFor();
-  await timeline.getByRole("button", { name: "Play" }).click();
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(400);
   await timeline.getByRole("button", { name: "Pause" }).click();
   const played = +(await slider.inputValue());
   assert(played > paused && played < paused + 200, `${paused} to ${played}`);
-  await timeline.getByText(/31 events not shown/).click();
+  await inspector.getByText("Events not shown · 31").click();
   // Its speech plays along, from the right place and until it is paused.
   await page.evaluate(() => {
     Object.assign(globalThis, { heard: [] });
@@ -776,7 +777,7 @@ try {
     };
     studio.set({ cutsceneTime: 122.5 });
   });
-  await timeline.getByRole("button", { name: "Play" }).click();
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
   const speechFrames = await page.evaluate(
       () => studio.catalog.get("stream:116").frames,
     ),
@@ -806,7 +807,7 @@ try {
     heard.length = 0;
     studio.set({ cutsceneTime: 62 });
   });
-  await timeline.getByRole("button", { name: "Play" }).click();
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
   const early = {
     offset: (await hears(speechFrames))!.offset,
     time: await page.evaluate(() => studio.tab.cutsceneTime!),
@@ -819,7 +820,7 @@ try {
       delete (AudioContext.prototype as { outputLatency?: number })
         .outputLatency,
   );
-  await timeline.getByRole("button", { name: "Outside" }).click();
+  await click("Outside");
   assert.notDeepEqual(await sceneFrame(), editorView);
   const outside = await scenePixels();
   await timeline.getByRole("button", { name: "Previous shot" }).click();
@@ -827,7 +828,7 @@ try {
   await page.waitForTimeout(200);
   assert.notEqual(await scenePixels(), outside);
   // Its characters move, and leave with the character layer.
-  await timeline.getByRole("button", { name: "Camera", exact: true }).click();
+  await click("Camera");
   const characterLayer = (character: boolean) =>
     page.evaluate(
       (character) =>
@@ -849,19 +850,24 @@ try {
   assert.notEqual(empty, cutscenePose);
   await characterLayer(true);
   assert.equal(await acting(1500), cutscenePose);
-  // Framing something leaves the camera, and another scene the cutscene.
-  await page.getByRole("button", { name: "Fit all" }).click();
+  // Framing something leaves the camera. Back leaves the cutscene for its
+  // scene, and Forward returns to the same place.
+  await page.getByLabel("Scene viewport").press("f");
   assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
-  // Closing it keeps the list open, and moves the focus to the scene.
-  await timeline.getByRole("button", { name: "Close cutscene" }).click();
+  await click("Back");
   await timeline.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => studio.tab.id), "scene:33");
   assert(await cutsceneRow.isVisible());
-  assert.equal(
-    await page.evaluate(() => document.activeElement?.ariaLabel),
-    "Scene viewport",
-  );
-  await cutsceneRow.click();
+  await click("Forward");
   await slider.waitFor();
+  assert.equal(await slider.inputValue(), "1500");
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
+  const openCutscene = async (script: string) => {
+    await page.evaluate((id) => studio.go(id), script);
+    await page.getByRole("button", { name: "Open in Cutscenes" }).click();
+    await slider.waitFor();
+    await page.waitForFunction((id) => studio.stagedCutscene === id, script);
+  };
   // A mouth, eyes and a jaw move. Without each one the picture is different.
   const looks = await page.evaluate(() => {
     const { faces } = studio.catalog,
@@ -876,17 +882,9 @@ try {
     ["script:2:2", 790, 22, { jaw: undefined }],
   ] as const) {
     const watch = async () => {
-      await page.evaluate((id) => studio.go(id), script);
-      await page.getByRole("button", { name: "Watch in Scenes" }).click();
-      await slider.waitFor();
-      await acting(time);
-      await page.waitForTimeout(500);
-      const pixels = await acting(time);
-      await timeline.getByRole("button", { name: "Close cutscene" }).click();
-      return pixels;
+      await openCutscene(script);
+      return acting(time);
     };
-    // The first time loads the bodies, however long that takes.
-    await watch();
     const complete = await watch();
     assert((await watch()) === complete, `${script} varies`);
     await page.evaluate(
@@ -904,21 +902,11 @@ try {
   }
   // An expression makes eyes pop out here, and an earlier event broke the wall.
   const watchTunnel = async (time: number) => {
-    await page.evaluate(() => studio.go("script:2:3"));
-    await page.getByRole("button", { name: "Watch in Scenes" }).click();
-    await slider.waitFor();
-    await acting(time);
-    await page.waitForTimeout(700);
+    await openCutscene("script:2:3");
     return acting(time);
   };
-  const closeCutscene = () =>
-    timeline.getByRole("button", { name: "Close cutscene" }).click();
-  await watchTunnel(270);
-  await closeCutscene();
   const eyesOut = await watchTunnel(270);
-  await closeCutscene();
   const openTunnel = await watchTunnel(120);
-  await closeCutscene();
   await page.evaluate(() => {
     const { attachments, records } = studio.catalog;
     Object.assign(globalThis, { usualEyes: attachments[5] });
@@ -926,40 +914,188 @@ try {
     records.get("program:88")!.needs = [];
   });
   assert.notEqual(await watchTunnel(270), eyesOut);
-  await closeCutscene();
   assert.notEqual(await watchTunnel(120), openTunnel);
   await page.evaluate(() => {
     const { attachments, records } = studio.catalog;
     attachments[5] = usualEyes;
     records.get("program:88")!.needs = [87];
   });
+  // A row and the picture pick out the same thing.
+  const sceneView = page.getByLabel("Scene viewport"),
+    rowNamed = (name: RegExp) => timeline.getByRole("button", { name }),
+    chosenRow = () => page.evaluate(() => studio.tab.timelineRow),
+    conker = rowNamed(/^player/);
+  const clickPicture = async (across: number, down: number) => {
+    const { width, height } = (await sceneView.boundingBox())!,
+      picture = Math.min(width, (height * 4) / 3);
+    await sceneView.click({
+      position: {
+        x: (width - picture) / 2 + picture * across,
+        y: height * down,
+      },
+    });
+  };
+  await openCutscene("script:2:3");
+  const unmarked = await acting(270);
+  await clickPicture(0.35, 0.65);
+  assert.equal(await chosenRow(), "track:1");
+  assert.equal(await conker.getAttribute("aria-pressed"), "true");
+  assert.notEqual(await acting(270), unmarked);
+  await inspector.getByText("Keys and events · 69").waitFor();
+  await clickPicture(0.6, 0.95);
+  assert.equal(await chosenRow(), null);
+  assert.equal(await acting(270), unmarked);
+  await conker.click();
+  assert.notEqual(await acting(270), unmarked);
+  // From outside it can be framed, and then clicked in the middle.
+  await click("Outside");
+  await click("Frame");
+  await conker.click();
+  assert.equal(await chosenRow(), null);
+  const { width, height } = (await sceneView.boundingBox())!;
+  await sceneFrame();
+  await sceneView.click({ position: { x: width / 2, y: height / 2 } });
+  assert.equal(await chosenRow(), "track:1");
+  // The keyboard reaches every row, and the keys and events on it.
+  await click("Camera");
+  await acting(270);
+  await rowNamed(/^Camera 0/).press("ArrowRight");
+  assert.equal(await slider.inputValue(), "350");
+  await timeline.getByText("Key: yaw, place on its path").waitFor();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await chosenRow(), "track:2");
+  await page.keyboard.press("Escape");
+  assert.equal(await chosenRow(), null);
+  // The place in the list stays.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await chosenRow(), "track:3");
+  // A row chosen from elsewhere comes into view, below the shots.
+  const rowsBox = timeline.locator(".timeline-tracks"),
+    isRowInView = async (row: Locator) => {
+      const box = (await rowsBox.boundingBox())!,
+        head = (await timeline.locator(".timeline-head").boundingBox())!,
+        { y, height } = (await row.boundingBox())!;
+      return (
+        y >= head.y + head.height - 1 && y + height <= box.y + box.height + 1
+      );
+    };
+  await page.keyboard.press("End");
+  assert(!(await isRowInView(rowNamed(/^Camera 0/))));
+  await page.evaluate(() => studio.set({ timelineRow: "track:0" }));
+  assert(await isRowInView(rowNamed(/^Camera 0/)));
+  // Closing another group leaves the list where it is.
+  const effects = timeline.locator('[data-row="group:Sound effects"]');
+  await effects.press("Enter");
+  assert(await isRowInView(effects));
+  await effects.press("Enter");
+  assert(await isRowInView(effects));
+  // So does going to the slider, and opening the group of the chosen row.
+  const scrolled = () => rowsBox.evaluate((box) => box.scrollTop);
+  await page.keyboard.press("End");
+  const atEnd = await scrolled();
+  await slider.focus();
+  assert.equal(await scrolled(), atEnd);
+  await page.evaluate(() => studio.set({ timelineRow: "sound:231" }));
+  await effects.press("Enter");
+  await effects.press("Enter");
+  assert(await isRowInView(effects));
+  // A mark takes the arrow keys to its own row.
+  const cameraMark = timeline
+    .locator(".timeline-row")
+    .filter({ has: page.locator('[data-row="track:0"]') })
+    .locator(".timeline-mark")
+    .last();
+  await cameraMark.click();
+  await conker.focus();
+  await cameraMark.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await chosenRow(), "track:2");
+  await inspector
+    .getByRole("button", { name: "Choose nothing" })
+    .press("Enter");
+  assert.equal(await chosenRow(), null);
+  assert(
+    await page.evaluate(() =>
+      document.activeElement!.textContent.startsWith("Choose a row"),
+    ),
+  );
+  await rowNamed(/^Camera 0/).focus();
+  // A closed group opens for the row that is chosen in it.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await rowNamed(/^Camera 0/).waitFor({ state: "detached" });
+  await page.evaluate(() => studio.set({ timelineRow: "track:0" }));
+  await rowNamed(/^Camera 0/).waitFor();
+  // Zooming keeps the time in view, and playing scrolls along with it.
+  const zoomIn = timeline.getByRole("button", { name: "Zoom in on timeline" }),
+    playheadInView = async () => {
+      const box = (await rowsBox.boundingBox())!,
+        { x } = (await timeline
+          .locator(".timeline-playhead > div")
+          .boundingBox())!;
+      return x > box.x && x <= box.x + box.width;
+    };
+  await acting(800);
+  for (let i = 0; i < 6; i++) await zoomIn.click();
+  assert(
+    await rowsBox.evaluate((box) => box.scrollWidth > 5 * box.clientWidth),
+  );
+  assert(await playheadInView());
+  await rowsBox.evaluate((box) => (box.scrollLeft = 0));
+  assert(!(await playheadInView()));
+  await timeline.getByRole("button", { name: "Next shot" }).click();
+  assert(await playheadInView());
+  await click("Fit");
+  assert(await rowsBox.evaluate((box) => box.scrollWidth <= box.clientWidth));
+  // It all works in a narrow window, without scrolling the page sideways.
+  const size = page.viewportSize()!;
+  // This is the smallest window that Studio allows.
+  await page.setViewportSize({ width: 760, height: 540 });
+  await click("Camera");
+  await page.evaluate(() => studio.set({ timelineRow: null }));
+  await page.evaluate(() => studio.set({ timelineRow: "sound:231" }));
+  const chosenBox = (await timeline
+      .locator('[data-row="sound:231"]')
+      .boundingBox())!,
+    shown = (await page.locator(".cutscene-workspace").boundingBox())!;
+  assert(chosenBox.y + chosenBox.height <= shown.y + shown.height + 1);
+  await click("Outside");
+  for (const control of [zoomIn, slider, conker]) await control.click();
+  assert(await isRowInView(conker));
+  assert(
+    await page
+      .locator(".cutscene-workspace")
+      .evaluate((box) => box.scrollWidth <= box.clientWidth),
+  );
+  await page.setViewportSize(size);
   // Its links go to a time, to what starts it and back.
-  await timeline.getByText("Characters, sound and scripts").click();
-  await timeline
+  await inspector
     .getByRole("button", { name: "Go to 0:04.1, Sound effect 88" })
     .click();
   assert.equal(await slider.inputValue(), "250");
-  await timeline.getByRole("button", { name: /Enter Bronto cavern/ }).click();
+  await inspector.getByRole("button", { name: /Enter Bronto cavern/ }).click();
   await page
     .getByText("Cutscenes it can play in the original game · 1")
     .waitFor();
   assert.equal(await page.evaluate(() => studio.tab.id), "program:88");
   await page.getByRole("button", { name: /Script 3 · "hey, maestro/ }).click();
   await slider.waitFor();
-  assert.deepEqual(
-    await page.evaluate(() => [studio.tab.id, studio.tab.cutscene]),
-    ["scene:2", "script:2:3"],
-  );
-  // A subtitle has its bubble in the picture, and its text below it.
-  await page.evaluate(() => studio.go("script:6:8"));
-  await page.getByRole("button", { name: "Watch in Scenes" }).click();
-  await slider.waitFor();
-  const subtitle = timeline.getByLabel("Subtitle");
+  assert.deepEqual(await page.evaluate(() => [studio.space, studio.tab.id]), [
+    4,
+    "script:2:3",
+  ]);
+  // A subtitle has its bubble in the picture, or else its text below it.
+  await openCutscene("script:6:8");
+  await click("Outside");
+  const subtitle = timeline.getByLabel("Subtitle", { exact: true });
   await acting(1259);
   assert.equal(await subtitle.innerText(), "");
   await acting(1300);
   assert.equal(await subtitle.innerText(), "EAT LEAD, MUTHER BUZZER!");
-  await timeline.getByRole("button", { name: "Camera", exact: true }).click();
+  await click("Camera");
   await page.waitForTimeout(500);
   // Its white box is in the top left corner, over the grass.
   const bubbleColor = await page
@@ -980,12 +1116,7 @@ try {
     `${bubbleColor}`,
   );
   // The bees in this one talk in sound effects, which play slower than stored.
-  await page.evaluate(() => {
-    studio.go("script:1:13");
-    heard.length = 0;
-  });
-  await page.getByRole("button", { name: "Watch in Scenes" }).click();
-  await slider.waitFor();
+  await openCutscene("script:1:13");
   const [firstWord, buzz] = await page.evaluate(() =>
     ["bank:0:115", "bank:0:571"].map((id) => studio.catalog.get(id).frames),
   );
@@ -994,7 +1125,7 @@ try {
       heard.length = 0;
       studio.set({ cutsceneTime: 26 });
     });
-    await timeline.getByRole("button", { name: "Play" }).click();
+    await timeline.getByRole("button", { name: "Play", exact: true }).click();
   };
   // The first time, the sounds may still be loading.
   await talk();
@@ -1013,40 +1144,46 @@ try {
   );
   await page.waitForTimeout(200);
   assert(await page.evaluate(() => heard.every(({ stops }) => stops === 1)));
-  await timeline.getByRole("button", { name: "Play" }).waitFor();
+  await timeline.getByRole("button", { name: "Play", exact: true }).waitFor();
   await page.evaluate(() => studio.go("scene:5"));
   await timeline.waitFor({ state: "detached" });
-  await page.evaluate(() => studio.go("scene:29"));
-  await sceneFrame();
-  await click("Fit all");
+  // Going back to one that was left Outside keeps the view as it was.
+  await openCutscene("script:2:3");
+  await click("Outside");
+  await page.getByLabel("Scene viewport").hover();
+  await page.mouse.wheel(0, -400);
+  await page.getByLabel("Find a cutscene").fill("2:2");
+  const left = await sceneFrame();
+  await cutscenes
+    .getByRole("button", { name: /Cutscene 2 / })
+    .first()
+    .click();
+  await wait(() => studio.stagedCutscene === "script:2:2");
+  await click("Back");
+  await wait(() => studio.stagedCutscene === "script:2:3");
   await page.waitForTimeout(200);
-  const stored = await scenePixels();
-  await page.evaluate(() => studio.go("script:29:1"));
-  await page.getByRole("button", { name: "Watch in Scenes" }).click();
-  await timeline.getByText("Shot 1 of 1").waitFor();
-  assert.equal(await page.evaluate(() => studio.tab.id), "scene:29");
-  await timeline.getByRole("button", { name: "Close cutscene" }).click();
-  await timeline.waitFor({ state: "detached" });
-  // Everything it moved is back where the scene stores it.
-  await click("Fit all");
-  await page.waitForTimeout(200);
-  assert.equal(await scenePixels(), stored);
-  // Back clears a cutscene only if every tab starts out without one.
-  assert.equal(
-    await page.evaluate(
-      () => studio.navigation.createTab(3, "scene:1").cutscene,
-    ),
-    null,
-  );
-  // A cutscene is shown in the list and found by its words.
-  await page.evaluate(() => studio.go("scene:6"));
-  await page.evaluate(() => studio.go("script:6:35"));
-  await page.getByRole("button", { name: "Watch in Scenes" }).click();
-  await slider.waitFor();
-  const activeRow = page.locator('.cutscene-row[aria-pressed="true"]');
-  const { y } = (await activeRow.boundingBox())!;
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
+  assert.deepEqual(await sceneFrame(), left);
+  // Another cutscene of the scene starts with everything back in its place.
+  await openCutscene("script:2:2");
+  const alone = await acting(790);
+  await openCutscene("script:2:3");
+  await page.getByLabel("Find a cutscene").fill("scene 2 cutscene 2");
+  await cutscenes
+    .getByRole("button", { name: /Cutscene 2 / })
+    .first()
+    .click();
+  await wait(() => studio.stagedCutscene === "script:2:2");
+  assert.equal(await acting(790), alone);
+  // The list has every scene, with the one that is open, and finds words.
+  await openCutscene("script:6:35");
+  const activeRow = cutscenes.locator('[aria-pressed="true"]'),
+    { y } = (await activeRow.boundingBox())!;
   assert(y > 0 && y < page.viewportSize()!.height, `Row at ${y}`);
-  await timeline.getByRole("button", { name: "Close cutscene" }).click();
+  await page.getByLabel("Find a cutscene").fill("scene 2 maestro");
+  await cutscenes.getByRole("button", { name: /hey, maestro/ }).waitFor();
+  await cutscenes.getByText("1 results").waitFor();
+  await page.evaluate(() => studio.go("scene:6"));
   const filter = page.getByLabel("Find scene or placement");
   await filter.fill("mr. squirrel");
   await cutsceneRow.filter({ hasText: "squirrel" }).first().waitFor();
@@ -1723,7 +1860,7 @@ try {
     .waitFor();
   assert.deepEqual(
     await page.evaluate(() => [studio.space, studio.row?.id, studio.modal]),
-    [4, "script:1:3", null],
+    [5, "script:1:3", null],
   );
   await click("MP3 stream 19");
   await wait(() => studio.row?.id === "stream:19" && !studio.modal);
@@ -2897,7 +3034,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Six workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
+    "Seven workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
   await closeStudio(browser, library);
