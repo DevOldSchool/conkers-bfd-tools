@@ -1,7 +1,13 @@
 import { useRef } from "react";
 import type { StudioController } from "../controller/StudioController.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
-import { contentKey, type Cutscene } from "../scenes/cutscene.ts";
+import {
+  contentKey,
+  eventKind,
+  isOfShot,
+  type Cutscene,
+  type CutsceneEvent,
+} from "../scenes/cutscene.ts";
 import {
   editedCutscene,
   loadCutsceneLists,
@@ -25,6 +31,7 @@ export interface OpenCutscene {
   /** As the project has it. */
   cutscene: Cutscene;
   /** As the ROM has it. */
+  original: Cutscene;
   stored: CutsceneLists;
   edit: CutsceneEdit | undefined;
   times: CutsceneTimes;
@@ -35,7 +42,7 @@ export interface OpenCutscene {
 }
 export interface Timeline {
   project: Project | undefined;
-  /** What tells one stage from another. A cut only changes the camera. */
+  /** What tells one stage from another. */
   edits: string;
   groups: TimelineGroup[];
   rows: Map<string, TimelineRow>;
@@ -63,6 +70,7 @@ async function load(
     { texts } = edit ? withCutsceneEdit(stored, edit) : stored;
   return {
     cutscene,
+    original: editedCutscene(script, stored, undefined),
     stored,
     edit,
     times: cutsceneTimes(stored, edit),
@@ -94,16 +102,26 @@ export function useCutscene(script: Asset) {
   return { value: isBefore ? before.current!.value : undefined, error };
 }
 
+/** Nobody on the stage follows the shots, the subtitles or the sounds. */
+const isOffStage = (event: CutsceneEvent) =>
+  isOfShot(event) ||
+  event.kind === eventKind.subtitle ||
+  event.kind === eventKind.sound ||
+  event.kind === eventKind.loop;
 /** What a cutscene has on its stage, and when. */
 const stageKey = (
   { edited }: StudioController,
   script: Asset,
-  { cutscene, edit }: OpenCutscene,
+  { cutscene, edit, bubbles }: OpenCutscene,
 ) =>
   JSON.stringify([
     // The same without an edit, so that the first cut to move is no exception.
-    [edit?.keys, edit?.paths, edit?.bindings, edit?.texts],
-    contentKey(cutscene),
+    // Subtitles have tracks of their own, whose keys only place the bubble.
+    Object.entries(edit?.keys ?? {}).filter(
+      ([track]) => !bubbles.some((bubble) => bubble.track.index === +track),
+    ),
+    [edit?.paths, edit?.bindings],
+    contentKey(cutscene, isOffStage),
     // The objects are where the cutscene before it leaves them.
     Object.entries(edited).filter(
       ([id, { kind }]) => kind === "cutscene" && id !== script.id,

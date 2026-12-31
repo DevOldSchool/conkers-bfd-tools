@@ -1,73 +1,14 @@
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
-import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { eventLabel, trackLabel } from "../scenes/cutsceneEvents.ts";
 import { clock, shots } from "../scenes/cutscene.ts";
 import { lengthRange, type CutsceneTimes } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import {
-  changeCut,
-  changeLength,
-  cutOf,
-  timeProblem,
-  toSeconds,
-  toTicks,
-} from "./editTimes.ts";
+import { changeCut, changeLength, cutOf, toSeconds } from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
-
-/** A time in seconds, with a way back to the one in the ROM. */
-function TimeField({
-  label,
-  time,
-  original,
-  range,
-  where,
-  onChange,
-}: {
-  label: string;
-  /** In ticks, as are the rest. */
-  time: number;
-  original: number;
-  range: [min: number, max: number];
-  /** What stops it at either end. */
-  where?: string;
-  onChange: (time: number) => unknown;
-}) {
-  const { busy, readOnly } = useStudio(),
-    isLocked = busy || readOnly;
-  return (
-    <>
-      <NumberField
-        label={label}
-        value={toSeconds(time)}
-        step={0.1}
-        disabled={isLocked}
-        problem={(seconds) => timeProblem(seconds, range, where)}
-        onCommit={(seconds) => {
-          if (toTicks(seconds) !== time) return onChange(toTicks(seconds));
-        }}
-      />
-      {time !== original && (
-        <Button
-          icon="RotateCcw"
-          aria-label={`${label}: back to the original`}
-          title={`Back to the original ${toSeconds(original)} s`}
-          disabled={isLocked || !!timeProblem(toSeconds(original), range)}
-          onClick={({ currentTarget }) => {
-            // The button goes away, so the field takes the focus.
-            currentTarget
-              .closest(".property-row")
-              ?.querySelector("input")
-              ?.focus();
-            return onChange(original);
-          }}
-        />
-      )}
-    </>
-  );
-}
+import { TimeField } from "./TimeField.tsx";
 
 /** Sets how long a cutscene is and when each shot starts. */
 export function CutsceneTiming({

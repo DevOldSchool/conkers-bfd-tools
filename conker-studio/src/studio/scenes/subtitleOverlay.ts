@@ -2,11 +2,11 @@ import * as THREE from "three";
 import type { ViewerTexture } from "../../viewer/viewerTypes.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import { modelViewer } from "../desktopViewer.ts";
+import { boxSize, picture, placeBox, readFont } from "./bubbleBox.ts";
 import {
   iconResources,
   layPage,
   measurePage,
-  type Glyph,
   type TextColor,
   type TextItem,
 } from "./bubbleText.ts";
@@ -15,12 +15,9 @@ import {
   type Bubble,
   type BubbleState,
 } from "./cutsceneSubtitles.ts";
-import { radians } from "./sceneGeometry.ts";
 
 type Color = [number, number, number];
-/** The picture that the game draws bubbles on. */
-const WIDTH = 292;
-const HEIGHT = 216;
+const { width: WIDTH, height: HEIGHT } = picture;
 /** It leaves out the outermost columns. */
 const EDGE = 2;
 
@@ -66,16 +63,6 @@ const LARGEST_SCALE = 3;
 const slideOf = (bubble: Bubble, time: number) =>
   Math.min(20, Math.max(0, Math.floor((time - bubble.from) / 2)));
 
-/** The room around the text, and the size of the box for it (15197C20). */
-function boxSize(font: Map<string, Glyph>, { pages, shape }: Bubble) {
-  const sizes = pages.map((page) => measurePage(font, page)),
-    margin = shape === "thought" ? 25 : 18;
-  return [
-    (Math.max(...sizes.map(({ width }) => width)) + margin / 2) * 1.15,
-    (Math.max(...sizes.map(({ height }) => height)) + margin) * 1.04,
-  ];
-}
-
 /** Draws subtitles over the picture of a cutscene, as the game does. */
 export function createSubtitleOverlay(
   { catalog }: StudioController,
@@ -94,7 +81,7 @@ export function createSubtitleOverlay(
     lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
     sources = new Map<string, { texture: ViewerTexture; flipped: boolean }>(),
     stamps = new Map<string, HTMLCanvasElement>(),
-    font = new Map<string, Glyph>();
+    font = readFont(catalog.list);
   // Three.js leaves a flip turned on, and WebGL then refuses its 3D textures.
   map.flipY = false;
   map.repeat.y = -1;
@@ -107,9 +94,6 @@ export function createSubtitleOverlay(
 
   async function load() {
     const glyphs = catalog.list.filter((row) => row.family === "font");
-    // Some characters have two glyphs. The game takes the first.
-    for (const glyph of glyphs)
-      if (!font.has(glyph.character)) font.set(glyph.character, glyph);
     await Promise.all(
       [...glyphs.map(({ image }) => image), ...pictures].map(async (image) => {
         const texture = await modelViewer().texture(image),
@@ -210,20 +194,19 @@ export function createSubtitleOverlay(
     isChosen: boolean,
   ) {
     const [w, h] = boxSize(font, bubble),
-      { scale, parts, tip, angle } = state,
+      { scale, parts, angle } = state,
       color = bubbleColors[state.color] ?? WHITE,
-      x = (WIDTH * tip[0]) / 100,
-      y = HEIGHT * (1 - tip[1] / 100),
-      // From the tip up to the middle of the box.
-      across = -Math.cos(radians(angle)) * 0.575 * w,
-      up = -Math.sin(radians(angle)) * 0.52 * h,
-      right = (w / 16) * scale,
-      above = (h / 8) * scale,
+      {
+        tip: [x, y],
+        over,
+        right,
+        above,
+        middle,
+        size,
+      } = placeBox([w, h], state),
       leansRight = angle > 90,
       side = leansRight ? 1 : -1,
-      middle = [x + across * scale - right, y + up * scale - above],
-      base = [x + side * right, y - above],
-      size = [1.15 * w * scale, 1.04 * h * scale];
+      base = [x + side * right, y - above];
     if (bubble.shape === "thought") {
       const [small, large, whole] = parts.map((part) => part * THOUGHT),
         // The large circle slides out from the small one.
@@ -284,10 +267,10 @@ export function createSubtitleOverlay(
     drawText(
       layPage(font, page),
       [
-        Math.trunc(x + across - Math.trunc(w / 16)) -
+        Math.trunc(over[0] - Math.trunc(w / 16)) -
           Math.floor(room.width / 2) +
           1,
-        y + up - Math.trunc(h / 8) - Math.floor(room.height / 2),
+        over[1] - Math.trunc(h / 8) - Math.floor(room.height / 2),
       ],
       state.color === DARK ? WHITE : BLACK,
       state.text,

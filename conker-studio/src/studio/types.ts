@@ -237,6 +237,8 @@ export interface Tab {
   /** The chosen row of its timeline, and the groups that are closed. */
   timelineRow?: string | null;
   closedGroups?: string[];
+  /** Moves speech without its subtitles and the stored mouth movement. */
+  isSpeechAlone?: boolean;
 }
 export interface Layer {
   error?: string;

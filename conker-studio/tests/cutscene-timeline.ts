@@ -107,7 +107,7 @@ const cutscene = readCutscene({ start: 10, length: 120 }, stored),
   groups = timelineRows(
     catalog,
     script,
-    { cutscene, scores: new Map() },
+    { cutscene, scores: new Map(), times: { groups: [] } },
     readBubbles(cutscene, script.texts),
     {},
   );
@@ -120,7 +120,7 @@ assert.deepEqual(
     ["Cameras", ["track:0", "track:1"]],
     ["Characters", ["track:2", "track:5"]],
     ["Objects", ["track:3"]],
-    ["Subtitles", ["subtitle:0", "subtitle:1"]],
+    ["Subtitles", ["subtitle:4:0", "subtitle:4:1"]],
     ["Speech", ["speech:5"]],
     ["Sound effects", ["sound:11", "sound:12"]],
     ["Other", ["track:6", "track:9"]],
@@ -175,7 +175,9 @@ assert.deepEqual(rows.get("sound:12")!.tracks, []);
 assert.deepEqual(rows.get("speech:5")!.tracks, [2]);
 
 // Two subtitles of one track share its keys and events by time.
-const [first, second] = ["subtitle:0", "subtitle:1"].map((id) => rows.get(id)!);
+const [first, second] = ["subtitle:4:0", "subtitle:4:1"].map((id) =>
+  rows.get(id)!,
+);
 assert.deepEqual([first.name, second.name], ["one", "two"]);
 assert.deepEqual(
   [first, second].map(({ marks }) => marks.map(({ time }) => time)),
@@ -200,6 +202,7 @@ assert.equal(
 const effect = {
   number: 1,
   track: 0,
+  position: 4,
   from: 10,
   end: 500,
   held: false,

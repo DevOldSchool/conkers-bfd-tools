@@ -2243,7 +2243,9 @@ assert.deepEqual(attachmentModels(0), []);
     bubbles.map(({ shape, pages, until }) => [shape, pages, until]),
     [
       ["speech", ["One", "Two"], 330],
-      ["thought", ["Thought"], 400],
+      // The first bubble's slot is free by 400, so the game stops looking there
+      // and never closes this one.
+      ["thought", ["Thought"], 1000],
       ["shout", ["Three", "Four"], 556],
     ],
   );

@@ -3,9 +3,20 @@ import { getAudioContext, makeBuffer } from "../audio/audioBuffers.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 import type { Asset } from "../types.ts";
-import { contentKey, ticksPerSecond, type Cutscene } from "./cutscene.ts";
+import {
+  contentKey,
+  eventKind,
+  ticksPerSecond,
+  type Cutscene,
+  type CutsceneEvent,
+} from "./cutscene.ts";
 import { AHEAD, LARGEST_GAP, loadClip } from "./cutsceneClips.ts";
-import { readMusic, type Score, type Tune } from "./cutsceneMusic.ts";
+import {
+  readMusic,
+  SEA_SCENE,
+  type Score,
+  type Tune,
+} from "./cutsceneMusic.ts";
 import { spokenParts, streamLength, streamsOf } from "./cutsceneSpeech.ts";
 
 interface Sounding {
@@ -17,7 +28,6 @@ interface Sounding {
 /** Ticks that music takes to fade when the cutscene ends. The game goes on. */
 const FADE_OUT = ticksPerSecond;
 
-/** Edits to speech change how loud music is, but not what has to be rendered. */
 let rendered: {
   key: string;
   buffers: Map<string, Promise<AudioBuffer | null>>;
@@ -39,8 +49,11 @@ export function createMusicPlayer(
   let tunes: Tune[] = [],
     output: GainNode | null = null,
     closed = false;
-  // A cut that moves leaves the music as it is.
-  const id = script.id + contentKey(cutscene);
+  // Speech changes how loud music is, but not what has to be rendered.
+  const isRendered = ({ kind }: CutsceneEvent) =>
+      kind === eventKind.music ||
+      (kind === eventKind.cut && script.scene === SEA_SCENE),
+    id = script.id + contentKey(cutscene, (event) => !isRendered(event));
   current = id;
   // Only the last cutscene keeps its music, which can take 40 MB.
   if (rendered?.key !== id) rendered = { key: id, buffers: new Map() };

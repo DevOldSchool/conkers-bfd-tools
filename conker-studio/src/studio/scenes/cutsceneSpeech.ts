@@ -1,5 +1,10 @@
 import type { Asset, AudioEdit } from "../types.ts";
-import { eventKind, ticksPerSecond, type Cutscene } from "./cutscene.ts";
+import {
+  eventKind,
+  isGone,
+  ticksPerSecond,
+  type Cutscene,
+} from "./cutscene.ts";
 
 /** What a speech event does, by its first argument (150265CC). */
 const action = { play: 0, fade: 1, endOfFade: 2, stop: 3, pause: 4, resume: 5 };
@@ -25,6 +30,9 @@ interface Fade {
 /** A part of a voice between two pauses. */
 interface Stretch {
   stream: number;
+  /** The event that started the voice. */
+  track: number;
+  position: number;
   /** The time of the event that started the voice. */
   from: number;
   /** When the stream would have started for all of it to be on time. */
@@ -52,10 +60,20 @@ export function streamLength(records: Map<string, Asset>, stream: number) {
   const row = records.get("stream:" + stream);
   return row?.frames ? row.frames / row.rate : 0;
 }
-const speechEvents = ({ events, tracks }: Cutscene) =>
-  events.filter(
-    ({ kind, track }) => kind === eventKind.speech && tracks[track],
-  );
+const speechEvents = (cutscene: Cutscene) =>
+  cutscene.events
+    .filter(
+      (event) =>
+        event.kind === eventKind.speech &&
+        event.time >= 0 &&
+        cutscene.tracks[event.track] &&
+        !isGone(cutscene, event),
+    )
+    // What comes before the start of the cutscene plays at the start.
+    .map((event) => ({
+      ...event,
+      time: Math.max(event.time, cutscene.start),
+    }));
 /** The streams that a cutscene plays. */
 export const streamsOf = (cutscene: Cutscene) => [
   ...new Set(
@@ -86,6 +104,8 @@ function readSpeech(cutscene: Cutscene, duration: (stream: number) => number) {
       paused = null;
       voice = {
         stream: value,
+        track,
+        position: event.position,
         from: time,
         origin: begin,
         begin,
@@ -136,11 +156,16 @@ export const spokenParts = (
   cutscene: Cutscene,
   duration: (stream: number) => number,
 ) =>
-  readSpeech(cutscene, duration).map(({ stream, origin, begin, end }) => ({
-    stream,
-    begin: begin - LEAD,
-    end: Math.min(end, origin + duration(stream) * ticksPerSecond),
-  }));
+  readSpeech(cutscene, duration).map(
+    ({ stream, track, position, origin, begin, end }) => ({
+      stream,
+      track,
+      position,
+      begin: begin - LEAD,
+      end: Math.min(end, origin + duration(stream) * ticksPerSecond),
+    }),
+  );
+export type SpokenPart = ReturnType<typeof spokenParts>[number];
 
 /** What is heard at a time. */
 export function voiceAt(

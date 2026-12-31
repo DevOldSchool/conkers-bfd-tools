@@ -9,6 +9,7 @@ import {
 } from "../scripts/scriptPatch.ts";
 import type { Asset, CutsceneEdit, CutsceneRecord } from "../types.ts";
 import {
+  captionStyles,
   command,
   eventKind,
   lookMode,
@@ -20,6 +21,8 @@ import {
   type StoredKey,
 } from "./cutscene.ts";
 import type { StoredPoint } from "./cutscenePath.ts";
+import { PAGE_END } from "./cutsceneSubtitles.ts";
+import { captionProblem, textProblem } from "./subtitleText.ts";
 
 /** Everything a scene script stores, list by list. */
 export interface CutsceneLists {
@@ -37,8 +40,8 @@ const MAX_BYTES = 0xffff;
 const MAX_LISTS = 30;
 /** With more, the game can lose its place on a curve that turns back. */
 const MAX_POINTS = 256;
-/** The longest text in the game. No longer one was tried. */
-const MAX_TEXT = 706;
+/** More than any stored one. The largest has 706. */
+const MAX_TEXT = 4096;
 export const LAST_TICK = 0x7fff;
 /** The records that start each list of events. */
 const headerKinds = [0, -1, -2, -3];
@@ -172,6 +175,20 @@ export const editedLength = (
   return own === NO_LENGTH ? length : own;
 };
 
+/** Changes one text. Nothing if everything is as in the ROM then. */
+export function setText(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  index: number,
+  text: string,
+) {
+  const lists = edit ? withCutsceneEdit(stored, edit) : stored;
+  return cutsceneEditOf(stored, {
+    ...lists,
+    texts: lists.texts.with(index, text),
+  });
+}
+
 /** The lists that differ from the stored ones, or nothing if none do. */
 export function cutsceneEditOf(
   stored: CutsceneLists,
@@ -228,16 +245,19 @@ function problems(lists: CutsceneLists) {
       last.set(channel, time);
     }
   });
-  const length = cutsceneLength(lists);
+  const length = cutsceneLength(lists),
+    shown = new Set<number>();
   events.forEach((list, track) => {
     if (!list.length) return;
-    const name = `Event list ${track}`;
+    const name = `Event list ${track}`,
+      /** Looping sounds that have not ended yet. */
+      open = new Set<number>();
     check(
       headerKinds.every((kind, i) => list[i]?.[0] === kind),
       `${name} needs its four header records.`,
     );
     let now = list[0][2];
-    list.forEach(([kind, delay, value, a], record) => {
+    list.forEach(([kind, delay, value, a, b, c], record) => {
       if (record < headerKinds.length) return;
       if (kind === eventKind.time) {
         // With a delay the game takes it for a command without a purpose.
@@ -251,8 +271,28 @@ function problems(lists: CutsceneLists) {
           bindings[value]?.[0] === trackKind.camera,
           `${name} cuts to track ${value}, which is not a camera.`,
         );
-      if (kind === eventKind.subtitle && a === 0)
-        check(value in texts, `${name} shows text ${value}, which is missing.`);
+      if (kind === eventKind.subtitle && a === 0) {
+        const problem = textProblem(texts[value]);
+        check(!problem, `Text ${value} ${problem}.`);
+        // The game loses the ends of the pages when it shows a text.
+        check(
+          !shown.has(value) || !texts[value]?.includes(PAGE_END),
+          `Text ${value} has pages and is shown twice.`,
+        );
+        shown.add(value);
+      }
+      if (
+        kind === eventKind.command &&
+        value === command.caption &&
+        a === 0 &&
+        captionStyles.includes(b)
+      ) {
+        const problem = captionProblem(texts[c], b);
+        check(!problem, `Text ${c} ${problem}.`);
+      }
+      if (kind === eventKind.loop && a === 0 && now < length) open.add(value);
+      if (kind === eventKind.loop && a === 1 && now <= length)
+        open.delete(value);
       // A player who skips the cutscene waits for these in vain.
       if (
         kind === eventKind.command &&
@@ -281,6 +321,8 @@ function problems(lists: CutsceneLists) {
       now += delay;
     });
     check(now <= LAST_TICK, `${name} runs past ${LAST_TICK}, the last tick.`);
+    for (const sound of open)
+      check(false, `${name} never stops looping sound ${sound}.`);
   });
   check(
     length > 0,

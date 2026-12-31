@@ -158,6 +158,8 @@ function fadeTicks(change: number, ticks: number, score: Score) {
   return count * share * score.tick * 100 * ticksPerSecond;
 }
 
+/** The scene whose music has parts that follow the camera. */
+export const SEA_SCENE = 19;
 /** Sequences whose level depends on the scene and its camera (init_B1B0.c). */
 function followScene(playing: Playing, scene: number, [x, y, z]: Vector) {
   const { sequence, channels } = playing,
@@ -170,7 +172,7 @@ function followScene(playing: Playing, scene: number, [x, y, z]: Vector) {
       Math.min(24000 - 10 * Math.hypot(x + 4000, z), 24000),
     );
   // The sea is louder near the shore, and the wind higher up.
-  if (sequence === 33 && scene === 19) {
+  if (sequence === 33 && scene === SEA_SCENE) {
     const shore = Math.hypot(x - 24, z - 3015),
       near = 4 + Math.floor(Math.max(0, 6000 - shore) * 0.041833334),
       below = (1290 - y) * 0.37166667;

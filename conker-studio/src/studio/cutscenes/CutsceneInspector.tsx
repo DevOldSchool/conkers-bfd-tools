@@ -16,6 +16,8 @@ import type { Asset } from "../types.ts";
 import { CutsceneLinks } from "./CutsceneLinks.tsx";
 import { CutsceneTiming } from "./CutsceneTiming.tsx";
 import { timelineOf, useCutscene, type OpenCutscene } from "./loadCutscene.ts";
+import { SoundTimes } from "./SoundTimes.tsx";
+import { SubtitleEditor } from "./SubtitleEditor.tsx";
 import type { TimelineRow } from "./timelineRows.ts";
 
 /** The chosen row of a cutscene, and all that it uses and leads to. */
@@ -63,13 +65,39 @@ function TimeButton({
   );
 }
 
-function ChosenRow({ row, clear }: { row: TimelineRow; clear: () => void }) {
+function ChosenRow({
+  script,
+  opened,
+  row,
+  clear,
+}: {
+  script: Asset;
+  opened: OpenCutscene;
+  row: TimelineRow;
+  clear: () => void;
+}) {
+  const { subtitle, groups } = row;
   return (
     <section className="cutscene-chosen" aria-label="Chosen row">
       <h3>{row.name}</h3>
       {row.detail && <small>{row.detail}</small>}
       {row.asset && <AssetLink id={row.asset} />}
       <Button onClick={clear}>Choose nothing</Button>
+      {groups.length > 0 && (
+        <section className="cutscene-timing" aria-label="Times of this row">
+          <small>Seconds at which each one happens</small>
+          {subtitle ? (
+            <SubtitleEditor
+              script={script}
+              opened={opened}
+              bubble={subtitle}
+              group={groups[0]}
+            />
+          ) : (
+            <SoundTimes script={script} opened={opened} groups={groups} />
+          )}
+        </section>
+      )}
       <h4>Keys and events · {row.entries.length}</h4>
       <ExpandableList
         rows={row.entries}
@@ -99,17 +127,20 @@ function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
   }, [row]);
   return (
     <>
-      <CutsceneTiming script={script} opened={opened} />
-      {row ? (
+      {row && (
         <ChosenRow
           key={row.id}
+          script={script}
+          opened={opened}
           row={row}
           clear={() => {
             isCleared.current = true;
             studio.set({ timelineRow: null });
           }}
         />
-      ) : (
+      )}
+      <CutsceneTiming script={script} opened={opened} />
+      {!row && (
         <p ref={hint} tabIndex={-1}>
           Choose a row of the timeline, or click a character, object or camera,
           to see its keys and events. Diamonds are keys, upright marks are

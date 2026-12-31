@@ -21,9 +21,13 @@ import { bubbleAt } from "../scenes/cutsceneSubtitles.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import { changeCut, cutOf } from "./editTimes.ts";
+import { changeCut, cutOf, moveTo, movementFor } from "./editTimes.ts";
 import { timelineOf, type OpenCutscene } from "./loadCutscene.ts";
-import { TimelineTracks, type TimelineHandle } from "./TimelineTracks.tsx";
+import {
+  TimelineTracks,
+  type EventDrag,
+  type TimelineHandle,
+} from "./TimelineTracks.tsx";
 import type { TimelineMark } from "./timelineRows.ts";
 import { useCutscenePlayback } from "./useCutscenePlayback.ts";
 
@@ -91,6 +95,35 @@ export function CutsceneTimeline({
       if (!isMoved) setMoved(null);
     }
   }
+  const draggedTo = useRef<number | null>(null);
+  function showTime(time: number) {
+    draggedTo.current = Math.max(start, Math.min(time, length));
+    playback.pause();
+    playback.seek(draggedTo.current);
+  }
+  const events: EventDrag = {
+      range(what) {
+        const { back, forth } = movementFor(studio, opened, what),
+          { time } = what;
+        return { time, min: time + back, max: time + forth };
+      },
+      follow: showTime,
+      async drop(what, time) {
+        let isMoved = false;
+        await studio.run(async () => {
+          isMoved = !!(await moveTo(studio, script, opened, what, time));
+        });
+        return isMoved;
+      },
+    },
+    latestEvents = useRef(events),
+    /** One that stays, so that the rows are not drawn again on each frame. */
+    [dragEvent] = useState<EventDrag>(() => ({
+      range: (what) => latestEvents.current.range(what),
+      follow: (time) => latestEvents.current.follow(time),
+      drop: (what, time) => latestEvents.current.drop(what, time),
+    }));
+  latestEvents.current = events;
   const latest = useRef(jump);
   latest.current = jump;
   useEffect(() => {
@@ -197,12 +230,16 @@ export function CutsceneTimeline({
           playback.seek(time);
         }}
         grab={playback.pause}
-        dragCut={(cut, time) => {
-          setMoved(time === null ? null : { cut, time });
-          playback.pause();
-          playback.seek(time ?? cut.time);
+        dragCut={{
+          range: (cut) => cut,
+          show(cut, time) {
+            setMoved(time === null ? null : { cut, time });
+            showTime(time ?? cut.time);
+          },
+          drop: (cut, time) => studio.run(() => dropCut(cut, time)),
         }}
-        dropCut={(cut, time) => studio.run(() => dropCut(cut, time))}
+        dragEvent={studio.readOnly || studio.busy ? null : dragEvent}
+        draggedTo={draggedTo}
       />
       {/* Through the camera, the picture has the game's own bubbles. */}
       {!through && (

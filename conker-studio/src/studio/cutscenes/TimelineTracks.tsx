@@ -22,10 +22,12 @@ import type { CutTime } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import {
   rulerStep,
+  type Moving,
   type TimelineGroup,
   type TimelineMark,
   type TimelineRow,
 } from "./timelineRows.ts";
+import { useTimeDrag, type TimeDrag } from "./useTimeDrag.ts";
 
 /** Space before the first tick and after the last, for the slider's handle. */
 const PADDING = 10;
@@ -37,6 +39,14 @@ const none: string[] = [];
 
 type Shots = ReturnType<typeof shots>;
 type Place = (time: number) => string;
+/** Moves subtitles, speech and sounds. The same one for as long as it works. */
+export interface EventDrag {
+  range: TimeDrag<Moving>["range"];
+  /** Goes to its time while it is dragged. */
+  follow: (time: number) => void;
+  /** Whether the project has it at its new time. */
+  drop: (what: Moving, time: number) => Promise<boolean>;
+}
 export interface TimelineHandle {
   /** Zooms around the current time, or the middle if that is out of view. */
   zoomTo: (zoom: number) => void;
@@ -61,7 +71,8 @@ export function TimelineTracks({
   scrub,
   grab,
   dragCut,
-  dropCut,
+  dragEvent,
+  draggedTo,
 }: {
   ref: Ref<TimelineHandle>;
   cutscene: Cutscene;
@@ -82,9 +93,11 @@ export function TimelineTracks({
   scrub: (time: number) => void;
   /** The slider was taken hold of. */
   grab: () => void;
-  /** Shows a cut at another time. Null shows it where it was. */
-  dragCut: (cut: CutTime, time: number | null) => void;
-  dropCut: (cut: CutTime, time: number) => void;
+  dragCut: TimeDrag<CutTime>;
+  /** Null while nothing can move. */
+  dragEvent: EventDrag | null;
+  /** The time that a drag last went to. */
+  draggedTo: { current: number | null };
 }) {
   const studio = useStudio(),
     { start, length, tracks } = cutscene,
@@ -100,6 +113,10 @@ export function TimelineTracks({
   isPlaying.current = playing;
   const place = useCallback(
     (time: number) => (100 * (time - start)) / (length - start) + "%",
+    [start, length],
+  );
+  const timeAt = useCallback(
+    (share: number) => start + share * (length - start),
     [start, length],
   );
   /** Where the lanes are in the part that scrolls, in pixels. */
@@ -170,8 +187,15 @@ export function TimelineTracks({
     const view = lanes(),
       { box, left } = view,
       isVisible = (time: number) =>
-        view.x(time) >= left && view.x(time) <= box.clientWidth;
-    if (!isVisible(tick) && (!playing || isVisible(shownAt.current)))
+        view.x(time) >= left && view.x(time) <= box.clientWidth,
+      // What is dragged by its middle can start out of view.
+      isDragged = tick === draggedTo.current;
+    draggedTo.current = null;
+    if (
+      !isDragged &&
+      !isVisible(tick) &&
+      (!playing || isVisible(shownAt.current))
+    )
       box.scrollLeft += view.x(tick) - left - LEAD * (box.clientWidth - left);
     shownAt.current = tick;
   }, [tick]);
@@ -241,10 +265,9 @@ export function TimelineTracks({
                       cut={cut}
                       at={each.from}
                       place={place}
-                      timeAt={(share) => start + share * (length - start)}
+                      timeAt={timeAt}
                       jump={jump}
                       drag={dragCut}
-                      drop={dropCut}
                     />
                   )
                 );
@@ -253,10 +276,13 @@ export function TimelineTracks({
           </div>
         </div>
         <Groups
+          cutscene={cutscene}
           groups={groups}
           closed={studio.tab.closedGroups ?? none}
           chosen={chosen}
           place={place}
+          timeAt={timeAt}
+          drag={dragEvent}
           choose={choose}
           goTo={goTo}
           now={shownAt}
@@ -270,12 +296,7 @@ export function TimelineTracks({
   );
 }
 
-/** Pixels that the pointer moves before a cut follows it. */
-const DRAG_START = 3;
-/**
- * Takes a cut to another time. The side panel has a field for each cut, which
- * the keyboard reaches.
- */
+/** Takes a cut to another time. */
 function CutHandle({
   cut,
   at,
@@ -283,80 +304,24 @@ function CutHandle({
   timeAt,
   jump,
   drag,
-  drop,
 }: {
   cut: CutTime;
   at: number;
   place: Place;
-  /** The time at a part of the lane, from 0 to 1. */
   timeAt: (share: number) => number;
-  /** Goes to the cut, when it is only clicked. */
   jump: (time: number) => void;
-  drag: (cut: CutTime, time: number | null) => void;
-  drop: (cut: CutTime, time: number) => void;
+  drag: TimeDrag<CutTime>;
 }) {
-  const held = useRef<{ x: number; time: number; isMoved: boolean } | null>(
-    null,
-  );
-  function cancel() {
-    if (!held.current) return;
-    held.current = null;
-    drag(cut, null);
-  }
-  // It goes when the project is busy, also in the middle of a drag.
-  const latest = useRef(cancel);
-  latest.current = cancel;
-  useEffect(() => () => latest.current(), []);
-  useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || !held.current) return;
-      event.stopPropagation();
-      cancel();
-    };
-    addEventListener("keydown", key, true);
-    return () => removeEventListener("keydown", key, true);
-  });
+  const { hold, skipClick } = useTimeDrag(timeAt, drag, cut);
   return (
     <span
       className="timeline-cut"
       aria-hidden="true"
       title={`Drag to move this cut · ${clock(at)}`}
       style={{ left: place(at) }}
-      onPointerDown={(event) => {
-        if (event.button) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        held.current = {
-          x: event.clientX,
-          time: cut.time,
-          isMoved: false,
-        };
-      }}
-      onPointerMove={({ clientX, currentTarget }) => {
-        if (!held.current) return;
-        // A click can slip a little.
-        if (Math.abs(clientX - held.current.x) >= DRAG_START)
-          held.current.isMoved = true;
-        if (!held.current.isMoved) return;
-        const { left, width } =
-            currentTarget.parentElement!.getBoundingClientRect(),
-          time = Math.round(
-            timeAt((clientX - left) / width) -
-              timeAt((held.current.x - left) / width) +
-              cut.time,
-          ),
-          next = Math.max(cut.min, Math.min(time, cut.max));
-        if (next === held.current.time) return;
-        held.current.time = next;
-        drag(cut, next);
-      }}
-      onPointerUp={() => {
-        const drag = held.current;
-        held.current = null;
-        if (drag?.isMoved) drop(cut, drag.time);
-        else if (drag) jump(at);
-      }}
-      onPointerCancel={cancel}
+      onClickCapture={skipClick}
+      onClick={() => jump(at)}
+      {...hold(cut)}
     />
   );
 }
@@ -419,20 +384,26 @@ function scrollToRow(row: Element) {
 
 /** The rows under their titles. The arrow keys go from one to the next. */
 const Groups = memo(function Groups({
+  cutscene,
   groups,
   closed,
   chosen,
   place,
+  timeAt,
+  drag,
   choose,
   goTo,
   now,
   isPlaying,
 }: {
+  cutscene: Cutscene;
   groups: TimelineGroup[];
   /** The titles of those that do not show their rows. */
   closed: string[];
   chosen: string | null;
   place: Place;
+  timeAt: (share: number) => number;
+  drag: EventDrag | null;
   choose: (id: string | null) => void;
   goTo: (mark: TimelineMark) => void;
   now: { current: number };
@@ -554,10 +525,13 @@ const Groups = memo(function Groups({
               rows.map((row) => (
                 <Row
                   key={row.id}
+                  cutscene={cutscene}
                   row={row}
                   isChosen={row.id === chosen}
                   isCurrent={row.id === current}
                   place={place}
+                  timeAt={timeAt}
+                  drag={drag}
                   choose={choose}
                   goTo={goTo}
                 />
@@ -570,20 +544,54 @@ const Groups = memo(function Groups({
 });
 
 const Row = memo(function Row({
-  row: { id, name, detail, bars, marks },
+  cutscene,
+  row,
   isChosen,
   isCurrent,
   place,
+  timeAt,
+  drag,
   choose,
   goTo,
 }: {
+  /** What the row was made from. */
+  cutscene: Cutscene;
   row: TimelineRow;
   isChosen: boolean;
   isCurrent: boolean;
   place: Place;
+  timeAt: (share: number) => number;
+  drag: EventDrag | null;
   choose: (id: string | null) => void;
   goTo: (mark: TimelineMark) => void;
 }) {
+  const { id, name, detail, bars, marks } = row,
+    /** What is dragged, or what the project does not have there yet. */
+    [moved, setMoved] = useState<{ what: Moving; by: number } | null>(null),
+    { hold, skipClick } = useTimeDrag<Moving>(
+      timeAt,
+      {
+        range: (what) => drag!.range(what),
+        show(what, time) {
+          setMoved(time === null ? null : { what, by: time - what.time });
+          drag?.follow(time ?? what.time);
+        },
+        async drop(what, time) {
+          choose(id);
+          if (time === what.time || !(await drag!.drop(what, time)))
+            setMoved(null);
+        },
+      },
+      drag && cutscene,
+    );
+  // The rows of an edit are there before its times.
+  useEffect(() => setMoved(null), [cutscene]);
+  /** How far a bar or mark is from where the project has it. */
+  const shiftOf = (moves: Moving | undefined) =>
+    moves && moved && (moves === moved.what || isPart(moves, moved.what))
+      ? moved.by
+      : 0;
+  const handles = (moves: Moving | undefined) => drag && moves && hold(moves);
   return (
     <div className={"timeline-row" + (isChosen ? " chosen" : "")}>
       <button
@@ -601,16 +609,25 @@ const Row = memo(function Row({
         <span>{name}</span>
         {detail && <small>{detail}</small>}
       </button>
-      <div className="timeline-lane" onClick={() => choose(id)}>
-        {bars.map(({ from, to, text }, index) => (
+      <div
+        className="timeline-lane"
+        onClickCapture={skipClick}
+        onClick={() => choose(id)}
+      >
+        {bars.map(({ from, to, text, moves }, index) => (
           <span
             key={index}
-            className="timeline-bar"
-            title={text}
+            className={"timeline-bar" + (drag && moves ? " movable" : "")}
+            title={
+              drag && moves
+                ? `Drag to move all of it · ${clock(moves.time)}`
+                : text
+            }
             style={{
-              left: place(from),
+              left: place(from + shiftOf(moves)),
               width: `calc(${place(to)} - ${place(from)})`,
             }}
+            {...handles(moves)}
           />
         ))}
         {marks.map((mark) => (
@@ -621,11 +638,13 @@ const Row = memo(function Row({
             className={
               "timeline-mark" +
               (mark.isKey ? " key" : "") +
-              (mark.isMissing ? " missing" : "")
+              (mark.isMissing ? " missing" : "") +
+              (drag && mark.moves ? " movable" : "")
             }
             aria-label={`${clock(mark.time)}, ${mark.text}`}
             title={`${clock(mark.time)} · ${mark.text}`}
-            style={{ left: place(mark.time) }}
+            style={{ left: place(mark.time + shiftOf(mark.moves)) }}
+            {...handles(mark.moves)}
             onClick={(event) => {
               event.stopPropagation();
               choose(id);
@@ -637,3 +656,7 @@ const Row = memo(function Row({
     </div>
   );
 });
+
+/** Whether an event belongs to what is dragged. */
+const isPart = (what: Moving, all: Moving) =>
+  "events" in all && !("events" in what) && all.events.includes(what);

@@ -12,6 +12,15 @@ import {
   NO_LENGTH,
   type CutsceneLists,
 } from "./cutsceneEdit.ts";
+import type { SpokenPart } from "./cutsceneSpeech.ts";
+import {
+  openingTicks,
+  PAGE_TURN,
+  shapeOf,
+  STEP,
+  subtitleAction,
+} from "./cutsceneSubtitles.ts";
+import { placeKeys, spansOf } from "./subtitlePlaces.ts";
 
 /** A record at the time it happens, whatever its delay says. */
 export interface TimedRecord {
@@ -34,20 +43,41 @@ interface OwnEvent extends TimedRecord {
   /** What it was in the ROM. */
   stored?: StoredEvent;
 }
-/** Where a cut is in the edited script. */
-export interface CutPlace {
+/** Where an event is in the edited script. */
+export interface EventPlace {
   track: number;
   position: number;
 }
-export interface CutTime extends CutPlace {
+interface Movable {
   time: number;
   /** Its time in the ROM. */
   original: number;
-  /** The track it cuts to. */
-  camera: number;
-  /** The times it can move to without passing another cut. */
+  /** The times it can move to. */
   min: number;
   max: number;
+}
+export interface CutTime extends EventPlace, Movable {
+  /** The track it cuts to. */
+  camera: number;
+}
+export interface EventTime extends EventPlace, Movable {
+  record: CutsceneRecord;
+}
+/**
+ * The events of one subtitle, recording or sound, which the first one starts.
+ * Its times are for moving all of them together.
+ */
+export interface EventGroup extends Movable {
+  /** Those that happen before the end. */
+  events: EventTime[];
+  /** Also those that do not. They move along. */
+  places: EventPlace[];
+  /** The ones of the same kind beside it, which it cannot pass. */
+  before?: EventGroup;
+  after?: EventGroup;
+}
+interface MouthTime extends EventPlace, Pick<Movable, "time" | "original"> {
+  record: CutsceneRecord;
 }
 export interface CutsceneTimes {
   start: number;
@@ -55,6 +85,10 @@ export interface CutsceneTimes {
   originalLength: number;
   /** In order. The game ignores one to the camera that is already live. */
   cuts: CutTime[];
+  /** Subtitles, speech and sounds, track by track. */
+  groups: EventGroup[];
+  /** What the script stores of the faces of those who speak. */
+  mouths: MouthTime[];
   /** Events of the original that are now after the end. */
   lost: (TimedRecord & { track: number })[];
   /** Events that the original stores after its end, and that now happen. */
@@ -113,6 +147,27 @@ export function writeEvents(
 const isCommand = ([kind, , value]: CutsceneRecord, id: number) =>
   kind === eventKind.command && value === id;
 const isCut = ([kind]: CutsceneRecord) => kind === eventKind.cut;
+const {
+  subtitle: SUBTITLE,
+  speech: SPEECH,
+  sound: SOUND,
+  loop: LOOP,
+} = eventKind;
+/** What a user moves by itself, apart from cuts. */
+const isSoundOrText = ([kind]: CutsceneRecord) =>
+  kind === SUBTITLE || kind === SPEECH || kind === SOUND || kind === LOOP;
+/** These cannot pass each other. */
+const isOrdered = (record: CutsceneRecord) =>
+  isSoundOrText(record) && record[0] !== SOUND;
+/** What a script itself stores of the face of who speaks. */
+const isOfMouth = (record: CutsceneRecord) =>
+  isOfFace(record) || isCommand(record, command.speaker);
+const isOfFace = (record: CutsceneRecord) =>
+  record[0] === eventKind.mouthShape ||
+  record[0] === eventKind.expression ||
+  isCommand(record, command.jaw);
+/** These start a subtitle, a recording or a looping sound. */
+const starts = ([kind, , , a]: CutsceneRecord) => kind === SOUND || a === 0;
 const isShotRecord = ([kind, , value]: CutsceneRecord) =>
   isOfShot({ kind, value });
 /** The game plays these to fit the time until the next one of their kind. */
@@ -162,12 +217,29 @@ function timing(
   // The game hangs or stays dark if it cannot go on when a player skips it.
   if (kind === eventKind.command && leadsOn.includes(value)) return soon;
   if (kind === eventKind.music && a === STOP_MUSIC) return soon;
-  const undone = events
-    .slice(0, index)
-    .findLast(({ record: other }) => undoes(record, other));
+  const undone =
+    kind === LOOP
+      ? loopStart(events, index)
+      : events
+          .slice(0, index)
+          .findLast(({ record: other }) => undoes(record, other));
   return undone ? (end) => (undone.time < end ? soon(end) : time) : stays;
 }
 const STOP_MUSIC = 9;
+/** What starts the looping sound that an event ends. */
+function loopStart(events: TimedRecord[], index: number) {
+  const [, , sound, action] = events[index].record;
+  let first: TimedRecord | undefined;
+  if (action !== 1) return first;
+  for (const event of events.slice(0, index)) {
+    const [kind, , value, action] = event.record;
+    if (kind !== LOOP || value !== sound) continue;
+    // Two starts can share an end, which then stops the first.
+    if (action === 0) first ??= event;
+    if (action === 1) first = undefined;
+  }
+  return first;
+}
 
 const readStored = (list: CutsceneRecord[], start: number, end: number) =>
   readEvents(list).map((event, order, events): StoredEvent => ({
@@ -189,7 +261,9 @@ function matchEvents(
   const left = Map.groupBy(stored, ({ record }) => content(record)),
     /** Those that a user moves. The time of the others is known. */
     isFree = ({ time, record }: TimedRecord) =>
-      time !== storedEnd && isShotRecord(record);
+      isOrdered(record) ||
+      (time !== storedEnd &&
+        (isShotRecord(record) || record[0] === SOUND || isOfMouth(record)));
   const events = readEvents(list).map((event): OwnEvent => ({
     ...event,
     position: list.indexOf(event.record),
@@ -206,13 +280,19 @@ function matchEvents(
   for (const event of events)
     match(event, (one) => !isFree(one) && one.at(end) === event.time);
   // Cuts to one camera can have moved past each other's old times, so they
-  // go by their order. That fails if one of them was added or removed.
+  // go by their order. That fails if one of them was added or removed. Single
+  // sounds and mouths can pass each other, so most of them have to be where
+  // they were.
   const own = Map.groupBy(events, ({ record }) => content(record)),
     originals = Map.groupBy(stored, ({ record }) => content(record));
   for (const [key, same] of own)
-    if (same.length !== originals.get(key)?.length)
+    if (
+      same.length !== originals.get(key)?.length ||
+      same[0].record[0] === SOUND ||
+      isOfMouth(same[0].record)
+    )
       for (const event of same)
-        if (!event.stored) match(event, (one) => one.time === event.time);
+        if (!event.stored) match(event, (one) => one.at(end) === event.time);
   let order = -1;
   for (const event of events) {
     if (!event.stored) match(event, () => true);
@@ -235,21 +315,247 @@ function open(stored: CutsceneLists, edit: CutsceneEdit | undefined) {
 }
 type Opened = ReturnType<typeof open>;
 
+const inOrder = (events: OwnEvent[]) =>
+  events.toSorted((a, b) => a.time - b.time || a.order - b.order);
+
 /** The edit that gives the events their new times. Nothing if none changed. */
 function save(
   stored: CutsceneLists,
-  lists: CutsceneLists,
+  { lists, originals, storedEnd, end }: Opened,
   events: OwnEvent[][],
+  headers = lists.events,
 ) {
-  const written = lists.events.map((list, track) =>
-    writeEvents(
-      list,
-      (events[track] ?? []).toSorted(
-        (a, b) => a.time - b.time || a.order - b.order,
+  const timed = headers.map((_, track) => inOrder(events[track] ?? [])),
+    changed = {
+      ...lists,
+      events: headers.map((list, track) => writeEvents(list, timed[track])),
+    },
+    newEnd = cutsceneLength(changed);
+  const keys = lists.keys.map((list, track) => {
+    const own = stored.keys[track],
+      before = spansOf(originals[track] ?? [], storedEnd);
+    if (!before.length || !own?.length) return list;
+    const now = spansOf(readEvents(lists.events[track]), end),
+      isOwn = isSame(list, placeKeys(own, before, now));
+    // A place that something else changed stays as it is.
+    return isOwn ? placeKeys(own, before, spansOf(timed[track], newEnd)) : list;
+  });
+  return cutsceneEditOf(stored, { ...changed, keys });
+}
+const isSame = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Ticks between two events of one subtitle or sound that the game needs. With
+ * less, a page is not shown, or a sound not heard (15197F20).
+ */
+function gapAfter(before: OwnEvent, after: OwnEvent, texts: string[]) {
+  const [kind, , value, action, isInstant] = before.record;
+  let needed = 1;
+  if (kind === LOOP && action === 0) needed = 2 * STEP;
+  if (kind === SUBTITLE) {
+    const [, , , next, isNextInstant] = after.record,
+      isClosed = action === subtitleAction.close;
+    // A page that turns at once needs a frame, unless another cuts it short.
+    needed =
+      isClosed || next === subtitleAction.open || isNextInstant
+        ? STEP
+        : 2 * STEP;
+    if (action === subtitleAction.open)
+      needed = STEP + openingTicks(shapeOf(texts[value] ?? ""));
+    else if (!isClosed && !isInstant) needed = STEP + PAGE_TURN;
+  }
+  const { stored: from } = before,
+    { stored: to } = after;
+  // A few are closer in the ROM.
+  return from && to ? Math.min(needed, Math.abs(to.time - from.time)) : needed;
+}
+
+/** The subtitles, speech and sounds of a track, each with all its events. */
+function findGroups(
+  { lists, events, start, end }: Opened,
+  track: number,
+): EventGroup[] {
+  const own = inOrder(events[track]).filter(({ record }) =>
+    isSoundOrText(record),
+  );
+  // The game finds the end of a looping sound by its number.
+  const rows = Map.groupBy(own, ({ record: [kind, , value], position }) =>
+    kind === SOUND ? position : kind === LOOP ? `${kind}:${value}` : `${kind}`,
+  );
+  return [...rows.values()].flatMap((row) => {
+    const original = ({ stored, time }: OwnEvent) => stored?.at(end) ?? time,
+      /** The end of a sound that is cut short by the end of the cutscene. */
+      isHeld = ({ stored, time }: OwnEvent) =>
+        time === end && stored?.at(end) === end && stored.time > end,
+      /** The first and last time for each, if nothing beside it moves. */
+      earliest = row.map((event, i) => {
+        const before = row[i - 1],
+          // A few are before the start in the ROM, and happen at the start.
+          first = Math.min(start, original(event));
+        return Math.min(
+          event.time,
+          before
+            ? Math.max(
+                first,
+                before.time + gapAfter(before, event, lists.texts),
+              )
+            : first,
+        );
+      }),
+      beforeNext = row.map((event, i) => {
+        const after = row[i + 1],
+          last = after
+            ? after.time - gapAfter(event, after, lists.texts)
+            : Infinity;
+        return Math.max(event.time, last);
+      }),
+      latest = row.map(({ time }, i) =>
+        Math.max(time, Math.min(end, beforeNext[i])),
+      );
+    const firsts = [...row.keys()].filter(
+      (i) => i === 0 || starts(row[i].record),
+    );
+    const groups = firsts.flatMap((first, index): EventGroup[] => {
+      const next = firsts[index + 1] ?? row.length,
+        own = [...row.keys()].slice(first, next),
+        shown = own.filter((i) => row[i].time <= end),
+        moving = own.filter((i) => !isHeld(row[i])),
+        { time } = row[first];
+      // One without a start does nothing. The ROM has a few.
+      if (!shown.length || !starts(row[first].record)) return [];
+      const room = moving
+        .filter((i) => i + 1 === next || isHeld(row[i + 1]))
+        // What is after the end stays before the next one too.
+        .map(
+          (i) => (row[i].time > end ? beforeNext[i] : latest[i]) - row[i].time,
+        );
+      const last = moving.findLast((i) => row[i].time <= end) ?? first;
+      return [
+        {
+          events: shown.map((i) => ({
+            track,
+            position: row[i].position,
+            record: row[i].record,
+            time: row[i].time,
+            original: original(row[i]),
+            min: earliest[i],
+            max: latest[i],
+          })),
+          places: moving.map((i) => ({ track, position: row[i].position })),
+          time,
+          original: original(row[first]),
+          min: earliest[first],
+          max: time + Math.min(end - row[last].time, ...room),
+        },
+      ];
+    });
+    groups.forEach((group, i) => {
+      group.before = groups[i - 1];
+      group.after = groups[i + 1];
+    });
+    return groups;
+  });
+}
+
+/** Some events that move by the same time. */
+export interface Movement {
+  places: EventPlace[];
+  /** Ticks, of which the first is not above 0. */
+  back: number;
+  forth: number;
+}
+
+/** How far some subtitles, recordings and sounds can move together. */
+export function movementOf(
+  { start, length }: Pick<CutsceneTimes, "start" | "length">,
+  groups: EventGroup[],
+): Movement {
+  const moving = new Set(groups);
+  return {
+    places: groups.flatMap(({ places }) => places),
+    back: Math.max(
+      ...groups.map(({ time, min, before }) =>
+        before && moving.has(before) ? Math.min(0, start - time) : min - time,
       ),
     ),
-  );
-  return cutsceneEditOf(stored, { ...lists, events: written });
+    forth: Math.min(
+      ...groups.map(({ time, max, after, events }) =>
+        after && moving.has(after)
+          ? Math.max(0, length - events.at(-1)!.time)
+          : max - time,
+      ),
+    ),
+  };
+}
+
+/** Ticks before a recording in which what belongs to it can start. */
+const LEAD_IN = 60;
+/**
+ * A recording with its subtitles, and what the script stores of the mouth of
+ * who speaks. The game links none of them, so this goes by their times in the
+ * ROM. The same ones then go back with it.
+ */
+export function withSpeech(
+  times: CutsceneTimes,
+  /** When the ROM has them. */
+  spoken: SpokenPart[],
+  /** One of the groups in `times`. */
+  speech: EventGroup,
+): Movement {
+  const [{ track, record }] = speech.events,
+    { start, length, originalLength } = times,
+    first = spoken.find(
+      (part) =>
+        part.track === track &&
+        part.stream === record[2] &&
+        part.begin === Math.max(speech.original, start),
+    ),
+    end = Math.max(
+      speech.original,
+      ...spoken
+        .filter(
+          (part) => part.track === track && part.position === first?.position,
+        )
+        .map((part) => part.end),
+    ),
+    plays = times.groups
+      .filter(({ events: [{ record }] }) => record[0] === SPEECH)
+      .sort((a, b) => a.original - b.original),
+    /** Near the start of the next recording, one belongs to that. */
+    isNear = (time: number) =>
+      time < end &&
+      plays.findLast((play) => play.original - LEAD_IN <= time) === speech,
+    subtitles = times.groups.filter(
+      ({ original, events: [{ record }] }) =>
+        record[0] === SUBTITLE && isNear(original),
+    ),
+    mouths = times.mouths.filter(
+      ({ track: other, original, record }) =>
+        other === track &&
+        original >= start &&
+        original < originalLength &&
+        (isOfFace(record)
+          ? original >= speech.original && original < end
+          : isNear(original)),
+    ),
+    { places, back, forth } = movementOf(times, [speech, ...subtitles]);
+  return {
+    places: [
+      ...places,
+      ...mouths.map(({ track, position }) => ({ track, position })),
+    ],
+    back: Math.max(
+      back,
+      ...mouths.map(({ time }) => Math.min(0, start - time)),
+    ),
+    forth: Math.min(
+      forth,
+      ...mouths
+        .filter(({ time }) => time <= length)
+        .map(({ time }) => length - time),
+    ),
+  };
 }
 
 function findCuts({ events, start, end }: Opened) {
@@ -303,6 +609,18 @@ export function cutsceneTimes(
     length: end,
     originalLength: storedEnd,
     cuts: findCuts(opened),
+    groups: events.flatMap((_, track) => findGroups(opened, track)),
+    mouths: events.flatMap((own, track) =>
+      own
+        .filter(({ record }) => isOfMouth(record))
+        .map(({ position, time, record, stored }) => ({
+          track,
+          position,
+          time,
+          original: stored?.at(end) ?? time,
+          record,
+        })),
+    ),
     lost: changed(true),
     gained: changed(false),
   };
@@ -315,10 +633,11 @@ export function cutsceneTimes(
 export function moveCut(
   stored: CutsceneLists,
   edit: CutsceneEdit | undefined,
-  { track, position }: CutPlace,
+  { track, position }: EventPlace,
   time: number,
 ): CutsceneEdit | null {
-  const { lists, events } = open(stored, edit),
+  const opened = open(stored, edit),
+    { events } = opened,
     cut = events[track]?.find((event) => event.position === position);
   if (!cut || !isCut(cut.record)) throw Error("This cut is no longer there");
   const before = cut.time;
@@ -330,7 +649,25 @@ export function moveCut(
         event.stored?.time === cut.stored?.time)
     )
       event.time = time;
-  return save(stored, lists, events);
+  return save(stored, opened, events);
+}
+
+/** Moves some events by the same time. Everything else keeps its own. */
+export function moveEvents(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  places: EventPlace[],
+  by: number,
+): CutsceneEdit | null {
+  const opened = open(stored, edit),
+    { events } = opened;
+  for (const { track, position } of places) {
+    const event = events[track]?.find((event) => event.position === position);
+    if (!event || !(isSoundOrText(event.record) || isOfMouth(event.record)))
+      throw Error("This event is no longer there");
+    event.time += by;
+  }
+  return save(stored, opened, events);
 }
 
 /** The ends that a cutscene can have. */
@@ -348,7 +685,8 @@ export function setLength(
   edit: CutsceneEdit | undefined,
   length: number,
 ): CutsceneEdit | null {
-  const { lists, end, storedEnd, originals, events } = open(stored, edit);
+  const opened = open(stored, edit),
+    { lists, end, storedEnd, originals, events } = opened;
   const timed = events.map((own, track) => {
     const kept = own.filter(
       ({ stored, record, time }) =>
@@ -362,6 +700,7 @@ export function setLength(
       // One that the project has at a time of its own stays there.
       if (event.stored && event.time === event.stored.at(end))
         event.time = event.stored.at(length);
+    keepLoopsClosed(kept, length);
     if (length === storedEnd || lists.bindings[track]?.[0] !== trackKind.actor)
       return kept;
     // Without a mark, the last one would play slower or faster.
@@ -389,7 +728,28 @@ export function setLength(
   let written = withLength(stored.events[0], lists.events, null);
   if (length !== storedEnd || lengthOf(written) !== length)
     written = withLength(stored.events[0], lists.events, length);
-  return save(stored, { ...lists, events: written }, timed);
+  return save(stored, opened, timed, written);
+}
+
+/**
+ * The end of a looping sound follows its start, which can have moved. Without
+ * it, the sound would play on.
+ */
+function keepLoopsClosed(events: OwnEvent[], length: number) {
+  const open = new Map<number, number>();
+  for (const event of events.toSorted((a, b) => a.order - b.order)) {
+    const [kind, , value, action] = event.record;
+    if (kind !== LOOP) continue;
+    // Two starts can share an end, which then stops the first.
+    if (action === 0 && !open.has(value)) open.set(value, event.time);
+    const from = open.get(value);
+    if (action !== 1 || from === undefined) continue;
+    open.delete(value);
+    event.time =
+      from < length
+        ? Math.min(event.time, length)
+        : Math.max(event.time, event.stored?.time ?? 0, from + 1);
+  }
 }
 
 /** Sets the length where the game looks for it first (1501CE54). */

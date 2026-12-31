@@ -29,6 +29,11 @@ import {
 } from "../scenes/cutsceneSounds.ts";
 import { spokenParts } from "../scenes/cutsceneSpeech.ts";
 import type { Bubble } from "../scenes/cutsceneSubtitles.ts";
+import type {
+  CutsceneTimes,
+  EventGroup,
+  EventTime,
+} from "../scenes/cutsceneTimes.ts";
 import type { Asset, Catalog } from "../types.ts";
 
 /** A key or an event, at its stored time. */
@@ -41,11 +46,17 @@ export interface TimelineEntry {
 export interface TimelineMark extends TimelineEntry {
   /** Whether Studio plays none of it. */
   isMissing: boolean;
+  /** What dragging it moves. */
+  moves?: Moving;
 }
+/** A subtitle, recording or sound, or a single event of it. */
+export type Moving = EventGroup | EventTime;
 export interface TimelineBar {
   from: number;
   to: number;
   text?: string;
+  /** What dragging it moves. */
+  moves?: EventGroup;
 }
 export interface TimelineRow {
   id: string;
@@ -57,6 +68,8 @@ export interface TimelineRow {
   /** What to pick out in the 3D view. */
   tracks: number[];
   subtitle?: Bubble;
+  /** The subtitle, or each time that the recording or sound plays. */
+  groups: EventGroup[];
   bars: TimelineBar[];
   marks: TimelineMark[];
   entries: TimelineEntry[];
@@ -66,6 +79,9 @@ export interface TimelineGroup {
   rows: TimelineRow[];
 }
 
+const placeKey = ({ track, position }: { track: number; position: number }) =>
+  `${track}:${position}`;
+const at = ({ track, position }: Bubble) => ({ track: track.index, position });
 export const trackRow = (track: number) => "track:" + track;
 
 /** How many things a mark names before it only counts them. */
@@ -126,7 +142,15 @@ function keysOf(
 export function timelineRows(
   catalog: Pick<Catalog, "records" | "actors">,
   script: Asset,
-  { cutscene, scores }: { cutscene: Cutscene; scores: Map<number, Score> },
+  {
+    cutscene,
+    scores,
+    times,
+  }: {
+    cutscene: Cutscene;
+    scores: Map<number, Score>;
+    times: Pick<CutsceneTimes, "groups">;
+  },
   bubbles: Bubble[],
   /** What the project changes. */
   edited: Record<string, ClipEdit>,
@@ -137,6 +161,17 @@ export function timelineRows(
     /** Those that the script does not have. Music starts some speech too. */
     added = (event: CutsceneEvent) => event.position === Infinity;
   const inside = (time: number) => Math.max(start, Math.min(time, length));
+  const byFirst = new Map(
+      times.groups.map((group) => [placeKey(group.events[0]), group]),
+    ),
+    byEvent = new Map<string, Moving>(
+      times.groups.flatMap((group) =>
+        group.events.map((event) => [
+          placeKey(event),
+          group.events.length === 1 ? group : event,
+        ]),
+      ),
+    );
 
   function marksOf(
     entries: (TimelineEntry & { event?: CutsceneEvent })[],
@@ -147,7 +182,10 @@ export function timelineRows(
       .sort(([a], [b]) => a - b)
       .map(([time, all]) => {
         const texts = all.map(({ text }) => text),
-          more = texts.length - NAMED;
+          more = texts.length - NAMED,
+          movable = all.flatMap(
+            ({ event }) => (event && byEvent.get(placeKey(event))) ?? [],
+          );
         return {
           time,
           text:
@@ -155,11 +193,13 @@ export function timelineRows(
             (more > 0 ? ` · ${more} more` : ""),
           isKey: all.every(({ isKey }) => isKey),
           isMissing: all.every(({ event }) => event && missing.has(event)),
+          // With more than one, it is not clear which is meant.
+          moves: movable.length === 1 ? movable[0] : undefined,
         };
       });
   }
   function row(
-    fields: Omit<TimelineRow, "bars" | "marks" | "entries"> & {
+    fields: Omit<TimelineRow, "bars" | "marks" | "entries" | "groups"> & {
       bars?: TimelineBar[];
     },
     own: CutsceneEvent[],
@@ -182,6 +222,7 @@ export function timelineRows(
     return {
       ...fields,
       bars,
+      groups: own.flatMap((event) => byFirst.get(placeKey(event)) ?? []),
       marks: marksOf(entries),
       entries: entries.map(({ time, text, isKey }) => ({ time, text, isKey })),
     };
@@ -267,15 +308,23 @@ export function timelineRows(
       (others.findLast(({ from }) => from <= inside(time)) ?? others[0]) ===
       bubble;
   };
-  const subtitles = bubbles.map((bubble, index) => {
-    const isOwn = ofBubble(bubble);
+  const subtitles = bubbles.map((bubble) => {
+    const isOwn = ofBubble(bubble),
+      onTrack = bubbles.filter(({ track }) => track === bubble.track);
     return row(
       {
-        id: "subtitle:" + index,
+        // Those of one track keep their order, whatever moves.
+        id: `subtitle:${bubble.track.index}:${onTrack.indexOf(bubble)}`,
         name: displayText(bubble.pages.join(" ")),
         tracks: [],
         subtitle: bubble,
-        bars: [{ from: bubble.from, to: bubble.until }],
+        bars: [
+          {
+            from: bubble.from,
+            to: bubble.until,
+            moves: byFirst.get(placeKey(at(bubble))),
+          },
+        ],
       },
       (eventsOf.get(bubble.track.index) ?? []).filter(isOwn),
       keysOf(bubble.track, bubbleChannels).filter(isOwn),
@@ -379,7 +428,11 @@ export function timelineRows(
         "speech",
         [eventKind.speech],
         names.speech,
-        mapBars(speech, ({ begin, end }) => ({ from: begin, to: end })),
+        mapBars(speech, ({ begin, end, ...event }) => ({
+          from: begin,
+          to: end,
+          moves: byFirst.get(placeKey(event)),
+        })),
       ),
     },
     {
@@ -403,6 +456,7 @@ export function timelineRows(
         mapBars(sounds, (sound) => ({
           from: sound.from,
           to: soundEnd(sound, catalog.records, edited),
+          moves: byFirst.get(placeKey(sound)),
         })),
       ),
     },

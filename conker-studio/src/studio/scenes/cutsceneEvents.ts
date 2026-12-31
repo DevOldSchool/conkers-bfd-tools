@@ -1,5 +1,6 @@
 import { displayText } from "../audio/dialogue.ts";
 import {
+  captionStyles,
   trackKind,
   eventKind,
   command,
@@ -7,9 +8,6 @@ import {
   type CutsceneEvent,
   type CutsceneTrack,
 } from "./cutscene.ts";
-
-/** Styles of a text without a bubble, which are not drawn yet. */
-const CAPTIONS = [17, 18, 21];
 
 type Described = Pick<CutsceneEvent, "kind" | "value" | "arguments">;
 type Label = (event: Described, texts: string[]) => string | undefined;
@@ -40,7 +38,15 @@ const kinds: Record<number, Label> = {
       `Looping sound ${value} has faded in`,
       `Looping sound ${value} starts to fade out`,
     ][marker],
-  11: ({ value }) => `Speech ${value}`,
+  [eventKind.speech]: ({ value, arguments: [action] }) =>
+    [
+      `Speech ${value}`,
+      `Speech ${value} starts to fade`,
+      `Speech ${value} has faded`,
+      `Stop speech ${value}`,
+      `Pause speech ${value}`,
+      `Speech ${value} goes on`,
+    ][action] ?? `Speech ${value}`,
   12: ({ value }) => `Expression ${value}`,
   [eventKind.attach]: ({ value, arguments: [action] }) =>
     [`Attachment ${value + 1}`, `Remove attachment ${value + 1}`][action] ??
@@ -73,9 +79,8 @@ const commands: Record<number, Label> = {
   [command.nearLimit]: () => "Near view limit",
   [command.changeScene]: () => "Change scene",
   [command.farLimit]: () => "Far view limit",
-  // The other uses of this command have nothing to do with text.
-  0x65: ({ arguments: [action, style, index] }, texts) => {
-    if (!CAPTIONS.includes(style)) return;
+  [command.caption]: ({ arguments: [action, style, index] }, texts) => {
+    if (!captionStyles.includes(style)) return;
     if (action === 0)
       return `Caption: ${displayText(texts[index] ?? "") || index}`;
     return action === 1 ? "End of caption" : "Next caption page";

@@ -109,7 +109,7 @@ export function layPage(font: Map<string, Glyph>, page: string): TextItem[] {
   let y = 0;
   for (const [index, line] of page.replace(/^\n+/, "").split("\n").entries()) {
     const { height, drop } = measureLine(font, line);
-    if (index) y += height;
+    if (index) y += line ? height : LINE;
     // Colors and effects end with the line.
     let x = 0,
       color: TextColor = "text",

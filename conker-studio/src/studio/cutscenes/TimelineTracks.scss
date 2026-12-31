@@ -120,6 +120,9 @@ $row: 24px;
   position: relative;
   flex: 1;
   margin: 0 10px;
+  // A drag would select the text around it.
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .timeline-ruler input[type="range"] {
@@ -243,6 +246,19 @@ $row: 24px;
   .chosen > .timeline-lane > & {
     border-color: var(--accent);
   }
+
+  &.movable {
+    cursor: grab;
+    touch-action: none;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
 }
 
 .timeline-mark {
@@ -270,6 +286,11 @@ $row: 24px;
   &.missing {
     border: 2px solid var(--edge);
     background: var(--panel);
+  }
+
+  &.movable {
+    cursor: ew-resize;
+    touch-action: none;
   }
 
   &:hover {

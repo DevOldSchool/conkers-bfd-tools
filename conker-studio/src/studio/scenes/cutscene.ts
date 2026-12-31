@@ -88,11 +88,14 @@ export const command = {
   farLimit: 0x58,
   fadeAtEnd: 0x59,
   effectsVolume: 0x63,
+  caption: 0x65,
   facePicture: 0x6f,
   holdAtEnd: 0x70,
   start: 0x77,
   speaker: 0x7e,
 };
+/** Uses of the caption command that show a text. Others do something else. */
+export const captionStyles = [17, 18, 21];
 /**
  * What belongs to a shot: the cut, and how near and far its picture reaches.
  * Nobody on the stage follows it.
@@ -101,13 +104,16 @@ export const isOfShot = ({ kind, value }: { kind: number; value: number }) =>
   kind === eventKind.cut ||
   (kind === eventKind.command &&
     (value === command.nearLimit || value === command.farLimit));
-/** All that happens in a cutscene apart from its shots, to compare two. */
-export const contentKey = ({ length, start, events }: Cutscene) =>
+/** All that happens in a cutscene apart from some events, to compare two. */
+export const contentKey = (
+  { length, start, events }: Cutscene,
+  isLeftOut: (event: CutsceneEvent) => boolean,
+) =>
   JSON.stringify([
     length,
     start,
     events
-      .filter((event) => !isOfShot(event))
+      .filter((event) => !isLeftOut(event))
       .map(({ position, ...event }) => event),
   ]);
 /** The game's single-player view, in degrees (view_layout, 1501A8A0). */
@@ -208,7 +214,11 @@ export function readCutscene(
 }
 
 /** The value of a channel, held before its first key and after its last. */
-export function valueAt(track: CutsceneTrack, id: number, time: number) {
+export function valueAt(
+  track: Pick<CutsceneTrack, "values">,
+  id: number,
+  time: number,
+) {
   const keys = track.values.get(id);
   if (!keys) return undefined;
   const next = keys.findIndex((key) => key[0] >= time);
@@ -347,6 +357,22 @@ export const showsEveryone = ({ events }: Cutscene, time: number) =>
       event.kind === eventKind.command &&
       event.value === command.showEveryone,
   )?.arguments[0] === 0;
+
+/** An actor that is gone does nothing more, unless it goes on that tick. */
+export const isGone = (
+  { events, tracks }: Cutscene,
+  { track, time }: Pick<CutsceneEvent, "track" | "time">,
+) =>
+  tracks[track]?.kind === trackKind.actor &&
+  events.some(
+    (event) =>
+      event.time < time &&
+      event.kind === eventKind.command &&
+      event.value === command.remove &&
+      event.arguments[0] !== 0 &&
+      tracks[event.track]?.kind === trackKind.actor &&
+      tracks[event.track].subject === tracks[track].subject,
+  );
 
 /** The stretches between cuts, from where the game starts to the end. */
 export function shots({ cuts, start, length, tracks }: Cutscene) {

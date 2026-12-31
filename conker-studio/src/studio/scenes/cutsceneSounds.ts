@@ -3,11 +3,11 @@ import {
   cameraAt,
   command,
   eventKind,
+  isGone,
   liveCamera,
   ticksPerSecond,
   trackPosition,
   type Cutscene,
-  trackKind,
   type CutsceneEvent,
 } from "./cutscene.ts";
 
@@ -28,8 +28,9 @@ const FULL = 32767;
 export interface CutsceneSound {
   /** The number that the game knows it by. */
   number: number;
-  /** The track it comes from. */
+  /** The track it comes from, and which event of it starts the sound. */
   track: number;
+  position: number;
   /** The first tick, and when it has faded. Its wave can end before that. */
   from: number;
   end: number;
@@ -125,6 +126,7 @@ function readSound(
   return {
     number: value,
     track,
+    position: event.position,
     from,
     end: until + release,
     held,
@@ -140,18 +142,22 @@ function readSound(
   };
 }
 
-/** An actor that is gone starts no more sounds, unless it goes on that tick. */
-const isGone = ({ events, tracks }: Cutscene, { track, time }: CutsceneEvent) =>
-  tracks[track]?.kind === trackKind.actor &&
-  events.some(
-    (event) =>
-      event.time < time &&
-      event.kind === eventKind.command &&
-      event.value === command.remove &&
-      event.arguments[0] !== 0 &&
-      tracks[event.track]?.kind === trackKind.actor &&
-      tracks[event.track].subject === tracks[track].subject,
-  );
+/** Whether the game drops a looping sound before anything of it is heard. */
+function isNeverHeard({ events, length }: Cutscene, event: CutsceneEvent) {
+  if (event.kind !== eventKind.loop) return false;
+  const later = events.filter(
+      ({ kind, track, value, position }) =>
+        kind === event.kind &&
+        track === event.track &&
+        value === event.value &&
+        position > event.position,
+    ),
+    end = later.find((other) => other.arguments[0] === action.end);
+  // Without an end, it never gets louder.
+  if (!end)
+    return later.some((other) => other.arguments[0] === action.endOfFadeIn);
+  return Math.min(end.time, length) - event.time < FRAME;
+}
 
 /** The sound effects that a cutscene plays. They never cut each other off. */
 export function readSounds(cutscene: Cutscene, records: Map<string, Asset>) {
@@ -162,7 +168,8 @@ export function readSounds(cutscene: Cutscene, records: Map<string, Asset>) {
       time >= 0 &&
       (kind === eventKind.sound ||
         (kind === eventKind.loop && event.arguments[0] === action.start)) &&
-      !isGone(cutscene, event)
+      !isGone(cutscene, event) &&
+      !isNeverHeard(cutscene, event)
       ? [readSound(cutscene, event, row)]
       : [];
   });

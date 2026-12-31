@@ -1171,6 +1171,16 @@ try {
   await page.getByRole("button", { name: "Create project" }).waitFor();
   await click("Cancel");
   assert.equal(await cutsceneLength.inputValue(), "26.75");
+  // Words are more to type again, so they stay until they are saved.
+  await page.evaluate(() => studio.set({ timelineRow: "subtitle:11:0" }));
+  const newWords = page.getByLabel("Text of page 1", { exact: true });
+  await newWords.fill("hello");
+  await newWords.blur();
+  await page.getByRole("button", { name: "Create project" }).waitFor();
+  await click("Cancel");
+  await page.getByText("Not saved. Leave the field again").waitFor();
+  assert.equal(await newWords.inputValue(), "hello");
+  await page.evaluate(() => studio.set({ timelineRow: null }));
   // Another cutscene of the scene starts with everything back in its place.
   await openCutscene("script:2:2");
   const alone = await acting(790);
@@ -3041,6 +3051,99 @@ try {
     await page.evaluate(() => document.activeElement!.ariaLabel),
     "Start of shot 3 in seconds",
   );
+  // A subtitle has its words, and a page that the game cannot show stays out.
+  const lane = (title: string, index: number) =>
+      timeline
+        .getByRole("group", { name: title, exact: true })
+        .locator(".timeline-row:not(.timeline-group)")
+        .nth(index),
+    firstPage = page.getByLabel("Text of page 1", { exact: true }),
+    yeah = lane("Subtitles", 1);
+  await yeah.locator(".timeline-name").click();
+  await firstPage.fill("yeah*");
+  await firstPage.blur();
+  await page.getByText("The game has no letter “*”.").waitFor();
+  assert(!(await page.evaluate(() => studio.edited["script:2:3"])));
+  await firstPage.press("Escape");
+  assert.match(await firstPage.inputValue(), /that's better\.$/);
+  await firstPage.fill("oh {red}yes");
+  // Pressing a bar leaves the field like anything else, and moves nothing.
+  await lane("Subtitles", 0).locator(".timeline-bar").first().click();
+  await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+  assert.equal(await undoLabel(), "Cutscene 3 · Subtitle text 1");
+  await yeah.getByText("oh yes").waitFor();
+  await yeah.locator(".timeline-name").click();
+  assert.equal(await page.evaluate(() => studio.stagedCutscene), "script:2:3");
+  // Its bar moves all of it, and Escape puts it back.
+  async function dragBar(row: typeof yeah, by: number) {
+    const box = (await row.locator(".timeline-bar").first().boundingBox())!,
+      x = box.x + box.width / 2,
+      // Between the marks and the edge.
+      y = box.y + 3;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by / 2, y);
+    await page.mouse.move(x + by, y);
+  }
+  const whole = page.getByLabel("Whole subtitle, in seconds", { exact: true });
+  await dragBar(yeah, -12);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await undoLabel(), "Cutscene 3 · Subtitle text 1");
+  await dragBar(yeah, -12);
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Whole subtitle, in seconds"]',
+      )!.valueAsNumber < 24.9,
+  );
+  // The time stays where it was dropped.
+  assert.equal(
+    Math.round(+(await slider.inputValue()) / 0.6) / 100,
+    +(await whole.inputValue()),
+  );
+  await page
+    .getByRole("button", { name: "Whole subtitle, in seconds: back to" })
+    .click();
+  await wait(() => !studio.edited["script:2:3"]?.events && !studio.busy);
+  // Speech takes its subtitles along, unless it goes alone.
+  const [maestro, itsWords] = [lane("Speech", 0), lane("Subtitles", 0)],
+    plays = page.getByLabel("Plays at, in seconds", { exact: true }),
+    placeOf = (row: typeof yeah) =>
+      row.locator(".timeline-bar").first().getAttribute("style"),
+    // The timeline follows a moment after the project.
+    leaves = async (row: typeof yeah, place: string | null) => {
+      const end = Date.now() + 5000;
+      while ((await placeOf(row)) === place) {
+        assert(Date.now() < end, `Still at ${place}`);
+        await page.waitForTimeout(20);
+      }
+    },
+    wordsAt = await placeOf(itsWords),
+    speechAt = await placeOf(maestro);
+  await maestro.locator(".timeline-name").click();
+  await page.getByText("Move its subtitles and mouth too").click();
+  await plays.fill("16.5");
+  await plays.press("Enter");
+  await wait(() => !!studio.edited["script:2:3"]?.events && !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · Speech 253 at 0:16.5");
+  await leaves(maestro, speechAt);
+  assert.equal(await placeOf(itsWords), wordsAt);
+  await page.getByText("Move its subtitles and mouth too").click();
+  await plays.fill("16.75");
+  await plays.press("Enter");
+  await page.waitForFunction(
+    () => studio.session!.undo.at(-1)!.label.endsWith("0:16.7") && !studio.busy,
+  );
+  await leaves(itsWords, wordsAt);
+  await click("Changes");
+  await page.getByText("16.25 s → 16.75 s").waitFor();
+  await page.getByText(/^yeah ! that's better\. → oh \{red\}yes$/).waitFor();
+  await click("Properties");
+  for (let i = 0; i < 5; i++) await page.evaluate(() => studio.edit("undo"));
+  await wait(() => !studio.edited["script:2:3"]);
+  await page.evaluate(() => studio.set({ timelineRow: null }));
   // A shorter one says what it leaves out, everywhere it has a length.
   await cutsceneLength.fill("15");
   await cutsceneLength.press("Enter");
