@@ -199,7 +199,8 @@ Keep workspace-specific behavior in its feature folder. For example, `ZoomContro
 
 The desktop entry point in `src/studio/shell.tsx` mounts `shell/StudioShell.tsx`. Put navigation, status, workspace layout and the inspector frame in `shell/`. The shared inspector tabs, such as References and Changes, live in `inspector/`. Keep feature components and their matching SCSS together in the feature folder.
 
-- `scenes/SceneWorkspace.tsx` owns the renderer lifetime. `sceneRenderer.ts` manages Three.js resources and disposes the listeners registered by `sceneCameraControls.ts` when the viewport closes.
+- `scenes/useSceneView.ts` owns the renderer lifetime for Scenes and Cutscenes. `sceneRenderer.ts` manages Three.js resources and disposes the listeners registered by `sceneCameraControls.ts` when the viewport closes.
+- `cutscenes/CutsceneWorkspace.tsx` shows a cutscene with its timeline. `useCutscenePlayback.ts` holds its time and plays its sound. How a cutscene is read, played and edited is in `scenes/`, and also runs in Node for the MCP server.
 - `audio/AudioWorkspace.tsx` presents the selected recording. `useAudioPlayback.ts` owns playback and seeking. The player and event previews share the audio context in `audioBuffers.ts`.
 
 `src/studio/controller/StudioController.ts` owns shared desktop state. Change tab and history behavior in `workspaceNavigation.ts`, file recovery and editing in `projectLifecycle.ts`, layer updates in `texturePacks.ts` and `projectViews.ts`, and unstaged texture edits in `textureDrafts.ts` and `draftRecovery.ts`. Package builds and verification share `packageJobs.ts`. Keep the recovery snapshot durable before publishing edits to other windows.
