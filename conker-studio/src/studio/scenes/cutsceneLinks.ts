@@ -2,7 +2,11 @@ import type { Asset, Catalog } from "../types.ts";
 import { displayText, effectRecord } from "../audio/dialogue.ts";
 import { characterModel } from "../scripts/behaviorNames.ts";
 import { ACTOR, SCENE_OBJECT } from "../scripts/gameCalls.ts";
-import { recordTitle, referenceNames } from "../scripts/referenceNames.ts";
+import {
+  NO_MODEL,
+  recordTitle,
+  referenceNames,
+} from "../scripts/referenceNames.ts";
 import {
   eventKind,
   isPlaced,
@@ -15,6 +19,9 @@ export interface NamedRecord {
   /** Missing if the catalog has no record of it. */
   id?: string;
   name: string;
+  /** What is known of a model that has no name, and what it looks like. */
+  model?: string;
+  look?: string;
 }
 /** A record that a cutscene uses. */
 export interface CutsceneUse extends NamedRecord {
@@ -33,6 +40,19 @@ export function cutsceneNames(catalog: Names, script: Asset) {
   const { records, actors } = catalog,
     names = referenceNames(catalog, script);
   const known = (id: string) => (records.has(id) ? id : undefined);
+  /** The name of a model, or what the timeline calls one that has none. */
+  function modelName(key: string, unnamed: string, unknown?: string) {
+    const id = "model:" + key,
+      record = records.get(id),
+      name = recordTitle(records, id);
+    return record && name !== key
+      ? { name: name! }
+      : {
+          name: unnamed,
+          model: record ? key : unknown,
+          look: record?.nameHint,
+        };
+  }
   return {
     /** Nothing if the scene has no such character. The game skips it. */
     character(subject: number): NamedRecord | null {
@@ -41,17 +61,35 @@ export function cutsceneNames(catalog: Names, script: Asset) {
       );
       if (!actor) return null;
       const [found] = names(ACTOR, subject, true),
-        model =
-          actor.body === null ? "" : "model:" + characterModel(actor.body);
-      return {
-        id: found?.asset ?? known(model),
-        name:
-          found?.text ?? recordTitle(records, model) ?? `character ${subject}`,
-      };
+        { character, body } = actor,
+        id =
+          found?.asset ??
+          (body === null ? undefined : known("model:" + characterModel(body))),
+        unnamed = `Actor ${subject}`;
+      if (character === null) {
+        const name = found?.text ?? unnamed;
+        return { id, name: name[0].toUpperCase() + name.slice(1) };
+      }
+      return character === NO_MODEL
+        ? { id, name: unnamed, model: "No model" }
+        : {
+            id,
+            ...modelName(
+              characterModel(character),
+              unnamed,
+              `Character ${character}`,
+            ),
+          };
     },
     object(subject: number): NamedRecord {
       const [found] = names(SCENE_OBJECT, subject);
-      return { id: found?.asset, name: found?.text ?? `object ${subject}` };
+      return {
+        id: found?.asset,
+        ...modelName(
+          records.get(found?.asset ?? "")?.model ?? "",
+          `Object ${subject}`,
+        ),
+      };
     },
     speech(stream: number): NamedRecord {
       const id = "stream:" + stream,

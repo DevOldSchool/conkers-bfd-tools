@@ -411,7 +411,7 @@ assert.deepEqual(applyChange([1, 2, 3]), [1, 2, 3]);
       ...rows.map(({ id, name, time }) => [id, name, time]),
     ]),
     [
-      ["Characters", ["model:01-0000-00", "player", 0]],
+      ["Characters", ["model:01-0000-00", "Player", 0]],
       ["Speech", ["stream:3", "hello", 0]],
       ["Music", [undefined, "music 2", 70]],
       [

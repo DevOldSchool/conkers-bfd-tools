@@ -243,6 +243,7 @@ export function createCatalog(
         tris: item.tris,
         parts: item.materials.length,
         clips: item.total,
+        ...(item.nameHint && { nameHint: item.nameHint }),
       },
       [item.nameHint, ...(item.aliases || [])].join(" "),
     );

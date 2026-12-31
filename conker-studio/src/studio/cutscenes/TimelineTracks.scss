@@ -79,9 +79,15 @@ $row: 24px;
     margin-left: auto;
   }
 
-  // In a narrow window, the name matters more than its number.
+  .timeline-number {
+    flex-shrink: 0;
+  }
+
+  // In a narrow window, the name matters more than its number, unless only the
+  // number tells it from another.
   @container (max-width: 560px) {
-    span:not(.timeline-edited) + small {
+    span:not(.timeline-edited) + small:not(.timeline-number),
+    .timeline-number + small {
       display: none;
     }
   }

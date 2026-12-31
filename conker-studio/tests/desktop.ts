@@ -924,7 +924,7 @@ try {
   const sceneView = page.getByLabel("Scene viewport"),
     rowNamed = (name: RegExp) => timeline.getByRole("button", { name }),
     chosenRow = () => page.evaluate(() => studio.tab.timelineRow),
-    conker = rowNamed(/^player/);
+    conker = rowNamed(/^Player/);
   const clickPicture = async (across: number, down: number) => {
     const { width, height } = (await sceneView.boundingBox())!,
       picture = Math.min(width, (height * 4) / 3);
@@ -3325,6 +3325,38 @@ try {
     await page.getByText(`3456, -350, 54 → ${x}, ${y}, ${z}`).click();
     await wait(() => studio.tab.timelineRow === "track:0");
     await click("Properties");
+    // The buttons above the picture name the change that they take back.
+    const history = page.locator(".view-bar .history-buttons"),
+      undo = history.getByRole("button", { name: /^Undo/ }),
+      redo = history.getByRole("button", { name: /^Redo/ }),
+      moved = (await placed())!;
+    assert(await redo.isEnabled());
+    await undo.click();
+    await wait(() => !studio.busy);
+    assert.notDeepEqual(await placed(), moved);
+    assert.match(
+      (await redo.getAttribute("title"))!,
+      /^Redo Cutscene 3 · Camera 0 · point 5 · /,
+    );
+    await redo.click();
+    await wait(() => !studio.busy);
+    assert.deepEqual(await placed(), moved);
+    // A point goes back by itself, and its fields stay where they are.
+    await page.getByRole("button", { name: /^Point 5$/ }).click();
+    const back = page.getByRole("button", {
+        name: "Point 5: back to the original",
+      }),
+      fieldsAt = (await pointFields.nth(0).boundingBox())!.y;
+    await back.click();
+    await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    await back.waitFor({ state: "detached" });
+    assert.equal(
+      await page.evaluate(() => document.activeElement!.ariaLabel),
+      "Point 5",
+    );
+    assert.deepEqual(await place(), inRom);
+    assert.equal((await pointFields.nth(0).boundingBox())!.y, fieldsAt);
+    await page.keyboard.press("ControlOrMeta+z");
     await page.getByRole("button", { name: "Put this camera back" }).click();
     await wait(() => !studio.edited["script:2:3"]);
     await click("Camera");

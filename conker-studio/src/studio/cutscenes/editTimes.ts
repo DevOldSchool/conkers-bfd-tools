@@ -8,6 +8,7 @@ import {
 import {
   movePoint,
   resetCamera,
+  resetPoint,
   type CameraPoint,
 } from "../scenes/cutsceneCameras.ts";
 import { setText } from "../scenes/cutsceneEdit.ts";
@@ -155,6 +156,19 @@ export const changePoint = (
     opened,
     `Camera ${place.track} · point ${place.point + 1}`,
     movedPoint(studio, opened, place, to),
+  );
+export const putPointBack = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  place: CameraPoint,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Camera ${place.track} · point ${place.point + 1} back to the original`,
+    resetPoint(opened.stored, opened.edit, place, !studio.tab.isAimFixed),
   );
 export const putCameraBack = (
   studio: StudioController,

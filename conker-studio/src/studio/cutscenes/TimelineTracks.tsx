@@ -592,7 +592,7 @@ const Row = memo(function Row({
   choose: ChooseRow;
   goTo: (mark: TimelineMark) => void;
 }) {
-  const { id, name, detail, isEdited, bars, marks } = row,
+  const { id, name, detail, number, look, isEdited, bars, marks } = row,
     /** What is dragged, or what the project does not have there yet. */
     [moved, setMoved] = useState<{ what: Moving; by: number } | null>(null),
     { hold, skipClick } = useTimeDrag<Moving>(
@@ -629,13 +629,19 @@ const Row = memo(function Row({
         aria-pressed={isChosen}
         title={[
           detail ? `${name} · ${detail}` : name,
+          look && `Looks like: ${look.toLowerCase()}`,
           "Left and right arrows go to its keys and events",
-        ].join("\n")}
+        ]
+          .filter(Boolean)
+          .join("\n")}
         onClick={() => choose(isChosen ? null : id)}
       >
         {isEdited && <EditedMark />}
         <span>{name}</span>
-        {detail && <small>{detail}</small>}
+        {number && <small className="timeline-number">{number}</small>}
+        {detail && detail !== number && (
+          <small>{number ? detail.slice(number.length) : detail}</small>
+        )}
       </button>
       <div
         className="timeline-lane"

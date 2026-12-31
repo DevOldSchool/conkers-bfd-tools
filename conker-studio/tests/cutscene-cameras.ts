@@ -8,9 +8,11 @@ import {
   trackKind,
 } from "../src/studio/scenes/cutscene.ts";
 import {
+  isPointMoved,
   movePoint,
   placeProblem,
   resetCamera,
+  resetPoint,
   timeAtPoint,
 } from "../src/studio/scenes/cutsceneCameras.ts";
 import {
@@ -157,6 +159,44 @@ assert.deepEqual(
   null,
 );
 assert.equal(resetCamera(stored, both, turned), null);
+// Each point has its own way back, and the last one takes the direction along.
+assert(isPointMoved(stored, both, first) && isPointMoved(stored, both, last));
+const oneBack = resetPoint(stored, both, last, false)!;
+assert(isPointMoved(stored, oneBack, first));
+assert(!isPointMoved(stored, oneBack, last));
+assert.equal(resetPoint(stored, oneBack, first, false), null);
+// What else an edit changes stays, and one with more points keeps its keys.
+{
+  const lists = {
+      ...stored,
+      keys: stored.keys.with(turned, [
+        ...stored.keys[turned].slice(0, -1),
+        [0, channel.zoom, 50, 1],
+        stored.keys[turned].at(-1)!,
+      ]),
+    } satisfies CutsceneLists,
+    zoomed = lists.keys[turned].map((key): (typeof lists.keys)[0][0] =>
+      key[1] === channel.zoom ? [0, channel.zoom, 30, 1] : key,
+    ),
+    edit: CutsceneEdit = { kind: "cutscene", keys: { [turned]: zoomed } };
+  for (const keepsAim of [true, false]) {
+    const away = movePoint(lists, edit, first, [200, 100, 0], keepsAim)!,
+      { paths, keys } = resetPoint(lists, away, first, keepsAim)!;
+    assert.equal(paths, undefined);
+    const sorted = (list: unknown[]) => list.map(String).sort();
+    assert.deepEqual(sorted(keys![turned]), sorted(zoomed));
+    assert.deepEqual(keys![turned].at(-1), zoomed.at(-1));
+  }
+  const longer = stored.paths[turned].concat([[1200, 0, 0, 1]]),
+    moved: CutsceneEdit = {
+      kind: "cutscene",
+      paths: { [turned]: longer.with(0, [0, 50, 0, 1]) },
+    };
+  assert.equal(resetPoint(stored, moved, first, false)!.keys, undefined);
+}
+assert.throws(() =>
+  resetPoint(stored, both, { track: turned, point: 3 }, true),
+);
 // One that follows another track turns by itself, and gets no keys.
 const followed = movePoint(
   stored,

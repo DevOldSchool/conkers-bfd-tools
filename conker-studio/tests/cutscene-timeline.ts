@@ -160,7 +160,14 @@ assert.deepEqual(
 );
 // The game keeps the last track of a character.
 assert.match(character.detail!, /replaced by a later track/);
-assert.equal(rows.get("track:5")!.detail, "Actor 14");
+// One without a model is called by its number, and so is an unknown object.
+assert.deepEqual(
+  [rows.get("track:5")!.name, rows.get("track:5")!.detail],
+  ["Actor 14", "No model"],
+);
+assert.equal(rows.get("track:3")!.name, "Object 3");
+// Both rows are the same actor, so no number tells them apart.
+assert.equal(rows.get("track:5")!.name, rows.get("track:2")!.name);
 assert.equal(rows.get("track:9")!.marks[0].isMissing, true);
 
 // A camera has a bar for each of its shots, and what it follows has its name.
@@ -173,6 +180,7 @@ assert.equal(rows.get("track:6")!.name, "What camera 0 looks at");
 // A sound effect is picked out by the characters and objects it comes from.
 assert.deepEqual(rows.get("sound:11")!.tracks, [2, 3]);
 assert.deepEqual(rows.get("sound:12")!.tracks, []);
+assert.equal(rows.get("sound:11")!.detail, "Actor 14 +1");
 assert.deepEqual(rows.get("speech:5")!.tracks, [2]);
 
 // Two subtitles of one track share its keys and events by time.
@@ -222,6 +230,33 @@ assert.match(first.marks[0].text, /^Key: place up/);
   // Music can start speech that is on no list, which is no change.
   const sung = { ...rows.get("speech:5")!, id: "speech:6", entries: [] };
   assert.deepEqual(ids([...groups, { title: "Speech", rows: [sung] }], {}), []);
+}
+
+// A model has its name, or its ID and what it looks like.
+{
+  const named = (model: object, character = 51) =>
+    timelineRows(
+      {
+        records: new Map([["model:01-0051-00", model]]),
+        actors: { 1: [{ id: 14, character, body: null }] },
+      } as unknown as Pick<Catalog, "records" | "actors">,
+      script,
+      { cutscene, scores: new Map(), times: { groups: [] } },
+      [],
+      {},
+    )
+      .flatMap(({ rows }) => rows)
+      .find(({ id }) => id === "track:5")!;
+  const unnamed = named({ label: "01-0051-00", nameHint: "Orange fragment" });
+  assert.deepEqual(
+    [unnamed.name, unnamed.detail, unnamed.look],
+    ["Actor 14", "01-0051-00", "Orange fragment"],
+  );
+  assert.equal(named({ label: "Bat" }, 72).detail, "Character 72");
+  const bat = named({ label: "Bat" });
+  assert.deepEqual([bat.name, bat.detail], ["Bat", "Actor 14"]);
+  const reviewed = named({ label: "01-0051-00", review: { name: "Ember" } });
+  assert.deepEqual([reviewed.name, reviewed.detail], ["Ember", "Actor 14"]);
 }
 
 // A recording that a project cuts is shorter here too.

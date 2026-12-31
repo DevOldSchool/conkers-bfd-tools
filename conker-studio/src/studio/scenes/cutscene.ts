@@ -36,7 +36,14 @@ export type StoredCutscene = [
 ];
 
 /** What a track moves. */
-export const trackKind = { camera: 1, actor: 2, prop: 3, light: 4, set: 7 };
+export const trackKind = {
+  none: 0,
+  camera: 1,
+  actor: 2,
+  prop: 3,
+  light: 4,
+  set: 7,
+};
 /** How a camera is turned. The game can also follow a prop, but none do. */
 export const lookMode = { angles: 0, track: 1, actor: 2 };
 /** What a stored value changes. The rest only matter to lights. */

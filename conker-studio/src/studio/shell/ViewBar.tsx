@@ -3,12 +3,13 @@ import { Button } from "../../components/Button/Button.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import { ModelPageSwitch } from "../models/ModelPageSwitch.tsx";
 import { canPaintModel } from "../models/ModelPaintTools.tsx";
+import { HistoryButtons } from "../inspector/HistoryButtons.tsx";
 import { RelatedMenu } from "../models/RelatedMenu.tsx";
 import { SceneModeSwitch } from "../scenes/SceneModeSwitch.tsx";
 import { TextureLayerSwitch } from "../textures/TextureLayerSwitch.tsx";
 import { WorkspaceTabs } from "./WorkspaceTabs.tsx";
 import { modelViewer } from "../desktopViewer.ts";
-import { spaces } from "../catalog.ts";
+import { cutsceneSpace, spaces } from "../catalog.ts";
 import { primaryKey } from "../shortcutLabels.ts";
 
 /** The one bar above every workspace: where you are, then what you can do. */
@@ -109,6 +110,8 @@ export function ViewBar() {
           <span>Packs</span>
         </Button>
       )}
+      {/* Other workspaces have their own buttons, or their own steps. */}
+      {studio.space === cutsceneSpace && <HistoryButtons />}
       <Button
         icon="Search"
         aria-label="Search"

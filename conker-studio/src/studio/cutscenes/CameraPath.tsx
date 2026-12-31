@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { NumberField } from "../../components/NumberField/NumberField.tsx";
@@ -11,6 +12,7 @@ import {
 } from "../scenes/cutscene.ts";
 import {
   hidesByCamera,
+  isPointMoved,
   isTurnedByKeys,
   placeProblem,
 } from "../scenes/cutsceneCameras.ts";
@@ -19,7 +21,7 @@ import { cutsceneNames } from "../scenes/cutsceneLinks.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
 import { chooseTrack } from "./cameraPoints.ts";
-import { changePoint, putCameraBack } from "./editTimes.ts";
+import { changePoint, putCameraBack, putPointBack } from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
 
 /** Moves the points of a camera's path. */
@@ -39,7 +41,9 @@ export function CameraPath({
     isLocked = studio.busy || studio.readOnly,
     { cutscene, stored, edit } = opened,
     { index: track, points } = camera,
-    isEdited = !!(edit?.paths?.[track] || edit?.keys?.[track]);
+    isEdited = !!(edit?.paths?.[track] || edit?.keys?.[track]),
+    isMoved = (point: number) => isPointMoved(stored, edit, { track, point }),
+    fields = useRef<HTMLDivElement>(null);
   return (
     <section
       className="cutscene-timing camera-path"
@@ -54,7 +58,11 @@ export function CameraPath({
             <Button
               key={i}
               active={i === point}
-              title="Choose it, and go to when the camera is there"
+              className={isMoved(i) ? "edited" : ""}
+              title={
+                (isMoved(i) ? "Edited · " : "") +
+                "Choose it, and go to when the camera is there"
+              }
               onClick={() => chooseTrack(studio, cutscene, { track, point: i })}
             >
               Point {i + 1}
@@ -76,37 +84,63 @@ export function CameraPath({
       {point === null ? (
         <small>Choose a point here or in the Outside view to move it.</small>
       ) : (
-        points[point].slice(0, 3).map((value, axis, place) => {
-          const original = stored.paths[track]?.[point]?.[axis],
-            name = "XYZ"[axis];
-          return (
-            <PropertyRow
-              key={`${point}:${axis}`}
-              label={
-                original === undefined || value === original
-                  ? name
-                  : `${name} · ${original} →`
-              }
-            >
-              <NumberField
-                label={`Point ${point + 1} ${name}`}
-                value={value}
-                step={1}
+        <div
+          ref={fields}
+          role="group"
+          aria-label={`Point ${point + 1}`}
+          tabIndex={-1}
+        >
+          <div className="camera-point">
+            <strong>Point {point + 1}</strong>
+            {isMoved(point) && (
+              <Button
+                icon="RotateCcw"
+                aria-label={`Point ${point + 1}: back to the original`}
+                title="Back to the original place"
                 disabled={isLocked}
-                problem={placeProblem}
-                onCommit={(next) => {
-                  if (next === value) return;
-                  const [x, y, z] = place.with(axis, next);
-                  return changePoint(studio, script, opened, { track, point }, [
-                    x,
-                    y,
-                    z,
-                  ]);
+                onClick={() => {
+                  // The button goes away. In a field, the keys for Undo would
+                  // not reach the project.
+                  fields.current?.focus();
+                  return putPointBack(studio, script, opened, { track, point });
                 }}
               />
-            </PropertyRow>
-          );
-        })
+            )}
+          </div>
+          {points[point].slice(0, 3).map((value, axis, place) => {
+            const original = stored.paths[track]?.[point]?.[axis],
+              name = "XYZ"[axis];
+            return (
+              <PropertyRow
+                key={`${point}:${axis}`}
+                label={
+                  original === undefined || value === original
+                    ? name
+                    : `${name} · ${original} →`
+                }
+              >
+                <NumberField
+                  label={`Point ${point + 1} ${name}`}
+                  value={value}
+                  step={1}
+                  disabled={isLocked}
+                  problem={placeProblem}
+                  onCommit={(next) => {
+                    if (next === value) return;
+                    const [x, y, z] = place.with(axis, next);
+                    return changePoint(
+                      studio,
+                      script,
+                      opened,
+                      { track, point },
+                      [x, y, z],
+                    );
+                  }}
+                />
+              </PropertyRow>
+            );
+          })}
+        </div>
       )}
       {isTurnedByKeys(camera) && (
         <Checkbox

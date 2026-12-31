@@ -28,6 +28,15 @@
       color: var(--accent);
     }
 
+    // The name of the change is in the tooltip.
+    > .history-buttons {
+      flex: none;
+
+      .studio-icon + span {
+        display: none;
+      }
+    }
+
     > small {
       margin-left: 8px;
       white-space: nowrap;

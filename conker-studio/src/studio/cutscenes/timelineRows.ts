@@ -63,8 +63,12 @@ export interface TimelineBar {
 export interface TimelineRow {
   id: string;
   name: string;
-  /** The number that the game knows it by. */
+  /** The number that the game knows it by, or where a sound comes from. */
   detail?: string;
+  /** The first part of the detail, if it tells rows with one name apart. */
+  number?: string;
+  /** What a model without a name looks like. */
+  look?: string;
   /** Its record, if it has one. */
   asset?: string;
   /** What to pick out in the 3D view. */
@@ -239,6 +243,12 @@ export function timelineRows(
         tracks[track]?.kind,
       ),
     );
+  function sourceNames(sources: number[]) {
+    const [first, ...others] = new Set(
+      sources.map((track) => trackFields(tracks[track], track).name),
+    );
+    return first && first + (others.length ? ` +${others.length}` : "");
+  }
   /** A row for each value of the events of some kinds. */
   function played(
     prefix: string,
@@ -255,14 +265,16 @@ export function timelineRows(
       if (!byValue.has(value)) byValue.set(value, []);
     return [...byValue]
       .map(([value, own]) => {
-        const { id, name: text } = name(value);
+        const { id, name: text } = name(value),
+          sources = sourcesOf(own),
+          isNumbered = text.split(" ").includes(String(value));
         return row(
           {
             id: `${prefix}:${value}`,
             name: text,
-            detail: String(value),
+            detail: isNumbered ? sourceNames(sources) : String(value),
             asset: id,
-            tracks: sourcesOf(own),
+            tracks: sources,
             bars: bars.get(value),
           },
           own.filter((event) => !added(event)),
@@ -350,24 +362,35 @@ export function timelineRows(
         !isPlaced(track) ||
         ![trackKind.actor, trackKind.prop].includes(track.kind) ||
         trackOf(cutscene, track.kind, track.subject) === track,
-      detail = isUsed ? label : label + " · replaced by a later track";
+      fieldsOf = ({ id, name, model, look }: NamedRecord) => ({
+        name,
+        asset: id,
+        look,
+        // The name of one without a name is its label.
+        detail:
+          [
+            name === label ? model : label,
+            !isUsed && "replaced by a later track",
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined,
+      });
     if (track?.kind === trackKind.actor) {
       const named = names.character(track.subject);
-      return {
-        name: named?.name ?? label,
-        asset: named?.id,
-        detail: named ? detail : "Not in this scene",
-      };
+      return named
+        ? fieldsOf(named)
+        : { name: label, detail: "Not in this scene" };
     }
-    if (track?.kind === trackKind.prop) {
-      const { id, name } = names.object(track.subject);
-      return { name, asset: id, detail };
-    }
+    if (track?.kind === trackKind.prop)
+      return fieldsOf(names.object(track.subject));
     if (track?.kind !== trackKind.camera && follower)
       return {
         name: `What camera ${follower.index} looks at`,
         detail: label,
       };
+    // It has no character or object, but effects can follow it.
+    if (track?.kind === trackKind.none && isPlaced(track))
+      return { name: `Moving point ${index}`, detail: label };
     return { name: label };
   }
   function animations(own: CutsceneEvent[]) {
@@ -470,7 +493,19 @@ export function timelineRows(
         .filter(({ kind }) => !named.includes(kind))
         .map(({ row }) => row),
     },
-  ].filter(({ rows }) => rows.length);
+  ]
+    .filter(({ rows }) => rows.length)
+    .map(({ title, rows }) => {
+      const numberOf = ({ detail }: TimelineRow) => detail?.split(" · ")[0],
+        namesakes = Map.groupBy(rows, ({ name }) => name);
+      return {
+        title,
+        rows: rows.map((row) => {
+          const numbers = new Set(namesakes.get(row.name)!.map(numberOf));
+          return numbers.size > 1 ? { ...row, number: numberOf(row) } : row;
+        }),
+      };
+    });
 }
 
 /**

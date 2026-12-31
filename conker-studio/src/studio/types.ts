@@ -382,6 +382,8 @@ export interface Asset extends AudioInfo, Transform {
   space: number;
   search: string;
   review?: Review;
+  /** What a model without a name looks like. It does not say what it is. */
+  nameHint?: string;
   native: number;
   key: string;
   model: string;

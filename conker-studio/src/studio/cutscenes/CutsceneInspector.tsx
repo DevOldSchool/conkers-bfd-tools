@@ -112,6 +112,7 @@ function ChosenRow({
     <section className="cutscene-chosen" aria-label="Chosen row">
       <h3>{row.name}</h3>
       {row.detail && <small>{row.detail}</small>}
+      {row.look && <small>Looks like: {row.look.toLowerCase()}</small>}
       {row.asset && <AssetLink id={row.asset} />}
       <Button onClick={clear}>Choose nothing</Button>
       {picked && picked.camera.points.length > 0 && (

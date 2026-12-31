@@ -14,3 +14,24 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.camera-points .edited {
+  position: relative;
+
+  // The timeline marks a shot whose cut has moved in the same way.
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto auto 5px;
+    border: 4px solid transparent;
+    border-top-color: var(--accent);
+  }
+}
+
+// The button has its room from the start, so that no field moves.
+.camera-point {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+}
