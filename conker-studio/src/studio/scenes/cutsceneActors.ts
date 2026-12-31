@@ -36,6 +36,8 @@ export interface CastMember {
   track: CutsceneTrack;
   actor: CastActor;
   events: CutsceneEvent[];
+  /** Those after the end, which only set how long the last ones take. */
+  late: CutsceneEvent[];
   takes: Take[];
 }
 export type Cast = Map<number, CastMember>;
@@ -173,14 +175,19 @@ export function readCast(
       continue;
     const actor = actors.find(({ id }) => id === track.subject);
     if (!actor) continue;
-    const events = cutscene.events.filter(
-      (event) => event.track === track.index,
-    );
+    const isOwn = (event: CutsceneEvent) => event.track === track.index,
+      events = cutscene.events.filter(isOwn),
+      late = cutscene.late.filter(isOwn);
     cast.set(actor.id, {
       track,
       actor,
       events,
-      takes: readTakes(events, motions[actor.body ?? -1], cutscene),
+      late,
+      takes: readTakes(
+        [...events, ...late],
+        motions[actor.body ?? -1],
+        cutscene,
+      ),
     });
   }
   return cast;

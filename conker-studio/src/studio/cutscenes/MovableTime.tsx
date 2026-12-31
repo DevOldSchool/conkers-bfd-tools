@@ -44,7 +44,11 @@ export function MovableTime({
         time={time}
         original={original}
         range={[time + back, time + forth]}
-        where=", so that nothing beside it is lost"
+        where={
+          "animation" in moving
+            ? ", between the animations before and after it"
+            : ", so that nothing beside it is lost"
+        }
         onChange={(next) => moveTo(studio, script, opened, moving, next)}
       />
     </PropertyRow>

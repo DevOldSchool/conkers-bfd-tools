@@ -620,6 +620,9 @@ const Row = memo(function Row({
     moves && moved && (moves === moved.what || isPart(moves, moved.what))
       ? moved.by
       : 0;
+  /** An animation lasts until the next one, and all else is as long as before. */
+  const endOf = (to: number, moves?: Moving, until?: Moving) =>
+    to + (moves && isAnimation(moves) ? shiftOf(until) : shiftOf(moves));
   const handles = (moves: Moving | undefined) => drag && moves && hold(moves);
   return (
     <div className={"timeline-row" + (isChosen ? " chosen" : "")}>
@@ -650,18 +653,20 @@ const Row = memo(function Row({
         onClickCapture={skipClick}
         onClick={() => choose(id)}
       >
-        {bars.map(({ from, to, text, moves }, index) => (
+        {bars.map(({ from, to, text, moves, until }, index) => (
           <span
             key={index}
             className={"timeline-bar" + (drag && moves ? " movable" : "")}
             title={
               drag && moves
-                ? `Drag to move all of it · ${clock(moves.time)}`
+                ? isAnimation(moves)
+                  ? `${text} · Drag to move its start · ${clock(moves.time)}`
+                  : `Drag to move all of it · ${clock(moves.time)}`
                 : text
             }
             style={{
               left: place(from + shiftOf(moves)),
-              width: `calc(${place(to)} - ${place(from)})`,
+              width: `calc(${place(endOf(to, moves, until))} - ${place(from + shiftOf(moves))})`,
             }}
             {...handles(moves)}
           />
@@ -695,4 +700,8 @@ const Row = memo(function Row({
 
 /** Whether an event belongs to what is dragged. */
 const isPart = (what: Moving, all: Moving) =>
-  "events" in all && !("events" in what) && all.events.includes(what);
+  "events" in all &&
+  !("events" in what) &&
+  !isAnimation(what) &&
+  all.events.includes(what);
+const isAnimation = (what: Moving) => "animation" in what;

@@ -518,7 +518,7 @@ export interface CastActor extends SpawnedActor {
   /** The parts it wears from the start. 0 for none. */
   attachmentSet: number;
 }
-/** An animation that a cutscene plays. */
+/** An animation that a character can play in a cutscene. */
 export type Motion = [
   pair: number,
   /** In animation frames, of which the game plays 30 a second. */
@@ -631,7 +631,7 @@ export interface NativeIndex {
   /** Spawn lists by scene. A script's actor number is a position in one. */
   actors: CastActor[][];
   tables: Record<number, Record<number, [number, number[][]]>>;
-  /** By model and animation, for what cutscenes play. */
+  /** By model and animation, for each character of a cutscene. */
   motions: Record<number, Record<number, Motion>>;
   /** By model. */
   faces: Record<number, FaceModel>;

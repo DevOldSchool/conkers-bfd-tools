@@ -1,5 +1,15 @@
 import { displayText } from "../audio/dialogue.ts";
 import {
+  isAnimationChanged,
+  isNeverPlayed,
+  type AnimationTime,
+} from "../scenes/animationTimes.ts";
+import {
+  animationLabel,
+  characterAnimations,
+  type AnimationCatalog,
+} from "../scenes/characterAnimations.ts";
+import {
   channel,
   eventKind,
   isPlaced,
@@ -59,7 +69,9 @@ export interface TimelineBar {
   to: number;
   text?: string;
   /** What dragging it moves. */
-  moves?: EventGroup;
+  moves?: EventGroup | AnimationTime;
+  /** What starts where it ends, if it lasts until then. */
+  until?: AnimationTime;
 }
 export interface TimelineRow {
   id: string;
@@ -152,7 +164,7 @@ function keysOf(
  * sound effect of a cutscene. Every event is on a row or is a cut.
  */
 export function timelineRows(
-  catalog: Pick<Catalog, "records" | "actors">,
+  catalog: AnimationCatalog,
   script: Asset,
   {
     cutscene,
@@ -161,7 +173,7 @@ export function timelineRows(
   }: {
     cutscene: Cutscene;
     scores: Map<number, Score>;
-    times: Pick<CutsceneTimes, "groups">;
+    times: Pick<CutsceneTimes, "groups" | "animations">;
   },
   bubbles: Bubble[],
   /** What the project changes. */
@@ -176,14 +188,15 @@ export function timelineRows(
   const byFirst = new Map(
       times.groups.map((group) => [placeKey(group.events[0]), group]),
     ),
-    byEvent = new Map<string, Moving>(
-      times.groups.flatMap((group) =>
-        group.events.map((event) => [
+    byEvent = new Map<string, Moving>([
+      ...times.groups.flatMap((group) =>
+        group.events.map((event): [string, Moving] => [
           placeKey(event),
           group.events.length === 1 ? group : event,
         ]),
       ),
-    );
+      ...times.animations.map((one): [string, Moving] => [placeKey(one), one]),
+    ]);
 
   function marksOf(
     entries: (TimelineEntry & { event?: CutsceneEvent })[],
@@ -397,20 +410,17 @@ export function timelineRows(
       return { name: `Moving point ${index}`, detail: label };
     return { name: label };
   }
-  function animations(own: CutsceneEvent[]) {
-    const marks = own.filter(({ kind }) => kind === eventKind.animation);
-    return marks.flatMap(({ time, value, arguments: [ends] }, index) =>
-      // The game plays none that are stored before the first tick.
-      ends || time < 0
-        ? []
-        : [
-            {
-              from: time,
-              to: marks[index + 1]?.time ?? length,
-              text: `Animation ${value}`,
-            },
-          ],
-    );
+  function animations({ index, subject }: CutsceneTrack): TimelineBar[] {
+    const known = characterAnimations(catalog, script, subject);
+    return times.animations
+      .filter((one) => one.track === index && !isNeverPlayed(one))
+      .map((one, i, all) => ({
+        from: one.time,
+        to: one.until,
+        text: `Animation ${animationLabel(one.animation, known)}`,
+        moves: one,
+        until: all[i + 1],
+      }));
   }
   const indexes = [
     ...new Set([...tracks.map(({ index }) => index), ...eventsOf.keys()]),
@@ -435,7 +445,7 @@ export function timelineRows(
                       : [],
                   )
                 : track?.kind === trackKind.actor
-                  ? animations(own)
+                  ? animations(track)
                   : [],
           },
           own,
@@ -521,15 +531,23 @@ export function markEdited(
   groups: TimelineGroup[],
   original: TimelineGroup[],
   { paths, keys, bindings }: CutsceneEdit,
+  /** Some of them, and what ends their runs, can be after the end. */
+  {
+    animations,
+    removedAnimations,
+  }: Pick<CutsceneTimes, "animations" | "removedAnimations">,
 ): TimelineGroup[] {
   const before = new Map(
       original.flatMap(({ rows }) => rows.map((row) => [row.id, row])),
     ),
-    tracks = new Set(
-      [paths, keys, bindings].flatMap((lists) =>
+    tracks = new Set([
+      ...[paths, keys, bindings].flatMap((lists) =>
         Object.keys(lists ?? {}).map((track) => trackRow(+track)),
       ),
-    ),
+      ...[...animations.filter(isAnimationChanged), ...removedAnimations].map(
+        ({ track }) => trackRow(track),
+      ),
+    ]),
     contents = ({ entries, subtitle }: Partial<TimelineRow> = {}) =>
       JSON.stringify([entries ?? [], subtitle?.shape, subtitle?.pages]);
   return groups.map(({ title, rows }) => ({

@@ -4,7 +4,15 @@ import { cutsceneSpace, isCutscene } from "../catalog.ts";
 import { valueNames } from "../cutscenes/editTimes.ts";
 import { trackRow } from "../cutscenes/timelineRows.ts";
 import { displayText } from "../audio/dialogue.ts";
+import { isAnimationChanged } from "../scenes/animationTimes.ts";
 import { changedValues, LEAST } from "../scenes/cameraValues.ts";
+import {
+  animationLabel,
+  characterAnimations,
+  isRunChanged,
+  runText,
+  type CharacterAnimations,
+} from "../scenes/characterAnimations.ts";
 import {
   eventKind,
   shotsOf,
@@ -37,8 +45,8 @@ interface CutsceneChange {
   after: string;
   /** Where to look at it. */
   time: number;
-  /** The camera to choose there. */
-  camera?: number;
+  /** The camera or character to choose there. */
+  track?: number;
 }
 const inTime = (before: number, after: number) => ({
   before: `${toSeconds(before)} s`,
@@ -82,6 +90,68 @@ function changedCuts(times: CutsceneTimes): CutsceneChange[] {
     })),
   ].sort((a, b) => a.time - b.time);
 }
+
+/** New and removed animations, and each change of one. */
+function changedAnimations(
+  { animations, removedAnimations, length }: CutsceneTimes,
+  ownOf: (track: number) => CharacterAnimations | null,
+  nameOf: (track: number) => string,
+): CutsceneChange[] {
+  const seconds = (time: number) =>
+    `${toSeconds(time)} s${time < length ? "" : ", after the end"}`;
+  const label = (animation: number, track: number) =>
+    `animation ${animationLabel(animation, ownOf(track))}`;
+  return [
+    ...animations.filter(isAnimationChanged).flatMap((one) => {
+      const { track, time, original, animation, originalAnimation, run } = one,
+        title = `${nameOf(track)} · ${label(animation, track)}`,
+        lengthOf = ownOf(track)?.lengthOf ?? (() => run.ticks),
+        place = { time, track };
+      if (originalAnimation === null)
+        return [
+          {
+            title,
+            before: "None",
+            after: `${seconds(time)}, ${runText(run, lengthOf(animation)).toLowerCase()}`,
+            ...place,
+          },
+        ];
+      return [
+        ...(time === original
+          ? []
+          : [{ title, ...inTime(original, time), ...place }]),
+        ...(animation === originalAnimation
+          ? []
+          : [
+              {
+                title: `${nameOf(track)} at ${seconds(time)}`,
+                before: cap(label(originalAnimation, track)),
+                after: cap(label(animation, track)),
+                ...place,
+              },
+            ]),
+        ...(isRunChanged(one, lengthOf)
+          ? [
+              {
+                title,
+                before: runText(one.originalRun!, lengthOf(originalAnimation)),
+                after: runText(run, lengthOf(animation)),
+                ...place,
+              },
+            ]
+          : []),
+      ];
+    }),
+    ...removedAnimations.map(({ track, animation, time }) => ({
+      title: `${nameOf(track)} · ${label(animation, track)}`,
+      before: seconds(time),
+      after: "Removed",
+      time,
+      track,
+    })),
+  ].sort((a, b) => a.time - b.time);
+}
+const cap = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** One line for a subtitle or sound that moved as a whole, else one for each. */
 function movedEvents(
@@ -138,7 +208,7 @@ function movedCameras(
                 before,
                 after,
                 time,
-                camera: track,
+                track,
               },
             ];
       });
@@ -153,7 +223,7 @@ function movedCameras(
               after: `${Math.round(after * 10) / 10}°`,
             }),
         time,
-        camera: track,
+        track,
       }),
     );
     return points.length || values.length
@@ -164,7 +234,7 @@ function movedCameras(
             before: "Original",
             after: "Changed",
             time,
-            camera: track,
+            track,
           },
         ];
   });
@@ -198,8 +268,15 @@ export function CutsceneEdits({
       ? `Speech “${names.speech(value).name}”`
       : names.effect(value).name;
   }
-  const changes = changedCuts(times);
+  const changes = changedCuts(times),
+    subjectOf = (track: number) => lists.bindings[track][1];
   changes.push(
+    ...changedAnimations(
+      times,
+      (track) => characterAnimations(studio.catalog, row, subjectOf(track)),
+      (track) =>
+        names.character(subjectOf(track))?.name ?? `Actor ${subjectOf(track)}`,
+    ),
     ...groups.flatMap((group) => movedEvents(group, nameOf(group), texts)),
     ...texts.flatMap((text, index) =>
       text === stored.texts[index]
@@ -232,7 +309,7 @@ export function CutsceneEdits({
     <div className="script-edits">
       <ExpandableList
         rows={changes}
-        render={({ title, before, after, time, camera }, index) => (
+        render={({ title, before, after, time, track }, index) => (
           <Button
             key={index}
             title={isCutscene(row) ? "Show in the cutscene" : "Open the script"}
@@ -241,8 +318,8 @@ export function CutsceneEdits({
               await studio.navigate({ space: cutsceneSpace, id: row.id });
               studio.set({
                 cutsceneTime: time,
-                ...(camera !== undefined && {
-                  timelineRow: trackRow(camera),
+                ...(track !== undefined && {
+                  timelineRow: trackRow(track),
                   cameraPoint: null,
                 }),
               });

@@ -13,6 +13,7 @@ import {
 import { cutsceneName } from "../scripts/referenceNames.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
+import { AnimationEditor } from "./AnimationEditor.tsx";
 import { chosenCamera } from "./cameraPoints.ts";
 import { CameraPath } from "./CameraPath.tsx";
 import { CameraValues } from "./CameraValues.tsx";
@@ -21,7 +22,7 @@ import { CutsceneTiming } from "./CutsceneTiming.tsx";
 import { timelineOf, useCutscene, type OpenCutscene } from "./loadCutscene.ts";
 import { SoundTimes } from "./SoundTimes.tsx";
 import { SubtitleEditor } from "./SubtitleEditor.tsx";
-import type { TimelineRow } from "./timelineRows.ts";
+import { trackRow, type TimelineRow } from "./timelineRows.ts";
 
 /** The chosen row of a cutscene, and all that it uses and leads to. */
 export function CutsceneInspector() {
@@ -110,6 +111,12 @@ function ChosenRow({
   const { subtitle, groups } = row,
     { tab } = useStudio(),
     picked = chosenCamera(opened.cutscene, row, tab),
+    character = opened.cutscene.tracks.find(
+      (track) =>
+        track.kind === trackKind.actor &&
+        isPlaced(track) &&
+        row.id === trackRow(track.index),
+    ),
     name = useRef<HTMLHeadingElement>(null);
   // The panel can be scrolled down to the shots. A point shows its own fields.
   useEffect(() => {
@@ -137,6 +144,9 @@ function ChosenRow({
             point={picked.point}
           />
         </>
+      )}
+      {character && (
+        <AnimationEditor script={script} opened={opened} track={character} />
       )}
       {groups.length > 0 && (
         <section className="cutscene-timing" aria-label="Times of this row">

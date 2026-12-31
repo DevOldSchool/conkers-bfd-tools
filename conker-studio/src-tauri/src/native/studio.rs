@@ -286,8 +286,8 @@ pub struct Studio {
     pub index: Vec<u8>,
     pub model_culling: BTreeMap<String, String>,
     pub files: HashMap<String, Vec<u8>>,
-    /// Scene, spawn ID and animation of what each cutscene plays.
-    pub(super) played: BTreeSet<(usize, u8, usize)>,
+    /// Scene and spawn ID of each actor in a cutscene.
+    pub(super) cast: BTreeSet<(usize, u8)>,
     /// The sets of parts that cutscenes add.
     pub(super) worn: BTreeSet<usize>,
 }
@@ -469,18 +469,15 @@ impl Studio {
         }
         let attachments = parts::attachments(&data, &worn)?;
         let part_motions = parts::part_motions(rom, &data, &worn, &mut out)?;
-        let mut played: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
-        for &(scene, id, animation) in &out.played {
-            // The game takes the first record with an ID, and 0 is none.
-            let actor = spawns[scene].iter().find(|actor| actor["id"] == id);
-            if let Some(body) = actor
-                .filter(|_| id != 0)
-                .and_then(|actor| actor["body"].as_u64())
-            {
-                played.entry(body as usize).or_default().insert(animation);
-            }
-        }
-        let motions = motions(rom, &layouts, &tables, &played, &mut out)?;
+        let characters = (out.cast.iter())
+            .filter_map(|&(scene, id)| {
+                // The game takes the first record with an ID, and 0 is none.
+                let actor = spawns[scene].iter().find(|actor| actor["id"] == id);
+                let body = actor.filter(|_| id != 0)?["body"].as_u64()?;
+                Some(body as usize)
+            })
+            .collect();
+        let motions = motions(rom, &layouts, &tables, &characters, &mut out)?;
         let faces = faces::faces(rom, &data, &layouts, &images, &mut out)?;
         let index = StudioIndex {
             source: US,

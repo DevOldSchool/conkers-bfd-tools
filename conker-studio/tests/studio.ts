@@ -2369,7 +2369,7 @@ assert.deepEqual(attachmentModels(0), []);
   // An event's first argument can mark the end of an earlier one.
   const labelled = (kind: number, value: number, first: number) =>
     eventLabel({ kind, value, arguments: [first, 0, 0] });
-  assert.equal(labelled(2, 5, 1), "End of animation 5");
+  assert.equal(labelled(2, 5, 1), "End of a run of an animation");
   assert.equal(labelled(10, 5, 1), "End of looping sound 5");
   assert.equal(labelled(17, 0, 1), "Face along the path");
   assert.equal(labelled(17, 1, 1), "Turn the head");

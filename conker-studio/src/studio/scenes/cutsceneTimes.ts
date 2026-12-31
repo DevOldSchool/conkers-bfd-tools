@@ -1,5 +1,24 @@
 import type { CutsceneEdit, CutsceneRecord } from "../types.ts";
 import {
+  findAnimations,
+  type AnimationTime,
+  type RemovedAnimation,
+} from "./animationTimes.ts";
+import {
+  endOfAnimation,
+  isAnimation,
+  isNewStart,
+  isStart,
+  keepsRomPace,
+  matchAnimations,
+  ownMark,
+  nameAnimations,
+  playsOf,
+  romPace,
+  settleAnimations,
+  storedPlays,
+} from "./animationMarks.ts";
+import {
   command,
   cutMark,
   eventKind,
@@ -39,19 +58,23 @@ export interface TimedRecord {
    */
   mark?: CutsceneRecord;
 }
-interface StoredEvent extends TimedRecord {
+export interface StoredEvent extends TimedRecord {
   order: number;
   /** When it happens if the cutscene ends at another time. */
   at: (end: number) => number;
 }
-interface OwnEvent extends TimedRecord {
+export interface OwnEvent extends TimedRecord {
   position: number;
   order: number;
   /** What it was in the ROM. */
   stored?: StoredEvent;
+  /** The start of the animation that a mark ends. */
+  of?: OwnEvent;
+  /** How long a run was when a mark without a length of its own was read. */
+  lasts?: number;
 }
 /** Where an event is in the edited script. */
-interface EventPlace {
+export interface EventPlace {
   track: number;
   position: number;
 }
@@ -59,11 +82,14 @@ interface EventPlace {
  * Its track and which event of that the ROM has it as. Moves keep it, but two
  * identical ones that pass each other swap theirs.
  */
-function idOf(track: number, { stored, position, record }: OwnEvent) {
+export function idOf(track: number, { stored, position, record }: OwnEvent) {
   if (stored) return `${track}:${stored.order}`;
-  return isCut(record) ? `new:${-record[5]}` : `${track}:+${position}`;
+  if (isCut(record)) return `new:${-record[5]}`;
+  return isNewStart({ record })
+    ? `animation:${-record[5]}`
+    : `${track}:+${position}`;
 }
-interface Movable {
+export interface Movable {
   time: number;
   /** Its time in the ROM. */
   original: number;
@@ -99,8 +125,8 @@ export interface EventGroup extends Movable {
   before?: EventGroup;
   after?: EventGroup;
 }
-/** Something that a user moves: all of a group, or one event. */
-export type Moving = EventGroup | EventTime;
+/** Something that a user moves: all of a group, one event or an animation. */
+export type Moving = EventGroup | EventTime | AnimationTime;
 interface MouthTime extends EventPlace, Pick<Movable, "time" | "original"> {
   record: CutsceneRecord;
 }
@@ -113,6 +139,9 @@ export interface CutsceneTimes {
   removed: RemovedCut[];
   /** Subtitles, speech and sounds, track by track. */
   groups: EventGroup[];
+  /** What the characters do, track by track. */
+  animations: AnimationTime[];
+  removedAnimations: RemovedAnimation[];
   /** What the script stores of the faces of those who speak. */
   mouths: MouthTime[];
   /** Events of the original that are now after the end. */
@@ -309,10 +338,14 @@ const identity = (record: CutsceneRecord) =>
     : `cut ${ownCamera(record)}`;
 
 /**
- * Pairs events with those of the ROM in the order of both, by their times. If
- * there are more of one, some of those are left over.
+ * Pairs events with those of the ROM in the order of both, with the least that
+ * is off. If there are more of one, some of those are left over.
  */
-function pairInOrder(events: OwnEvent[], stored: StoredEvent[], end: number) {
+function pairInOrder(
+  events: OwnEvent[],
+  stored: StoredEvent[],
+  offBy: (event: OwnEvent, stored: StoredEvent) => number,
+) {
   type Pair = [OwnEvent, StoredEvent];
   type Pairs = { off: number; pairs: Pair[] };
   const isShort = events.length <= stored.length,
@@ -330,8 +363,7 @@ function pairInOrder(events: OwnEvent[], stored: StoredEvent[], end: number) {
       const before = best[j],
         without = next[j],
         pair = pairOf(i, j),
-        [event, one] = pair,
-        off = (before?.off ?? Infinity) + Math.abs(one.at(end) - event.time);
+        off = (before?.off ?? Infinity) + offBy(...pair);
       next.push(
         before && off < (without?.off ?? Infinity)
           ? { off, pairs: [...before.pairs, pair] }
@@ -350,7 +382,8 @@ function matchEvents(
   storedEnd: number,
   end: number,
 ): OwnEvent[] {
-  const left = Map.groupBy(stored, ({ record }) => identity(record)),
+  const others = stored.filter((event) => !isAnimation(event)),
+    left = Map.groupBy(others, ({ record }) => identity(record)),
     /** Those that a user moves. The time of the others is known. */
     isFree = ({ time, record }: TimedRecord) =>
       isOrdered(record) ||
@@ -361,8 +394,10 @@ function matchEvents(
     position: list.indexOf(event.record),
     order: 0,
   }));
-  const own = Map.groupBy(events, ({ record }) => identity(record)),
-    originals = Map.groupBy(stored, ({ record }) => identity(record));
+  matchAnimations(events, stored, { end, storedEnd, pair: pairInOrder });
+  const rest = events.filter((event) => !isAnimation(event)),
+    own = Map.groupBy(rest, ({ record }) => identity(record)),
+    originals = Map.groupBy(others, ({ record }) => identity(record));
   function match(event: OwnEvent, fits: (stored: StoredEvent) => boolean) {
     const same = left.get(identity(event.record)) ?? [],
       found = same.find(fits);
@@ -377,7 +412,7 @@ function matchEvents(
     const named = originals.get(identity(record))?.[record[4] - 1];
     match(event, (one) => one === named);
   }
-  for (const event of events)
+  for (const event of rest)
     if (!event.stored)
       match(event, (one) => !isFree(one) && one.at(end) === event.time);
   // Cuts to one camera can have moved past each other's old times, so they
@@ -386,7 +421,11 @@ function matchEvents(
   for (const [key, same] of own)
     if (isCut(same[0].record)) {
       const free = same.filter((event) => !event.stored);
-      for (const [event, one] of pairInOrder(free, left.get(key) ?? [], end))
+      for (const [event, one] of pairInOrder(
+        free,
+        left.get(key) ?? [],
+        (event, one) => Math.abs(one.at(end) - event.time),
+      ))
         match(event, (each) => each === one);
     } else if (
       same.length !== originals.get(key)?.length ||
@@ -397,14 +436,14 @@ function matchEvents(
         if (!event.stored) match(event, (one) => one.at(end) === event.time);
   let order = -1;
   for (const event of events) {
-    if (!event.stored) match(event, () => true);
+    if (!event.stored && !isAnimation(event)) match(event, () => true);
     // One that the ROM does not have stays after the one before it.
     order = event.order = event.stored?.order ?? order + 0.5;
   }
   return events;
 }
 
-function open(stored: CutsceneLists, edit: CutsceneEdit | undefined) {
+export function open(stored: CutsceneLists, edit: CutsceneEdit | undefined) {
   const lists = edit ? withCutsceneEdit(stored, edit) : stored,
     start = cutsceneStart(lists),
     storedEnd = cutsceneLength(stored),
@@ -413,22 +452,31 @@ function open(stored: CutsceneLists, edit: CutsceneEdit | undefined) {
     events = lists.events.map((list, track) =>
       matchEvents(list, originals[track] ?? [], storedEnd, end),
     );
-  numberNewCuts(events);
+  numberNew(events, isCut);
+  // One that sets how fast it blends has no room for a number.
+  numberNew(
+    events,
+    (record) =>
+      isAnimation({ record }) && isStart({ record }) && record[5] <= 0,
+  );
   return { lists, start, storedEnd, end, originals, events };
 }
-type Opened = ReturnType<typeof open>;
+export type Opened = ReturnType<typeof open>;
 
-const freeNumber = (used: Set<number>) => {
+export const freeNumber = (used: Set<number>) => {
   let number = 1;
   while (used.has(number)) number++;
   return number;
 };
-/** Other programs can write new cuts without a number, or with the same one. */
-function numberNewCuts(events: OwnEvent[][]) {
+/** Other programs can write new ones without a number, or with the same one. */
+function numberNew(
+  events: OwnEvent[][],
+  isOfKind: (record: CutsceneRecord) => boolean,
+) {
   const used = new Set<number>(),
     unnumbered: OwnEvent[] = [];
   for (const event of events.flat()) {
-    if (event.stored || !isCut(event.record)) continue;
+    if (event.stored || !isOfKind(event.record)) continue;
     const number = -event.record[5];
     if (number > 0 && !used.has(number)) used.add(number);
     else unnumbered.push(event);
@@ -532,12 +580,19 @@ function nameCuts(
 }
 
 /** The edit that gives the events their new times. Nothing if none changed. */
-function save(
+export function save(
   stored: CutsceneLists,
   opened: Opened,
-  events: OwnEvent[][],
+  changedEvents: OwnEvent[][],
   headers = opened.lists.events,
 ) {
+  const times = {
+    ...opened,
+    end: cutsceneLength({ ...opened.lists, events: headers }),
+  };
+  const events = changedEvents.map((own, track) =>
+    settleAnimations(own, times, track),
+  );
   restoreCuts(opened, events);
   settleCuts(opened, events);
   const { lists, originals, storedEnd, end } = opened,
@@ -545,6 +600,27 @@ function save(
     write = () => headers.map((list, track) => writeEvents(list, timed[track])),
     changed = { ...lists, events: write() },
     newEnd = cutsceneLength(changed);
+  timed.forEach((own, track) => {
+    const stored = originals[track] ?? [];
+    nameAnimations(
+      own,
+      () => {
+        const read: OwnEvent[] = readEvents(
+          writeEvents(headers[track], own),
+        ).map((event) => ({ ...event, position: -1, order: 0 }));
+        matchAnimations(read, stored, {
+          end: newEnd,
+          storedEnd,
+          pair: pairInOrder,
+        });
+        return read
+          .filter((event) => isAnimation(event) && isStart(event))
+          .map(({ stored }) => stored);
+      },
+      stored,
+    );
+  });
+  changed.events = write();
   if (nameCuts(opened, timed, changed.events, newEnd)) changed.events = write();
   const keys = lists.keys.map((list, track) => {
     const own = stored.keys[track],
@@ -555,11 +631,32 @@ function save(
     // A place that something else changed stays as it is.
     return isOwn ? placeKeys(own, before, spansOf(timed[track], newEnd)) : list;
   });
-  const next = { ...changed, keys };
+  const next = {
+    ...changed,
+    keys,
+    events: withoutBareLists(stored, changed.events, storedEnd),
+  };
   return cutsceneEditOf(stored, {
     ...next,
     keys: keysForShots(stored, lists, next),
   });
+}
+/** A list that the ROM lacks goes away with the last event that it was for. */
+function withoutBareLists(
+  { events: stored }: CutsceneLists,
+  events: CutsceneRecord[][],
+  storedEnd: number,
+) {
+  const kept = events.map((list, track) =>
+    !stored[track]?.length &&
+    list.length <= HEADERS &&
+    // The first one can set the length.
+    (track > 0 || list[LENGTH]?.[2] === storedEnd)
+      ? []
+      : list,
+  );
+  const last = kept.findLastIndex((list) => list.length > 0);
+  return kept.slice(0, Math.max(last + 1, stored.length));
 }
 const isSame = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -876,7 +973,7 @@ function findRemoved(opened: Opened, events = opened.events) {
 /** Marks the end of an animation, and does nothing else (1502460C). */
 const endMark = ([kind, , value]: CutsceneRecord): CutsceneRecord =>
   kind === eventKind.animation
-    ? [kind, 0, value, 1, 1, 0]
+    ? endOfAnimation(value)
     : [kind, 0, value, 1, 0, 0];
 
 export function cutsceneTimes(
@@ -904,6 +1001,7 @@ export function cutsceneTimes(
     cuts: findCuts(opened),
     removed: findRemoved(opened).map(({ time, camera }) => ({ time, camera })),
     groups: events.flatMap((_, track) => findGroups(opened, track)),
+    ...findAnimations(opened, idOf),
     mouths: events.flatMap((own, track) =>
       own
         .filter(({ record }) => isOfMouth(record))
@@ -1068,40 +1166,95 @@ export function setLength(
 ): CutsceneEdit | null {
   const opened = open(stored, edit),
     { lists, end, storedEnd, originals, events } = opened;
+  /** The marks that an earlier change of the length added. */
+  const isAdded = ({ stored, record, time }: OwnEvent) =>
+    !stored &&
+    time === storedEnd &&
+    isPaced(record) &&
+    content(record) === content(endMark(record));
   const timed = events.map((own, track) => {
-    const kept = own.filter(
-      ({ stored, record, time }) =>
-        // The marks that an earlier change of the length added.
-        stored ||
-        time !== storedEnd ||
-        !isPaced(record) ||
-        content(record) !== content(endMark(record)),
-    );
+    const kept = own.filter((event) => !isAdded(event)),
+      hadMark = own.some((event) => isAdded(event) && isAnimation(event));
     for (const event of kept)
       // One that the project has at a time of its own stays there.
       if (event.stored && event.time === event.stored.at(end))
         event.time = event.stored.at(length);
     keepLoopsClosed(kept, length);
-    if (length === storedEnd || lists.bindings[track]?.[0] !== trackKind.actor)
-      return kept;
-    // Without a mark, the last one would play slower or faster.
-    for (const kind of [eventKind.animation, eventKind.mouthShape]) {
-      const own = (originals[track] ?? []).filter(
-          ({ record }) => record[0] === kind,
-        ),
-        last = own.findLast(({ time }) => time < storedEnd),
-        next = last && own[own.indexOf(last) + 1];
-      if (
-        last?.record[3] === 0 &&
-        (!next || (next.time === storedEnd && next.record[3] === 0))
-      )
-        kept.push({
-          time: storedEnd,
-          record: endMark(last.record),
-          position: -1,
-          order: last.order + 0.25,
-        });
+    if (lists.bindings[track]?.[0] !== trackKind.actor) return kept;
+    if (length === storedEnd) {
+      // The last one needs nothing to keep its speed here.
+      const pace = romPace(opened, track);
+      return kept.filter(
+        (event) => !event.of || !keepsRomPace(event, { start: event.of }, pace),
+      );
     }
+    const isInPlace = ({ stored, time }: OwnEvent) =>
+      stored?.at(length) === time;
+    // Without a mark, the last one would play slower or faster.
+    const keepSpeed = (
+      { record, order }: OwnEvent | StoredEvent,
+      of?: OwnEvent,
+    ) =>
+      kept.push({
+        time: storedEnd,
+        record: endMark(record),
+        position: -1,
+        order: order + 0.25,
+        of,
+      });
+    const plays = playsOf(kept).filter(
+        ({ start }) => start.stored?.time !== storedEnd,
+      ),
+      play = plays.findLast(({ start }) => start.time < storedEnd);
+    // Before the start at a sooner end, there was no time for a mark.
+    const hadNoRoom =
+      end < storedEnd &&
+      own.some(
+        ({ stored }) =>
+          stored?.time === storedEnd && isAnimation(stored) && isStart(stored),
+      );
+    // Puts a mark of the project there, which knows how long a run should take.
+    const keepTicks = (start: OwnEvent, ticks: number) =>
+      kept.push({
+        time: start.time + ticks,
+        record: ownMark(start.record[2], true, ticks),
+        position: -1,
+        order: start.order + 0.25,
+        of: start,
+      });
+    const pace = romPace({ originals, storedEnd, end: length }, track),
+      last = plays.find(({ start }) => start.stored === pace?.start);
+    // One that lost its mark is meant to last until the end.
+    if (
+      play &&
+      !play.ends.length &&
+      (end === storedEnd
+        ? play === plays.at(-1)
+        : hadMark || (hadNoRoom && play === last))
+    ) {
+      const { start } = play,
+        hasOwnMark = storedPlays(originals[track] ?? []).some(
+          (one) => one.start === start.stored && one.ends.length > 0,
+        );
+      if (pace && play === last && end < storedEnd && !isInPlace(start))
+        keepTicks(start, pace.ticks);
+      // The plain one would be taken for the mark that the ROM has there.
+      else if (hasOwnMark) keepTicks(start, storedEnd - start.time);
+      else keepSpeed(start, start);
+    }
+    // With another after it, the ROM's last one has its speed again without.
+    if (pace && last && last !== play && !last.ends.length && end === storedEnd)
+      keepTicks(last.start, pace.ticks);
+    const mouths = (originals[track] ?? []).filter(
+        ({ record }) => record[0] === eventKind.mouthShape,
+      ),
+      lastMouth = mouths.findLast(({ time }) => time < storedEnd),
+      next = lastMouth && mouths[mouths.indexOf(lastMouth) + 1];
+    if (
+      lastMouth?.record[3] === 0 &&
+      (!next || (next.time === storedEnd && next.record[3] === 0))
+    )
+      keepSpeed(lastMouth);
     return kept;
   });
   const lengthOf = (events: CutsceneRecord[][]) =>

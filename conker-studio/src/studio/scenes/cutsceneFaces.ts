@@ -177,7 +177,7 @@ function readJaw(events: CutsceneEvent[], start: number) {
 
 /** Replays what changes the face of an actor, from the first tick to the last. */
 export function readFace(
-  { actor, events }: CastMember,
+  { actor, events, late }: CastMember,
   model: FaceModel,
   cutscene: Cutscene,
   cues: MouthCue[] = [],
@@ -193,7 +193,7 @@ export function readFace(
     const { kind, value } = event,
       [a, b, c] = event.arguments,
       next =
-        events.find(
+        [...events, ...late].find(
           (next) => next.kind === kind && next.position > event.position,
         )?.time ?? length,
       left = next - event.time;

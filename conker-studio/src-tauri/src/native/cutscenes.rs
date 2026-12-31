@@ -9,8 +9,6 @@ use serde_json::{json, Value};
 const RECORD: usize = 8;
 const CAMERA: usize = 1;
 const ACTOR: u16 = 2;
-const ANIMATION: i8 = 2;
-const FIRST_ANIMATION: usize = 0;
 /// Commands come after the four records that describe an event track.
 const FIRST_COMMAND: usize = 4;
 /// The length record of a script that leaves its length to the other tracks.
@@ -243,11 +241,10 @@ pub(super) fn record(script: &[u8], scene: usize, slot: usize, out: &mut Studio)
             text.map(|&byte| char::from(byte)).collect()
         })
         .collect();
-    // An actor the cutscene adds stands on its first animation until told.
-    out.played.extend(
+    out.cast.extend(
         (cutscene.bindings.iter())
             .filter(|binding| binding.0 == ACTOR)
-            .map(|binding| (scene, binding.1, FIRST_ANIMATION)),
+            .map(|binding| (scene, binding.1)),
     );
     let mut audio = vec![];
     let mut rows = vec![];
@@ -256,12 +253,6 @@ pub(super) fn record(script: &[u8], scene: usize, slot: usize, out: &mut Studio)
             rows.push((track, position, kind, delay, value, a, b, c));
         }
         for (position, tick, event) in cutscene.commands(track) {
-            let subject = cutscene.bindings.get(track);
-            if let Some(&(ACTOR, id, ..)) = subject.filter(|_| event.0 == ANIMATION) {
-                if let Ok(animation) = usize::try_from(event.2) {
-                    out.played.insert((scene, id, animation));
-                }
-            }
             // The numbers of sets start at 1 and those of events at 0.
             if (event.0, event.3) == (ATTACH, 0) {
                 out.worn.insert(event.2 as usize + 1);

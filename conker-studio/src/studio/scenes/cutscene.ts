@@ -121,13 +121,13 @@ export const cutMark = {
 };
 /** All that happens in a cutscene apart from some events, to compare two. */
 export const contentKey = (
-  { length, start, events }: Cutscene,
+  { length, start, events, late }: Cutscene,
   isLeftOut: (event: CutsceneEvent) => boolean,
 ) =>
   JSON.stringify([
     length,
     start,
-    events
+    [...events, ...late]
       .filter((event) => !isLeftOut(event))
       .map(({ position, ...event }) => event),
   ]);
@@ -162,6 +162,11 @@ export interface Cutscene {
   start: number;
   tracks: CutsceneTrack[];
   events: CutsceneEvent[];
+  /**
+   * Those after the end. They never happen, but the game still looks for the
+   * next event of a kind among them (cutscene_find_event).
+   */
+  late: CutsceneEvent[];
   /** Which camera is live from each time on. The first has no time. */
   cuts: { time: number; track: number }[];
 }
@@ -216,7 +221,8 @@ export function readCutscene(
 ): Cutscene {
   // The game's clock stops at the end, so later events never happen.
   const all = timed(stored),
-    events = all.filter(({ time }) => time <= length);
+    events = all.filter(({ time }) => time <= length),
+    late = all.filter(({ time }) => time > length);
   const tracks = bindings.map((binding, index) =>
     readTrack(binding, paths[index], keys[index], index),
   );
@@ -244,7 +250,7 @@ export function readCutscene(
       (cuts.at(-1)!.track !== value || mark === cutMark.sameCamera)
     )
       cuts.push({ time, track: value });
-  return { length, start, tracks, events, cuts };
+  return { length, start, tracks, events, late, cuts };
 }
 
 /** The value of a channel, held before its first key and after its last. */

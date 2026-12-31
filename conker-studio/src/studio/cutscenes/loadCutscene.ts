@@ -177,6 +177,7 @@ export function timelineOf(
             readBubbles(original, stored.texts),
           ),
           edit,
+          opened.times,
         )
       : now,
     timeline = {

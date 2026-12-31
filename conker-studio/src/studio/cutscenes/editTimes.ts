@@ -1,5 +1,22 @@
 import type { StudioController } from "../controller/StudioController.ts";
 import {
+  addAnimation,
+  moveAnimation,
+  removeAnimation,
+  restoreAnimation,
+  setAnimation,
+  setRun,
+} from "../scenes/animationEdits.ts";
+import type {
+  AnimationRun,
+  AnimationTime,
+  RemovedAnimation,
+} from "../scenes/animationTimes.ts";
+import {
+  runText,
+  type CharacterAnimations,
+} from "../scenes/characterAnimations.ts";
+import {
   clock,
   eventKind,
   ticksPerSecond,
@@ -162,6 +179,7 @@ export function movementFor(
 }
 /** What a change is called in the history. */
 function movedName(moving: Moving) {
+  if ("animation" in moving) return `Animation ${moving.animation}`;
   const { record } = "events" in moving ? moving.events[0] : moving;
   if (record[0] === eventKind.subtitle)
     return "events" in moving ? "Subtitle" : "Subtitle event";
@@ -182,12 +200,91 @@ export const moveTo = (
     script,
     opened,
     `${movedName(moving)} at ${clock(time)}`,
-    moveEvents(
-      opened.stored,
-      opened.edit,
-      movementFor(studio, opened, moving).places,
-      time - moving.time,
-    ),
+    "animation" in moving
+      ? moveAnimation(opened.stored, opened.edit, moving, time)
+      : moveEvents(
+          opened.stored,
+          opened.edit,
+          movementFor(studio, opened, moving).places,
+          time - moving.time,
+        ),
+  );
+export const newAnimation = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  place: { track: number; time: number; animation: number },
+  { lengthOf }: CharacterAnimations,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `New animation ${place.animation} at ${clock(place.time)}`,
+    addAnimation(opened.stored, opened.edit, place, lengthOf),
+  );
+export const takeAnimation = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  one: AnimationTime,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Animation ${one.animation} at ${clock(one.time)} removed`,
+    removeAnimation(opened.stored, opened.edit, one),
+  );
+export const putAnimationBack = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  { id, animation, time }: RemovedAnimation,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Animation ${animation} at ${clock(time)} put back`,
+    restoreAnimation(opened.stored, opened.edit, id),
+  );
+export const changeAnimation = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  one: AnimationTime,
+  animation: number,
+  { lengthOf }: CharacterAnimations,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Animation ${animation} instead of ${one.animation} at ${clock(one.time)}`,
+    setAnimation(opened.stored, opened.edit, one, animation, lengthOf),
+  );
+/** Changes how an animation runs. Null puts back what the ROM has. */
+export const changeRun = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  one: AnimationTime,
+  run: AnimationRun | null,
+  { lengthOf }: CharacterAnimations,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Animation ${one.animation} at ${clock(one.time)} · ${
+      !run
+        ? "plays as in the original"
+        : run.how === "fit"
+          ? "once, until the next one"
+          : runText(run, lengthOf(one.animation)).toLowerCase()
+    }`,
+    setRun(opened.stored, opened.edit, one, run),
   );
 /** The cutscene with a point of a camera somewhere else. */
 export const movedPoint = (

@@ -1,5 +1,5 @@
-// The animations that cutscenes play. A cutscene stretches each one to the time
-// until the next, so it needs their lengths before any clip is read.
+// The animations of the characters in cutscenes. A cutscene stretches each one to
+// the time until the next, so it needs their lengths before any clip is read.
 use super::*;
 use serde_json::{json, Value};
 
@@ -23,18 +23,19 @@ pub(super) type Motions = BTreeMap<usize, BTreeMap<usize, Value>>;
 const ATTACH: u64 = 105;
 const DETACH: u64 = 106;
 
-/// Each holds the pair, its length in frames, whether it repeats when told to
+/// All that each character can play, so that a cutscene can pick another. Each
+/// holds the pair, its length in frames, whether it repeats when told to
 /// stop, its file if the model's own clips lack it, and when it adds or removes
 /// a set of parts: the frame, the set and whether it adds it.
 pub(super) fn motions(
     rom: &[u8],
     layouts: &[Layout],
     tables: &BTreeMap<usize, Vec<Value>>,
-    played: &BTreeMap<usize, BTreeSet<usize>>,
+    characters: &BTreeSet<usize>,
     out: &mut Studio,
 ) -> Result<Motions> {
     let mut motions = Motions::new();
-    for (&character, animations) in played {
+    for &character in characters {
         let Some(table) = tables.get(&routes::table(character)) else {
             continue;
         };
@@ -48,11 +49,12 @@ pub(super) fn motions(
             .filter(|pair| archive != 0 || !STILL_PAIRS.contains(pair))
             .collect();
         let mut rows = BTreeMap::new();
-        for &animation in animations {
-            let Some(pair) = table.get(animation).and_then(|row| row[0].as_u64()) else {
+        for (animation, row) in table.iter().enumerate() {
+            let pair = row[0].as_u64().unwrap() as usize;
+            // The game does not play one without a clip (1505E130).
+            if !animations::has_clip(&data, pair) {
                 continue;
-            };
-            let pair = pair as usize;
+            }
             let playback = animations::playback(&data, pair);
             let duration = duration(character, animation, playback.duration);
             let file = if playback.travels || !cached.contains(&pair) {
@@ -65,7 +67,7 @@ pub(super) fn motions(
             } else {
                 None
             };
-            let parts: Vec<_> = (table[animation][1].as_array().into_iter().flatten())
+            let parts: Vec<_> = (row[1].as_array().into_iter().flatten())
                 .filter(|event| matches!(event[1].as_u64(), Some(ATTACH | DETACH)))
                 .map(|event| json!([event[0], event[2], event[1] == ATTACH]))
                 .collect();

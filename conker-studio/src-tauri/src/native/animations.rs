@@ -83,6 +83,10 @@ pub(super) struct Playback {
     /// Its root moves forward. The game reports that and draws it in place.
     pub(super) travels: bool,
 }
+/// Whether an archive has a pair, and something in it.
+pub(super) fn has_clip(data: &[u8], pair: usize) -> bool {
+    !data.is_empty() && pair * 16 < u32be(data, 0) && !segment(data, pair * 2).is_empty()
+}
 pub(super) fn playback(data: &[u8], pair: usize) -> Playback {
     let descriptor = segment(data, pair * 2);
     let flags = descriptor[7];

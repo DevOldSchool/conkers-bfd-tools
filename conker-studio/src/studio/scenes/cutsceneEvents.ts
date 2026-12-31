@@ -16,8 +16,14 @@ type Label = (event: Described, texts: string[]) => string | undefined;
 const kinds: Record<number, Label> = {
   0: ({ value }) => `Time ${value}`,
   1: ({ value }) => `Body version ${value}`,
-  2: ({ value, arguments: [end] }) =>
-    `${end ? "End of animation" : "Animation"} ${value}`,
+  // The game does not read which animation a mark is for (15029BB8).
+  2: ({ value, arguments: [mark, isHeld] }) => {
+    if (mark)
+      return mark === 1 && isHeld === 1
+        ? "End of an animation, which then holds"
+        : "End of a run of an animation";
+    return `Animation ${value}${isHeld ? ", held at its first pose" : ""}`;
+  },
   3: ({ value }) => `Cut to track ${value}`,
   [eventKind.sound]: ({ value }) => `Sound effect ${value}`,
   7: ({ value, arguments: [action] }, texts) =>

@@ -15,9 +15,30 @@ import {
   valuesOf,
 } from "../src/studio/scenes/cameraValues.ts";
 import {
+  addAnimation,
+  moveAnimation,
+  removeAnimation,
+  restoreAnimation,
+  setAnimation,
+  setRun,
+} from "../src/studio/scenes/animationEdits.ts";
+import {
+  isNeverPlayed,
+  newAnimationProblem,
+  runKinds,
+  type AnimationRun,
+} from "../src/studio/scenes/animationTimes.ts";
+import {
+  characterAnimations,
+  isRunChanged,
+  speedOf,
+  type CharacterAnimations,
+} from "../src/studio/scenes/characterAnimations.ts";
+import {
   cameraAt,
   camerasAt,
   eventKind,
+  isPlaced,
   shotsOf,
   trackKind,
 } from "../src/studio/scenes/cutscene.ts";
@@ -77,7 +98,8 @@ const coordinate = z.number().int().min(-FARTHEST).max(FARTHEST);
 const step = z.union([
   z.strictObject({
     move: text,
-    to: index,
+    // The ROM has animations before the first tick, which can go back there.
+    to: z.number().int(),
     /**
      * A recording takes its subtitles and mouth along, unless it goes alone.
      * With "event", only the first event of a subtitle or sound moves.
@@ -89,8 +111,21 @@ const step = z.union([
   z.strictObject({ cutTo: index, at: index }),
   /** Another camera for the shot that a cut starts. */
   z.strictObject({ cut: text, camera: index }),
-  /** Takes away a cut, and the shot before it goes on. */
+  /** Takes away a cut or animation, and the one before it goes on. */
   z.strictObject({ remove: text }),
+  /** A new animation of a character, which repeats at normal speed. */
+  z.strictObject({ character: index, play: index, at: index }),
+  /** Another animation in place of one, as fast as that was. */
+  z.strictObject({ animation: text, play: index }),
+  z.strictObject({
+    animation: text,
+    /** Null puts back how the original one runs. */
+    run: z.enum(runKinds).nullable(),
+    /** How long one run takes, or as long as at normal speed. */
+    ticks: index.min(1).optional(),
+  }),
+  /** Puts back an animation of the original that is gone. */
+  z.strictObject({ restore: text }),
   z.strictObject({
     text: index,
     shape: z.enum(shapes).optional(),
@@ -215,6 +250,59 @@ export function describeCutscene(
       events: events.map(event),
     };
   };
+  /** A character that a cutscene starts animations for. */
+  function character(track: number) {
+    const { subject } = cutscene.tracks[track],
+      own = characterAnimations(catalog, script, subject),
+      ofTrack = (one: { track: number }) => one.track === track;
+    const named = (animation: number) => ({
+      animation,
+      ...(own?.name(animation) && { name: own.name(animation) }),
+    });
+    const running = ({ how, ticks }: AnimationRun, animation: number) => ({
+      run: how,
+      ticks,
+      ...(own &&
+        how !== "still" && {
+          speed: speedOf(own.lengthOf(animation), ticks),
+        }),
+    });
+    return {
+      track,
+      ...names.character(subject),
+      /** The numbers that it can play. */
+      count: own?.numbers.length ?? 0,
+      animations: times.animations.filter(ofTrack).map((one) => ({
+        id: one.id,
+        ...named(one.animation),
+        time: one.time,
+        original: one.originalAnimation === null ? null : one.original,
+        min: one.min,
+        max: one.max,
+        ...running(one.run, one.animation),
+        ...(one.originalAnimation !== null &&
+          one.originalAnimation !== one.animation && {
+            originalAnimation: one.originalAnimation,
+          }),
+        ...(isRunChanged(one, own?.lengthOf ?? (() => 1)) && {
+          originalRun: running(
+            one.originalRun!,
+            one.originalAnimation ?? one.animation,
+          ),
+        }),
+        ...(isNeverPlayed(one) && { neverPlays: true }),
+        ...(one.time >= times.length && { afterEnd: true }),
+      })),
+      removed: times.removedAnimations
+        .filter(ofTrack)
+        .map(({ id, animation, time, problem }) => ({
+          id,
+          ...named(animation),
+          time,
+          canGoBack: !problem,
+        })),
+    };
+  }
   const textOf = (index: number) => ({
     index,
     ...readText(texts[index] ?? ""),
@@ -274,6 +362,9 @@ export function describeCutscene(
           changed: changedValues(stored, edit, cutscene, index),
         }),
       })),
+    characters: cutscene.tracks
+      .filter((track) => track.kind === trackKind.actor && isPlaced(track))
+      .map(({ index }) => character(index)),
     parts: times.groups.map(part).sort((a, b) => a.time - b.time),
     /** Events that a shorter cutscene no longer reaches. */
     lost: passed(times.lost),
@@ -290,6 +381,7 @@ export function describeCutsceneEdit(
   const {
       cuts,
       cameras,
+      characters,
       parts,
       lengthRange: _,
       ...rest
@@ -306,6 +398,15 @@ export function describeCutsceneEdit(
     ...rest,
     cuts: cuts.filter((cut) => "originalCamera" in cut || hasMoved(cut)),
     cameras: cameras.filter(({ original, changed }) => original || changed),
+    characters: characters
+      .map(({ animations, ...rest }) => ({
+        ...rest,
+        animations: animations.filter(
+          (one) =>
+            "originalAnimation" in one || "originalRun" in one || hasMoved(one),
+        ),
+      }))
+      .filter(({ animations, removed }) => animations.length || removed.length),
     parts: parts.filter(
       (part) =>
         ("text" in part && part.text.original) || part.events.some(hasMoved),
@@ -329,12 +430,21 @@ function requireTime(
 
 /** Applies the steps in order. Nothing if all is as in the ROM then. */
 export function changeCutscene(
-  { script, stored, spoken }: ProjectCutscene,
+  opened: ProjectCutscene,
   before: CutsceneEdit | undefined,
   steps: Step[],
 ): CutsceneEdit | null {
+  const { script, stored, spoken } = opened;
   return steps.reduce<CutsceneEdit | null>((current, step) => {
     const edit = current ?? undefined;
+    if ("play" in step || "run" in step || "restore" in step)
+      return changeAnimations(opened, edit, step);
+    if ("remove" in step) {
+      const one = cutsceneTimes(stored, edit).animations.find(
+        ({ id }) => id === step.remove,
+      );
+      if (one) return removeAnimation(stored, edit, one);
+    }
     if ("text" in step) return changeText(stored, edit, step);
     if ("cutTo" in step || "cut" in step || "remove" in step)
       return changeCuts(script, stored, edit, step);
@@ -351,6 +461,11 @@ export function changeCutscene(
     if (cut) {
       requireTime(to, cut, "Cut " + move);
       return moveCut(stored, edit, cut, to);
+    }
+    const animation = times.animations.find(({ id }) => id === move);
+    if (animation) {
+      requireTime(to, animation, "Animation " + move);
+      return moveAnimation(stored, edit, animation, to);
     }
     const group = times.groups.find(({ events: [first] }) => first.id === move),
       moving =
@@ -369,6 +484,112 @@ export function changeCutscene(
     requireTime(to, range, "Event " + move);
     return moveEvents(stored, edit, range.places, to - moving.time);
   }, before ?? null);
+}
+
+function changeAnimations(
+  { catalog, script, stored }: ProjectCutscene,
+  edit: CutsceneEdit | undefined,
+  step: Extract<
+    Step,
+    { play: number } | { run: unknown } | { restore: string }
+  >,
+) {
+  const times = cutsceneTimes(stored, edit);
+  if ("restore" in step) {
+    const { restore: id } = step,
+      gone = times.removedAnimations.find((one) => one.id === id);
+    requireThat(
+      gone,
+      `There is no removed animation with the ID ${id}`,
+      "NOT_FOUND",
+      "restore",
+    );
+    requireThat(
+      !gone.problem,
+      `Animation ${id} cannot go back to ${gone.time}. ${gone.problem}`,
+      "OUT_OF_RANGE",
+      "restore",
+    );
+    return restoreAnimation(stored, edit, id);
+  }
+  const { bindings } = edit ? withCutsceneEdit(stored, edit) : stored;
+  /** What the character of a track can play. */
+  function ownOf(track: number, field: string) {
+    const [kind, subject] = bindings[track] ?? [],
+      own =
+        kind === trackKind.actor
+          ? characterAnimations(catalog, script, subject)
+          : null;
+    requireThat(
+      own,
+      `Track ${track} is not a character that can play animations`,
+      "NOT_FOUND",
+      field,
+    );
+    return own;
+  }
+  function requireAnimation(own: CharacterAnimations, animation: number) {
+    requireThat(
+      own.numbers.includes(animation),
+      `This character has no animation ${animation}`,
+      "NOT_FOUND",
+      "play",
+    );
+  }
+  if ("character" in step) {
+    const { character, play, at } = step,
+      own = ownOf(character, "character"),
+      problem = newAnimationProblem(times, character, at);
+    requireAnimation(own, play);
+    requireThat(!problem, `${problem}`, "OUT_OF_RANGE", "at");
+    return addAnimation(
+      stored,
+      edit,
+      { track: character, time: at, animation: play },
+      own.lengthOf,
+    );
+  }
+  const one = times.animations.find(({ id }) => id === step.animation);
+  requireThat(
+    one,
+    `There is no animation with the ID ${step.animation}`,
+    "NOT_FOUND",
+    "animation",
+  );
+  const own = ownOf(one.track, "animation");
+  if ("play" in step) {
+    if (step.play !== one.originalAnimation) requireAnimation(own, step.play);
+    return setAnimation(stored, edit, one, step.play, own.lengthOf);
+  }
+  const { run: how, ticks } = step;
+  if (how === null) {
+    requireThat(
+      one.originalAnimation !== null && ticks === undefined,
+      "Only an animation of the original can go back, without a time",
+      "INVALID_INPUT",
+      "run",
+    );
+    return setRun(stored, edit, one, null);
+  }
+  requireThat(
+    how !== "once" || one.run.how === "once" || !own.repeats(one.animation),
+    `Animation ${one.animation} starts again where it should hold its last pose. Use repeat or fit`,
+    "INVALID_INPUT",
+    "run",
+  );
+  const hasSpeed = how === "repeat" || how === "once";
+  requireThat(
+    ticks === undefined || (hasSpeed && ticks <= one.room),
+    hasSpeed
+      ? `A run can take 1 to ${one.room}, until the next animation`
+      : `With "${how}" the game sets how long it takes`,
+    "OUT_OF_RANGE",
+    "ticks",
+  );
+  return setRun(stored, edit, one, {
+    how,
+    ticks: ticks ?? own.lengthOf(one.animation),
+  });
 }
 
 function changeCuts(
@@ -405,7 +626,12 @@ function changeCuts(
   const id = "cut" in step ? step.cut : step.remove,
     field = "cut" in step ? "cut" : "remove",
     cut = times.cuts.find((cut) => cut.id === id && !cut.isEcho);
-  requireThat(cut, `There is no cut with the ID ${id}`, "NOT_FOUND", field);
+  requireThat(
+    cut,
+    `There is no cut${field === "cut" ? "" : " or animation"} with the ID ${id}`,
+    "NOT_FOUND",
+    field,
+  );
   if ("cut" in step) {
     requireCamera(step.camera, Math.max(cut.time, times.start), "camera");
     return setCutCamera(stored, edit, cut, step.camera);

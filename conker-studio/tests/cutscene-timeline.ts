@@ -22,6 +22,8 @@ import {
 } from "../src/studio/scenes/cutsceneSounds.ts";
 import { spokenSeconds } from "../src/studio/scenes/cutsceneSpeech.ts";
 import { readBubbles } from "../src/studio/scenes/cutsceneSubtitles.ts";
+import type { AnimationTime } from "../src/studio/scenes/animationTimes.ts";
+import type { AnimationCatalog } from "../src/studio/scenes/characterAnimations.ts";
 import type { Asset, Catalog, CutsceneEdit } from "../src/studio/types.ts";
 
 type StoredEvent = StoredCutscene[0][number];
@@ -102,13 +104,19 @@ const stream = {
 const catalog = {
   records: new Map([[stream.id, stream]]),
   actors: { 1: [{ id: 14, character: 255, body: null }] },
-} as unknown as Pick<Catalog, "records" | "actors">;
+  motions: {},
+  data: { items: {} },
+} as unknown as AnimationCatalog;
+const animations = [
+  { track: 2, position: 1, time: 10, until: 40, animation: 7 },
+  { track: 2, position: 2, time: 40, until: 120, animation: 8 },
+] as AnimationTime[];
 const cutscene = readCutscene({ start: 10, length: 120 }, stored),
   lengthOf = spokenSeconds(catalog.records, {}),
   groups = timelineRows(
     catalog,
     script,
-    { cutscene, scores: new Map(), times: { groups: [] } },
+    { cutscene, scores: new Map(), times: { groups: [], animations } },
     readBubbles(cutscene, script.texts),
     {},
   );
@@ -196,8 +204,13 @@ assert.match(first.marks[0].text, /^Key: place up/);
 
 // Only what an edit changes is marked, by its times, its words or its lists.
 {
-  const edited = (after: typeof groups, edit: Partial<CutsceneEdit>) =>
-      markEdited(after, groups, { kind: "cutscene", ...edit }).flatMap(
+  const none = { animations: [], removedAnimations: [] },
+    edited = (
+      after: typeof groups,
+      edit: Partial<CutsceneEdit>,
+      times: Parameters<typeof markEdited>[3] = none,
+    ) =>
+      markEdited(after, groups, { kind: "cutscene", ...edit }, times).flatMap(
         ({ rows }) => rows.filter(({ isEdited }) => isEdited),
       ),
     ids = (...change: Parameters<typeof edited>) =>
@@ -212,6 +225,17 @@ assert.match(first.marks[0].text, /^Key: place up/);
         ),
       }));
   assert.deepEqual(ids(groups, {}), []);
+  // One that is after the end has nothing in the row.
+  const gone = {
+    id: "2:9",
+    track: 2,
+    animation: 1,
+    time: 9999,
+    problem: null,
+  };
+  assert.deepEqual(ids(groups, {}, { ...none, removedAnimations: [gone] }), [
+    "track:2",
+  ]);
   assert.deepEqual(ids(changed("subtitle:4:1", "other"), {}), ["subtitle:4:1"]);
   assert.deepEqual(ids(groups, { paths: { 1: [] }, keys: { 1: [], 2: [] } }), [
     "track:1",
@@ -239,9 +263,10 @@ assert.match(first.marks[0].text, /^Key: place up/);
       {
         records: new Map([["model:01-0051-00", model]]),
         actors: { 1: [{ id: 14, character, body: null }] },
-      } as unknown as Pick<Catalog, "records" | "actors">,
+        motions: {},
+      } as unknown as AnimationCatalog,
       script,
-      { cutscene, scores: new Map(), times: { groups: [] } },
+      { cutscene, scores: new Map(), times: { groups: [], animations: [] } },
       [],
       {},
     )

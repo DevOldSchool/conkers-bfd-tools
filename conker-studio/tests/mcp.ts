@@ -1156,6 +1156,102 @@ try {
     original: null,
     afterEnd: true,
   });
+  // Characters play others, in other ways and at other times.
+  const acting = inRom.characters.find(
+      ({ animations }) =>
+        animations.length > 2 && animations[1].min < animations[1].max,
+    )!,
+    [firstPlayed, played] = acting.animations,
+    playedTo = played.time < played.max ? played.time + 1 : played.time - 1,
+    another = played.animation ? 0 : 1,
+    freeAt = played.time + 2,
+    charactersOf = ({ changes }: Awaited<ReturnType<typeof preview>>) =>
+      (changes[0].value as { characters: typeof inRom.characters }).characters;
+  assert(freeAt < acting.animations[2].time);
+  for (const [step, code] of [
+    [{ animation: "9:9", play: 1 }, "NOT_FOUND"],
+    [{ animation: played.id, play: acting.count }, "NOT_FOUND"],
+    [{ animation: played.id, run: "once", ticks: 32000 }, "OUT_OF_RANGE"],
+    [{ character: onAir, play: 0, at: freeAt }, "NOT_FOUND"],
+    [{ character: 9999, play: 0, at: freeAt }, "NOT_FOUND"],
+    [{ character: acting.track, play: 0, at: played.time }, "OUT_OF_RANGE"],
+    [{ character: acting.track, play: acting.count, at: freeAt }, "NOT_FOUND"],
+    [{ move: played.id, to: played.max + 1 }, "OUT_OF_RANGE"],
+    [{ restore: played.id }, "NOT_FOUND"],
+  ] as const)
+    await call("changes_preview", { ...ctx, changes: [stepsOf(step)] }, code);
+  // One that the ROM has before the first tick can go back there.
+  const early = await preview({
+    op: "cutscene",
+    target: "script:1:11",
+    steps: [
+      { move: "3:0", to: 10 },
+      { move: "3:0", to: -1 },
+    ],
+  });
+  await finish(early.token, "rollback");
+  assert.equal(early.changes[0].value, null);
+  // The Cow's animation 9 starts again where it should hold its last pose.
+  await call(
+    "changes_preview",
+    {
+      ...ctx,
+      changes: [
+        {
+          op: "cutscene",
+          target: "script:0:3",
+          steps: [
+            { animation: "1:0", play: 9 },
+            { animation: "1:0", run: "once", ticks: 10 },
+          ],
+        },
+      ],
+    },
+    "INVALID_INPUT",
+  );
+  const replayed = await preview(
+    stepsOf(
+      { move: played.id, to: playedTo },
+      { animation: played.id, play: another },
+      { animation: played.id, run: "still" },
+      { character: acting.track, play: another, at: freeAt },
+      { animation: "animation:1", run: "repeat", ticks: 1 },
+      { remove: acting.animations[2].id },
+    ),
+  );
+  await finish(replayed.token, "rollback");
+  const [replayedCharacter, ...unchanged] = charactersOf(replayed);
+  assert.equal(unchanged.length, 0);
+  assert.equal(replayedCharacter.track, acting.track);
+  assert(!replayedCharacter.animations.some(({ id }) => id === firstPlayed.id));
+  assert.partialDeepStrictEqual(replayedCharacter, {
+    animations: [
+      {
+        id: played.id,
+        animation: another,
+        originalAnimation: played.animation,
+        time: playedTo,
+        original: played.time,
+        run: "still",
+      },
+      { id: "animation:1", animation: another, time: freeAt, original: null },
+    ],
+    removed: [{ id: acting.animations[2].id, canGoBack: true }],
+  });
+  const replayedBack = await preview(
+    stepsOf(
+      { animation: played.id, play: another },
+      { animation: played.id, run: "still" },
+      { character: acting.track, play: another, at: freeAt },
+      { remove: played.id },
+      { restore: played.id },
+      { remove: "animation:1" },
+      { animation: played.id, play: played.animation },
+      { animation: played.id, run: null },
+    ),
+  );
+  await finish(replayedBack.token, "rollback");
+  assert.deepEqual(charactersOf(replayedBack), []);
   const same = await preview(
     stepsOf(
       { move: speaking.id, to: spokenTo },

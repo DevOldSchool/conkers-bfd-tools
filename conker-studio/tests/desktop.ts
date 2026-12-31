@@ -3520,6 +3520,105 @@ try {
     await click("This shot");
     await click("Camera");
   })();
+  // A character plays others at other times, and all of it goes back.
+  await (async () => {
+    await page.evaluate(() => {
+      studio.set({ timelineRow: "track:1" });
+      studio.seekCutscene!(200);
+    });
+    const playing = page.getByRole("group", {
+        name: "At the time of the picture",
+      }),
+      which = playing.getByLabel("Animation in the picture", { exact: true }),
+      how = playing.getByLabel("How it plays", { exact: true }),
+      speed = playing.getByLabel("Times normal speed", { exact: true }),
+      /** The inspector follows a moment after the project. */
+      reads = (label: string, value: string) =>
+        page.waitForFunction(
+          ([label, value]) =>
+            document.querySelector<HTMLSelectElement>(
+              `.animation-playing [aria-label="${label}"]`,
+            )?.value === value,
+          [label, value],
+        ),
+      settled = () => wait(() => !studio.busy),
+      isOriginal = () =>
+        wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    const inRom = await which.inputValue();
+    await which.selectOption("116");
+    await wait(() => !!studio.edited["script:2:3"]?.events);
+    await reads("Animation in the picture", "116");
+    await settled();
+    const undoSays = (end: string) =>
+      page.waitForFunction(
+        (end) =>
+          !studio.busy && studio.session!.undo.at(-1)!.label.endsWith(end),
+        end,
+      );
+    await how.selectOption("still");
+    await undoSays("holds its first pose");
+    await reads("How it plays", "still");
+    await how.selectOption("repeat");
+    await undoSays("repeats at 1×");
+    await reads("Times normal speed", "1");
+    await speed.fill("2");
+    await speed.press("Enter");
+    await undoSays("repeats at 2×");
+    await reads("Times normal speed", "2");
+    await speed.fill("0.001");
+    await speed.press("Enter");
+    await page.getByText(/^Enter .* A run cannot take longer/).waitFor();
+    await speed.press("Escape");
+    // It is in Changes, which goes back to it.
+    await click("Changes");
+    await page
+      .getByRole("button", { name: /Animation/ })
+      .filter({ hasText: "116" })
+      .first()
+      .click();
+    await wait(() => studio.tab.timelineRow === "track:1");
+    await click("Properties");
+    await page.evaluate(() => studio.seekCutscene!(200));
+    await playing
+      .getByRole("button", { name: "How it plays: back to the original" })
+      .click();
+    await settled();
+    await playing
+      .getByRole("button", {
+        name: "Animation in the picture: back to the original",
+      })
+      .click();
+    await isOriginal();
+    await reads("Animation in the picture", inRom);
+    // A new one, and then none at all for a while.
+    await page.evaluate(() => studio.seekCutscene!(400));
+    await playing.getByRole("button", { name: /^Start at/ }).click();
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]?.events);
+    await page.getByText(/ · new$/).waitFor();
+    const remove = playing.getByRole("button", { name: "Remove animation" });
+    await remove.click();
+    await isOriginal();
+    await remove.click();
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+    await page.getByRole("button", { name: /^Put back animation/ }).click();
+    await isOriginal();
+    // Its bar moves the start, and the one before gives way.
+    const bars = lane("Characters", 0).locator(".timeline-bar"),
+      box = async (index: number) => (await bars.nth(index).boundingBox())!,
+      bar = await box(2),
+      earlier = await box(1);
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width / 2 + 12, bar.y + 2, { steps: 3 });
+    await page.mouse.up();
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]?.events);
+    await page.waitForTimeout(100);
+    const moved = await box(2);
+    assert(moved.x > bar.x + 6 && moved.width < bar.width - 6);
+    assert((await box(1)).width > earlier.width + 6);
+    await page.evaluate(() => studio.edit("undo"));
+    await isOriginal();
+  })();
   await page.evaluate(() => studio.set({ timelineRow: null }));
   // A shorter one says what it leaves out, everywhere it has a length.
   await cutsceneLength.fill("15");
