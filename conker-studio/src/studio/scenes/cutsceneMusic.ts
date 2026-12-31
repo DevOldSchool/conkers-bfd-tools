@@ -159,7 +159,7 @@ function fadeTicks(change: number, ticks: number, score: Score) {
 }
 
 /** The scene whose music has parts that follow the camera. */
-export const SEA_SCENE = 19;
+const SEA_SCENE = 19;
 /** Sequences whose level depends on the scene and its camera (init_B1B0.c). */
 function followScene(playing: Playing, scene: number, [x, y, z]: Vector) {
   const { sequence, channels } = playing,

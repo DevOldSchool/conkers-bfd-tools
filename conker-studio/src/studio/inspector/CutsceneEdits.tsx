@@ -313,17 +313,20 @@ export function CutsceneEdits({
           <Button
             key={index}
             title={isCutscene(row) ? "Show in the cutscene" : "Open the script"}
-            onClick={async () => {
-              if (!isCutscene(row)) return studio.navigate({ id: row.id });
-              await studio.navigate({ space: cutsceneSpace, id: row.id });
-              studio.set({
-                cutsceneTime: time,
-                ...(track !== undefined && {
-                  timelineRow: trackRow(track),
-                  cameraPoint: null,
-                }),
-              });
-            }}
+            onClick={() =>
+              studio.navigate(
+                isCutscene(row)
+                  ? {
+                      space: cutsceneSpace,
+                      id: row.id,
+                      timeline: {
+                        time,
+                        row: track === undefined ? undefined : trackRow(track),
+                      },
+                    }
+                  : { id: row.id },
+              )
+            }
           >
             <span>{title}</span>
             <b>

@@ -3194,6 +3194,68 @@ try {
   await page.getByRole("button", { name: "Shots 3 and 4" }).waitFor();
   await page.keyboard.press("ControlOrMeta+z");
   await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // In the harbor, the sea and the wind get louder or quieter with the camera.
+  await openCutscene("script:19:4");
+  const seaLevel = async () => {
+    await page.evaluate(() => {
+      const { start } = AudioBufferSourceNode.prototype;
+      Object.assign(globalThis, { sea: undefined });
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const { buffer } = this;
+        // Its music lasts all 501 ticks, and a second more to fade.
+        if (buffer!.length === Math.ceil((561 / 60) * buffer!.sampleRate)) {
+          const total = buffer!
+            .getChannelData(0)
+            .reduce((sum, value) => sum + value ** 2, 0);
+          Object.assign(globalThis, { sea: total });
+          AudioBufferSourceNode.prototype.start = start;
+        }
+        start.apply(this, args);
+      };
+      studio.set({ cutsceneTime: 100 });
+    });
+    await timeline.getByRole("button", { name: "Play", exact: true }).click();
+    const total = await page.waitForFunction(
+      () => (globalThis as { sea?: number }).sea,
+    );
+    await timeline.getByRole("button", { name: "Pause" }).click();
+    return (await total.jsonValue())!;
+  };
+  const storedSea = await seaLevel();
+  await page.evaluate(async () => {
+    const { paths } = await studio.catalog.cutscene("script:19:4");
+    await studio.edit("Cameras", [
+      {
+        target: "script:19:4",
+        value: {
+          kind: "cutscene",
+          // Its only shot is from camera 0.
+          paths: {
+            0: paths[0].map(([x, y, z, w]) => [x, y - 1000, z + 2500, w]),
+          },
+        },
+      },
+    ]);
+  });
+  const lowerSea = await seaLevel();
+  assert(
+    Math.abs(lowerSea / storedSea - 1) > 0.05,
+    `The sea stays at ${storedSea}`,
+  );
+  // A change leads to its camera, at the time of its first shot.
+  assert.notEqual(await slider.inputValue(), "0");
+  await click("Changes");
+  await page.getByRole("button", { name: /^Camera 0 · point 1/ }).click();
+  assert.deepEqual(
+    await page.evaluate(() => [studio.tab.id, studio.tab.timelineRow]),
+    ["script:19:4", "track:0"],
+  );
+  assert.equal(await slider.inputValue(), "0");
+  await click("Properties");
+  await page.keyboard.press("ControlOrMeta+z");
+  await wait(() => !studio.busy && !studio.edited["script:19:4"]);
+  assert.equal(await seaLevel(), storedSea);
+  await openCutscene("script:2:3");
   // A new cut after a shorter end is listed, and can go.
   await cameraAt(1500);
   await shotTools.getByRole("button", { name: "Cut at 0:25.0" }).click();

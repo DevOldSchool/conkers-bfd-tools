@@ -72,6 +72,16 @@ deliver({ from: "main", message: { type: "reply", token: first.token } });
 await outcome;
 assert.equal(await accepted, true);
 
+// A cutscene opens in the main window, at the time and row that were chosen.
+const destination = {
+  space: 4,
+  id: "script:2:3",
+  timeline: { time: 420, row: "track:9" },
+};
+await secondary.studio.mainNavigate(destination);
+const request = posted.at(-1)!;
+assert.equal(request.target, "main");
+
 // A main window that cannot be reached is an error, not a silent wait.
 isDisconnected = true;
 await assert.rejects(secondary.studio.relay("save"), {
@@ -82,7 +92,9 @@ isDisconnected = false;
 // The main window reports an edit that it skipped instead of confirming it.
 windowLabel = "main";
 const results = [true, false];
+const visited: object[] = [];
 const main = createStudio({
+  navigate: async (target: object) => visited.push(target),
   session: { assert() {}, undo: [], redo: [] },
   edit: async () => results.shift(),
 });
@@ -99,6 +111,14 @@ for (const token of ["applied", "skipped"]) {
   assert.equal(reply.message.token, token);
   assert.equal(!!reply.message.error, token === "skipped");
 }
+
+deliver({ from: "view-1", message: request.message });
+await settle();
+assert.deepEqual(
+  JSON.parse(JSON.stringify(visited)),
+  [destination],
+  "Nothing of the request may be lost",
+);
 
 // Requests to a secondary window return its value.
 posted.length = 0;

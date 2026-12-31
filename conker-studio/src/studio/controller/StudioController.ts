@@ -80,6 +80,8 @@ export interface NavigationRequest {
   duplicate?: boolean;
   part?: number;
   time?: number;
+  /** Where the timeline of a cutscene goes, and the row to choose. */
+  timeline?: { time: number; row?: string };
   nativeEvent?: string;
   restore?: Tab;
   history?: boolean;

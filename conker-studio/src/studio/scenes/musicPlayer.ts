@@ -11,12 +11,7 @@ import {
   type CutsceneEvent,
 } from "./cutscene.ts";
 import { AHEAD, LARGEST_GAP, loadClip } from "./cutsceneClips.ts";
-import {
-  readMusic,
-  SEA_SCENE,
-  type Score,
-  type Tune,
-} from "./cutsceneMusic.ts";
+import { readMusic, type Score, type Tune } from "./cutsceneMusic.ts";
 import { spokenParts, streamLength, streamsOf } from "./cutsceneSpeech.ts";
 
 interface Sounding {
@@ -28,10 +23,18 @@ interface Sounding {
 /** Ticks that music takes to fade when the cutscene ends. The game goes on. */
 const FADE_OUT = ticksPerSecond;
 
-let rendered: {
-  key: string;
-  buffers: Map<string, Promise<AudioBuffer | null>>;
-} | null = null;
+interface Rendered {
+  /** What it was rendered with. A camera can change them in some scenes. */
+  levels: Uint8Array[];
+  buffer: Promise<AudioBuffer | null>;
+}
+let rendered: { key: string; tunes: Map<string, Rendered> } | null = null;
+const areSame = (one: Uint8Array[], other: Uint8Array[]) =>
+  one.every(
+    (levels, channel) =>
+      levels.length === other[channel].length &&
+      levels.every((level, at) => level === other[channel][at]),
+  );
 
 /** The open one. Its players share what they render. */
 let current: string | null = null;
@@ -50,32 +53,34 @@ export function createMusicPlayer(
     output: GainNode | null = null,
     closed = false;
   // Speech changes how loud music is, but not what has to be rendered.
-  const isRendered = ({ kind }: CutsceneEvent) =>
-      kind === eventKind.music ||
-      (kind === eventKind.cut && script.scene === SEA_SCENE),
-    id = script.id + contentKey(cutscene, (event) => !isRendered(event));
+  const isMusic = ({ kind }: CutsceneEvent) => kind === eventKind.music,
+    id = script.id + contentKey(cutscene, (event) => !isMusic(event));
   current = id;
   // Only the last cutscene keeps its music, which can take 40 MB.
-  if (rendered?.key !== id) rendered = { key: id, buffers: new Map() };
-  const ready = rendered.buffers;
+  if (rendered?.key !== id) rendered = { key: id, tunes: new Map() };
+  const ready = rendered.tunes;
   function render(tune: Tune) {
     const key = [tune.sequence, tune.marker, tune.from].join(":"),
       row = records.get("sequence:" + tune.sequence)!,
-      seconds = (tune.volume.length + FADE_OUT) / ticksPerSecond;
-    if (!ready.has(key)) {
-      const job = performedAudio(
+      seconds = (tune.volume.length + FADE_OUT) / ticksPerSecond,
+      levels = tune.channels,
+      last = ready.get(key);
+    if (last && areSame(last.levels, levels)) return last.buffer;
+    const isLatest = () => ready.get(key)?.levels === levels,
+      buffer = performedAudio(
         studio.catalog,
         row,
-        { marker: tune.marker, seconds, levels: tune.channels },
+        { marker: tune.marker, seconds, levels },
         readViewerBytes,
-        () => current === id,
+        () => current === id && isLatest(),
       ).then((channels) => channels && makeBuffer(channels, row.rate));
-      ready.set(key, job);
-      // One that was closed too early or failed can be asked for again.
-      const forget = () => ready.delete(key);
-      job.then((buffer) => buffer || forget(), forget);
-    }
-    return ready.get(key)!;
+    ready.set(key, { levels, buffer });
+    // One that was closed too early or failed can be asked for again.
+    const forget = () => {
+      if (isLatest()) ready.delete(key);
+    };
+    buffer.then((sound) => sound || forget(), forget);
+    return buffer;
   }
   function drop(tune: Tune) {
     const { source, gain } = sounding.get(tune)!;

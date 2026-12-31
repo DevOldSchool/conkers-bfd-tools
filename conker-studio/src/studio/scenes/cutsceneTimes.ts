@@ -702,8 +702,8 @@ function findGroups(
   return [...rows.values()].flatMap((row) => {
     const original = ({ stored, time }: OwnEvent) => stored?.at(end) ?? time,
       /** The end of a sound that is cut short by the end of the cutscene. */
-      isHeld = ({ stored, time }: OwnEvent) =>
-        time === end && stored?.at(end) === end && stored.time > end,
+      isHeld = (event: OwnEvent) =>
+        isCutShort(event, end) && event.stored?.at(end) === end,
       /** The end holds none back that the ROM has after it. */
       isPastEnd = (event: OwnEvent) =>
         event.time > end || original(event) > end,
@@ -722,11 +722,17 @@ function findGroups(
             : first,
         );
       }),
+      /** Where the ROM starts a looping sound, it can go back to. */
+      canPassEnd = (event: OwnEvent, after: OwnEvent) =>
+        event.record[0] === LOOP &&
+        original(event) >= end &&
+        isCutShort(after, end),
       beforeNext = row.map((event, i) => {
         const after = row[i + 1],
-          last = after
-            ? after.time - gapAfter(event, after, lists.texts)
-            : Infinity;
+          last =
+            after && !canPassEnd(event, after)
+              ? after.time - gapAfter(event, after, lists.texts)
+              : Infinity;
         return Math.max(event.time, last);
       }),
       latest = row.map(({ time }, i) =>
@@ -1139,13 +1145,26 @@ export function moveEvents(
   by: number,
 ): CutsceneEdit | null {
   const opened = open(stored, edit),
-    { events } = opened;
+    { events, end } = opened,
+    loops = events.flatMap(loopsOf),
+    // They get their length back, or each move would leave less of them.
+    cutShort = loops.filter(([, stop]) => isCutShort(stop, end)),
+    moved = new Set<OwnEvent>();
   for (const { track, position } of places) {
     const event = events[track]?.find((event) => event.position === position);
     if (!event || !(isSoundOrText(event.record) || isOfMouth(event.record)))
       throw Error("This event is no longer there");
     event.time += by;
+    moved.add(event);
   }
+  for (const [start, stop] of cutShort)
+    if (moved.has(start) && moved.has(stop) && start.stored)
+      stop.time = start.time + stop.stored!.time - start.stored.time;
+  // One that started at the end of the cutscene can now be heard in it.
+  keepLoopsClosed(
+    loops.filter(([start]) => moved.has(start)),
+    end,
+  );
   return save(stored, opened, events);
 }
 
@@ -1179,7 +1198,7 @@ export function setLength(
       // One that the project has at a time of its own stays there.
       if (event.stored && event.time === event.stored.at(end))
         event.time = event.stored.at(length);
-    keepLoopsClosed(kept, length);
+    keepLoopsClosed(loopsOf(kept), length);
     if (lists.bindings[track]?.[0] !== trackKind.actor) return kept;
     if (length === storedEnd) {
       // The last one needs nothing to keep its speed here.
@@ -1265,25 +1284,37 @@ export function setLength(
   return save(stored, opened, timed, written);
 }
 
-/**
- * The end of a looping sound follows its start, which can have moved. Without
- * it, the sound would play on.
- */
-function keepLoopsClosed(events: OwnEvent[], length: number) {
-  const open = new Map<number, number>();
+type Loop = [start: OwnEvent, stop: OwnEvent];
+/** The looping sounds of a track that something stops. */
+function loopsOf(events: OwnEvent[]): Loop[] {
+  const open = new Map<number, OwnEvent>(),
+    loops: Loop[] = [];
   for (const event of events.toSorted((a, b) => a.order - b.order)) {
     const [kind, , value, action] = event.record;
     if (kind !== LOOP) continue;
     // Two starts can share an end, which then stops the first.
-    if (action === 0 && !open.has(value)) open.set(value, event.time);
-    const from = open.get(value);
-    if (action !== 1 || from === undefined) continue;
+    if (action === 0 && !open.has(value)) open.set(value, event);
+    const start = open.get(value);
+    if (action !== 1 || !start) continue;
     open.delete(value);
-    event.time =
-      from < length
-        ? Math.min(event.time, length)
-        : Math.max(event.time, event.stored?.time ?? 0, from + 1);
+    loops.push([start, event]);
   }
+  return loops;
+}
+/** Whether something of the ROM ends sooner, with the cutscene. */
+const isCutShort = ({ stored, time }: OwnEvent, end: number) =>
+  time === end && !!stored && stored.time > end;
+
+/**
+ * The end of a looping sound follows its start, which can have moved. Without
+ * it, the sound would play on.
+ */
+function keepLoopsClosed(loops: Loop[], length: number) {
+  for (const [start, stop] of loops)
+    stop.time =
+      start.time < length
+        ? Math.min(stop.time, length)
+        : Math.max(stop.time, stop.stored?.time ?? 0, start.time + 1);
 }
 
 /** Sets the length where the game looks for it first (1501CE54). */

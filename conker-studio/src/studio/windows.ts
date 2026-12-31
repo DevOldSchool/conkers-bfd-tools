@@ -195,6 +195,7 @@ export async function connectViews(studio: StudioController) {
         id: message.id,
         time: message.time,
         part: message.part,
+        timeline: message.timeline,
       });
       return;
     }
@@ -250,8 +251,8 @@ export async function connectViews(studio: StudioController) {
         30000,
         "No reply. Check the main window before retrying.",
       ).then(() => true);
-    studio.mainNavigate = ({ space, id, time, part }) =>
-      post("main", { type: "navigate", space, id, time, part });
+    studio.mainNavigate = ({ space, id, time, part, timeline }) =>
+      post("main", { type: "navigate", space, id, time, part, timeline });
     studio.claimAudio = () => post("main", { type: "play" }).catch(studio.fail);
     await post("main", { type: "join" });
   } else {

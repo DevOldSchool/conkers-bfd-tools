@@ -216,12 +216,19 @@ export function createWorkspaceNavigation(studio: StudioController) {
     duplicate = false,
     part,
     time,
+    timeline,
     nativeEvent,
     restore,
     history: recordHistory = true,
   }: NavigationRequest = {}) {
     if (studio.panel)
-      return studio.mainNavigate({ space: requested, id, time, part });
+      return studio.mainNavigate({
+        space: requested,
+        id,
+        time,
+        part,
+        timeline,
+      });
     if (studio.restoring) return;
     let row = id ? studio.catalog.get(id) : null;
     if (row?.kind === "handler") {
@@ -284,6 +291,14 @@ export function createWorkspaceNavigation(studio: StudioController) {
     )
       targetTab.nativeEvent = nativeEvent;
     if (time != null) targetTab.time = time;
+    if (timeline) {
+      targetTab.cutsceneTime = timeline.time;
+      if (timeline.row)
+        Object.assign(targetTab, {
+          timelineRow: timeline.row,
+          cameraPoint: null,
+        });
+    }
     studio.space = space;
     studio.active[space] = targetTab;
     document.body.dataset.space = String(space);

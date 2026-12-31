@@ -203,6 +203,18 @@ const [loop] = ofKind(LOOP),
   shorter = setLength(stored, move(loop, 100)!, 620)!;
 check(shorter);
 assert.deepEqual(at(ofKind(LOOP, shorter)[0]), [500, 620]);
+// One that starts where the cutscene ends can be moved into it and back.
+const beforeLoop = setLength(stored, undefined, loop.time)!,
+  heard = move(ofKind(LOOP, beforeLoop)[0], -1, beforeLoop)!;
+check(heard);
+assert.deepEqual(at(ofKind(LOOP, heard)[0]), [loop.time - 1, loop.time]);
+assert.deepEqual(move(ofKind(LOOP, heard)[0], 1, heard), beforeLoop);
+assert.equal(ofKind(LOOP, heard)[0].max, loop.time);
+// In two moves, as much of it is left as in one.
+assert.deepEqual(
+  move(ofKind(LOOP, heard)[0], -299, heard),
+  move(ofKind(LOOP, beforeLoop)[0], -300, beforeLoop),
+);
 const endless: CutsceneEdit = {
   kind: "cutscene",
   events: { 0: actor.filter(([kind, , , a]) => kind !== LOOP || a === 0) },
