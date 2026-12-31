@@ -1164,6 +1164,13 @@ try {
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
   assert.deepEqual(await sceneFrame(), left);
+  // Enter asks for a project, and does not also answer the question.
+  const cutsceneLength = page.getByLabel("Length in seconds", { exact: true });
+  await cutsceneLength.fill("30");
+  await cutsceneLength.press("Enter");
+  await page.getByRole("button", { name: "Create project" }).waitFor();
+  await click("Cancel");
+  assert.equal(await cutsceneLength.inputValue(), "26.75");
   // Another cutscene of the scene starts with everything back in its place.
   await openCutscene("script:2:2");
   const alone = await acting(790);
@@ -2968,21 +2975,83 @@ try {
   await click("Restore original script");
   await wait(() => !studio.busy && !studio.edited["program:0"]);
   // A changed cutscene has the same buttons and opens by itself.
-  await page.evaluate(async () => {
-    const { events } = await studio.catalog.cutscene("script:2:3"),
-      list = structuredClone(events[1]);
-    list[1][2] += 60;
-    await studio.edit("Longer", [
-      {
-        target: "script:2:3",
-        value: { kind: "cutscene", events: { 1: list } },
-      },
-    ]);
-    await studio.go("script:2:3");
-  });
-  await page.getByText("The project changes this script.").waitFor();
+  await openCutscene("script:2:3");
+  await click("Properties");
+  const undoLabel = () =>
+      page.evaluate(() => studio.session!.undo.at(-1)!.label),
+    thirdShot = page.getByLabel("Start of shot 3 in seconds", { exact: true });
+  // It cannot pass the cuts beside it, and nothing changes until it fits.
+  await thirdShot.fill("13.33");
+  await thirdShot.press("Enter");
+  await page.getByText("Enter 3.85 to 13.32 seconds, between").waitFor();
+  assert(!(await page.evaluate(() => studio.edited["script:2:3"])));
+  await thirdShot.fill("7");
+  await thirdShot.press("Enter");
+  await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut to camera 0 at 0:07.0");
+  // The preview has it at once, on the same stage.
+  await page.evaluate(() => studio.seekCutscene!(400));
+  await timeline.getByText("Shot 2 of 6").waitFor();
+  assert.equal(await page.evaluate(() => studio.stagedCutscene), "script:2:3");
+  // Its handle drags it. Escape puts it back.
+  const cutHandle = timeline.locator(".timeline-cut").nth(1);
+  async function dragCut(by: number) {
+    const box = (await cutHandle.boundingBox())!,
+      x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by / 2, y);
+    await page.mouse.move(x + by, y);
+  }
+  await dragCut(30);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await wait(() => !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut to camera 0 at 0:07.0");
+  await timeline.getByText("0:07.0 /").waitFor();
+  // A click that slips a little goes to the shot, as anywhere else on it.
+  await page.evaluate(() => studio.seekCutscene!(0));
+  await dragCut(2);
+  await page.mouse.up();
+  await timeline.getByText("Shot 3 of 6").waitFor();
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut to camera 0 at 0:07.0");
+  await dragCut(30);
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Start of shot 3 in seconds"]',
+      )!.valueAsNumber > 7.5,
+  );
+  // Going back also clears a number that was refused, and keeps the focus.
+  await thirdShot.fill("99");
+  await thirdShot.press("Enter");
+  await page
+    .getByRole("button", { name: "Start of shot 3 in seconds: back to" })
+    .click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Start of shot 3 in seconds"]',
+      )!.value === "5.83",
+  );
+  assert.equal(
+    await page.evaluate(() => document.activeElement!.ariaLabel),
+    "Start of shot 3 in seconds",
+  );
+  // A shorter one says what it leaves out, everywhere it has a length.
+  await cutsceneLength.fill("15");
+  await cutsceneLength.press("Enter");
+  await page.getByText(/^\d+ events after the end$/).waitFor();
+  await cutscenes.getByText("Cutscene 3 · 0:15.0").waitFor();
+  assert.equal(await slider.getAttribute("max"), "900");
   await click("Changes");
-  await page.getByText("Changed event list 1").waitFor();
+  await page.getByText("26.75 s → 15 s").click();
+  await timeline.getByText("0:15.0 / 0:15.0").waitFor();
+  await page.evaluate(() => studio.go("script:2:3"));
+  await page.getByText("The project changes this script.").waitFor();
   await click("Try it in the game");
   await started(3);
   await page.getByText(/straight to this cutscene in .* · Scene 2\b/).waitFor();

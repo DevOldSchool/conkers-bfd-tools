@@ -1,3 +1,4 @@
+import { editedCutscene, loadCutsceneLists } from "./cutsceneEdit.ts";
 import {
   draggedScale,
   pickupRadius,
@@ -6,7 +7,7 @@ import {
   collisionSurface,
 } from "./collision.ts";
 import type { StudioController } from "../controller/StudioController.ts";
-import type { Tab, Asset, Part } from "../types.ts";
+import type { Tab, Asset, CutsceneEdit, Part } from "../types.ts";
 import type { ViewerModel } from "../../viewer/viewerTypes.ts";
 import { scrollTile, spin, loadSequences } from "./scenery-motion.ts";
 import { sequenceFrame, deformation } from "./liquids.ts";
@@ -92,9 +93,9 @@ interface SurfaceUse {
   stamp: string;
 }
 
-/** Whether two frames show the same cutscene with the same speech. */
+/** Whether two frames show the same cutscene with the same edits. */
 const isSamePlay = (a: CutsceneFrame | null, b: CutsceneFrame | null) =>
-  a?.cutscene === b?.cutscene && a?.edits === b?.edits;
+  a?.id === b?.id && a?.edits === b?.edits;
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
@@ -425,8 +426,12 @@ export function createSceneRenderer(
     const before = await changesBefore(
       studio.catalog,
       studio.catalog.get(id),
-      async ({ file }) =>
-        JSON.parse(new TextDecoder().decode(await readViewerBytes(file))),
+      async (script) =>
+        editedCutscene(
+          script,
+          await loadCutsceneLists(script, readViewerBytes),
+          studio.edited[script.id] as CutsceneEdit | undefined,
+        ),
     ).catch((error) => {
       console.warn("Earlier events unavailable", id, error);
       return new Map<number, ObjectChange>();

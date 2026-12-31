@@ -12,7 +12,9 @@ import {
   command,
   eventKind,
   lookMode,
+  readCutscene,
   trackKind,
+  type Cutscene,
   type StoredBinding,
   type StoredCutscene,
   type StoredKey,
@@ -37,12 +39,13 @@ const MAX_LISTS = 30;
 const MAX_POINTS = 256;
 /** The longest text in the game. No longer one was tried. */
 const MAX_TEXT = 706;
-const LAST_TICK = 0x7fff;
+export const LAST_TICK = 0x7fff;
 /** The records that start each list of events. */
 const headerKinds = [0, -1, -2, -3];
+export const HEADERS = headerKinds.length;
 const END = 1;
-const LENGTH = 2;
-const NO_LENGTH = -9999;
+export const LENGTH = 2;
+export const NO_LENGTH = -9999;
 const LAST_CHANNEL = 14;
 /** The game keeps the place of a look event in a byte, and 255 is none. */
 const LAST_LOOK_RECORD = 254;
@@ -95,6 +98,17 @@ export function withCutsceneEdit(
   return changed;
 }
 
+/** What a list of events starts with, if it also sets the length. */
+export const headersFor = (length: number): CutsceneRecord[] =>
+  headerKinds.map((kind, i) => [
+    kind,
+    0,
+    i === END || i === LENGTH ? length : 0,
+    0,
+    0,
+    0,
+  ]);
+
 /** How long a script runs in 1/60 s, as the game works it out (1501CE54). */
 export function cutsceneLength({ paths, keys, events }: CutsceneLists) {
   const override = events[0]?.[LENGTH]?.[2] ?? NO_LENGTH;
@@ -105,6 +119,75 @@ export function cutsceneLength({ paths, keys, events }: CutsceneLists) {
     longest(events.map((list) => list[END]?.[2])) ||
     longest(keys.map((list) => list.at(-1)?.[0]))
   );
+}
+
+/** When it starts. The last track that says so wins, or else it is at 0. */
+export function cutsceneStart({ events }: CutsceneLists) {
+  let start = 0;
+  for (const list of events) {
+    let time = list[0]?.[2] ?? 0;
+    for (const [kind, delay, value] of list.slice(HEADERS)) {
+      if (kind === eventKind.time && delay === 0) time = value;
+      if (kind === eventKind.command && value === command.start) {
+        start = time;
+        break;
+      }
+      time += delay;
+    }
+  }
+  return start;
+}
+
+/** The cutscene as the project has it. */
+export function editedCutscene(
+  row: Pick<Asset, "length" | "start">,
+  stored: CutsceneLists,
+  edit?: CutsceneEdit,
+): Cutscene {
+  const lists = edit ? withCutsceneEdit(stored, edit) : stored,
+    { bindings, paths, keys, events } = lists;
+  return readCutscene(
+    edit ? { length: cutsceneLength(lists), start: cutsceneStart(lists) } : row,
+    [
+      events.flatMap((list, track) =>
+        list.map((record, position): StoredCutscene[0][number] => [
+          track,
+          position,
+          ...record,
+        ]),
+      ),
+      bindings,
+      paths,
+      keys,
+    ],
+  );
+}
+
+/** How long a cutscene is in the project, without reading what it stores. */
+export const editedLength = (
+  { length }: Pick<Asset, "length">,
+  edit?: { events?: CutsceneEdit["events"] },
+) => {
+  const own = edit?.events?.[0]?.[LENGTH]?.[2] ?? NO_LENGTH;
+  return own === NO_LENGTH ? length : own;
+};
+
+/** The lists that differ from the stored ones, or nothing if none do. */
+export function cutsceneEditOf(
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+): CutsceneEdit | null {
+  const edit: CutsceneEdit = { kind: "cutscene" };
+  for (const field of fields) {
+    const changed = lists[field].flatMap((list, i) =>
+      JSON.stringify(list) === JSON.stringify(stored[field][i])
+        ? []
+        : [[i, list]],
+    );
+    if (changed.length)
+      Object.assign(edit, { [field]: Object.fromEntries(changed) });
+  }
+  return Object.keys(edit).length > 1 ? edit : null;
 }
 
 /** What could stop the game or make it read the wrong thing. */
@@ -145,6 +228,7 @@ function problems(lists: CutsceneLists) {
       last.set(channel, time);
     }
   });
+  const length = cutsceneLength(lists);
   events.forEach((list, track) => {
     if (!list.length) return;
     const name = `Event list ${track}`;
@@ -169,6 +253,15 @@ function problems(lists: CutsceneLists) {
         );
       if (kind === eventKind.subtitle && a === 0)
         check(value in texts, `${name} shows text ${value}, which is missing.`);
+      // A player who skips the cutscene waits for these in vain.
+      if (
+        kind === eventKind.command &&
+        (value === command.nextScript || value === command.changeScene)
+      )
+        check(
+          now <= length,
+          `${name} goes on to another cutscene or scene after the end, so the game can hang.`,
+        );
       // The game writes to the place these name without a check.
       if (
         kind === eventKind.eyes ||
@@ -190,7 +283,7 @@ function problems(lists: CutsceneLists) {
     check(now <= LAST_TICK, `${name} runs past ${LAST_TICK}, the last tick.`);
   });
   check(
-    cutsceneLength(lists) > 0,
+    length > 0,
     "It has no length. Set the end of a track that has a path.",
   );
   return found;

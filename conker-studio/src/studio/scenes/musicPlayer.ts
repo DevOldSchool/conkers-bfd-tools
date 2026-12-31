@@ -3,7 +3,7 @@ import { getAudioContext, makeBuffer } from "../audio/audioBuffers.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import { readViewerBytes } from "../desktopViewer.ts";
 import type { Asset } from "../types.ts";
-import { ticksPerSecond, type Cutscene } from "./cutscene.ts";
+import { contentKey, ticksPerSecond, type Cutscene } from "./cutscene.ts";
 import { AHEAD, LARGEST_GAP, loadClip } from "./cutsceneClips.ts";
 import { readMusic, type Score, type Tune } from "./cutsceneMusic.ts";
 import { spokenParts, streamLength, streamsOf } from "./cutsceneSpeech.ts";
@@ -19,12 +19,12 @@ const FADE_OUT = ticksPerSecond;
 
 /** Edits to speech change how loud music is, but not what has to be rendered. */
 let rendered: {
-  cutscene: Cutscene;
+  key: string;
   buffers: Map<string, Promise<AudioBuffer | null>>;
 } | null = null;
 
 /** The open one. Its players share what they render. */
-let current: Cutscene | null = null;
+let current: string | null = null;
 
 /** Plays the music of a cutscene along with its timeline. */
 export function createMusicPlayer(
@@ -39,10 +39,11 @@ export function createMusicPlayer(
   let tunes: Tune[] = [],
     output: GainNode | null = null,
     closed = false;
-  current = cutscene;
+  // A cut that moves leaves the music as it is.
+  const id = script.id + contentKey(cutscene);
+  current = id;
   // Only the last cutscene keeps its music, which can take 40 MB.
-  if (rendered?.cutscene !== cutscene)
-    rendered = { cutscene, buffers: new Map() };
+  if (rendered?.key !== id) rendered = { key: id, buffers: new Map() };
   const ready = rendered.buffers;
   function render(tune: Tune) {
     const key = [tune.sequence, tune.marker, tune.from].join(":"),
@@ -54,7 +55,7 @@ export function createMusicPlayer(
         row,
         { marker: tune.marker, seconds, levels: tune.channels },
         readViewerBytes,
-        () => current === cutscene,
+        () => current === id,
       ).then((channels) => channels && makeBuffer(channels, row.rate));
       ready.set(key, job);
       // One that was closed too early or failed can be asked for again.

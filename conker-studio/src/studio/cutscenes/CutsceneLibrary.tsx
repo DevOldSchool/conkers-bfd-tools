@@ -3,6 +3,7 @@ import { ExpandableList } from "../../components/ExpandableList/ExpandableList.t
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import { sceneName } from "../catalog.ts";
 import { clock } from "../scenes/cutscene.ts";
+import { editedLength } from "../scenes/cutsceneEdit.ts";
 import { cutsceneName } from "../scripts/referenceNames.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
@@ -33,7 +34,7 @@ export function CutsceneLibrary() {
         {cutsceneName(row) || "Cutscene " + row.native}
         <small>
           {sceneName(row.scene)} · Cutscene {row.native} ·{" "}
-          {clock(row.length - row.start)}
+          {clock(editedLength(row, studio.edited[row.id]) - row.start)}
         </small>
       </span>
     </Button>

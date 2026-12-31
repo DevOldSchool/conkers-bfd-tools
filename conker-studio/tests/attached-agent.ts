@@ -284,6 +284,22 @@ try {
     [picture.space, picture.cutscene, picture.cutsceneTime],
     [4, "script:2:3", 270],
   );
+  // It can go as far as the project's own end.
+  await page.evaluate(async () => {
+    const { events } = await studio.catalog.cutscene("script:2:3"),
+      list = structuredClone(events[0]);
+    list[2][2] = 2000;
+    await studio.edit("Longer", [
+      {
+        target: "script:2:3",
+        value: { kind: "cutscene", events: { 0: list } },
+      },
+    ]);
+  });
+  const longer = { ...(await context()), window: "main", space: 4 };
+  await call("view_focus", { ...longer, id: "script:2:3", time: 9999 });
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneTime), 2000);
+  await page.evaluate(() => studio.edit("undo"));
 
   assert.deepEqual(await page.evaluate(() => studio.issues), []);
   assert.deepEqual(errors, []);

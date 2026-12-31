@@ -19,7 +19,7 @@ const MIN_OUTLINE = 25;
 export interface CutsceneFrame {
   /** Of its scene script. */
   id: string;
-  /** What tells one set of edits to its speech from another. */
+  /** What tells one stage from another. */
   edits: string;
   cutscene: Cutscene;
   time: number;

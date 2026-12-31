@@ -96,6 +96,7 @@
   @include meta.load-css("cutscenes/TimelineTracks");
   @include meta.load-css("cutscenes/CutsceneLinks");
   @include meta.load-css("cutscenes/CutsceneInspector");
+  @include meta.load-css("cutscenes/CutsceneTiming");
 
   @include meta.load-css("pack/Builder");
   @include meta.load-css("pack/BuildTools");

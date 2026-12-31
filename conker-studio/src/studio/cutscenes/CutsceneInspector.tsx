@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
+import { CutsceneEditControls } from "../../components/CutsceneEditControls/CutsceneEditControls.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
-import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { isFocusLost } from "../../components/useRestoredFocus.ts";
-import { clock, isPlaced, shots, trackKind } from "../scenes/cutscene.ts";
+import { clock, isPlaced, trackKind } from "../scenes/cutscene.ts";
 import {
   eventLabel,
   eventsNotShown,
@@ -14,6 +14,7 @@ import { cutsceneName } from "../scripts/referenceNames.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
 import { CutsceneLinks } from "./CutsceneLinks.tsx";
+import { CutsceneTiming } from "./CutsceneTiming.tsx";
 import { timelineOf, useCutscene, type OpenCutscene } from "./loadCutscene.ts";
 import type { TimelineRow } from "./timelineRows.ts";
 
@@ -24,20 +25,14 @@ export function CutsceneInspector() {
 }
 
 function Properties({ script }: { script: Asset }) {
-  const studio = useStudio(),
-    { value: opened, error } = useCutscene(script);
+  const { value: opened, error } = useCutscene(script);
   return (
     <>
       <h4>Cutscene · {script.id}</h4>
       <h2>{cutsceneName(script) || "Cutscene " + script.native}</h2>
       <AssetLink id={"scene:" + script.scene} />
       <AssetLink id={script.id}>Open its commands in Scripts</AssetLink>
-      {studio.edited[script.id] && (
-        <p>
-          The project changes this cutscene. Studio still shows the original
-          one.
-        </p>
-      )}
+      <CutsceneEditControls row={script} />
       {error && <p role="alert">{error}</p>}
       {opened && <Contents script={script} opened={opened} />}
     </>
@@ -90,7 +85,7 @@ function ChosenRow({ row, clear }: { row: TimelineRow; clear: () => void }) {
 function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
   const studio = useStudio(),
     { cutscene } = opened,
-    { start, length, tracks } = cutscene,
+    { tracks } = cutscene,
     row = timelineOf(studio, script, opened).rows.get(
       studio.tab.timelineRow ?? "",
     ),
@@ -104,8 +99,7 @@ function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
   }, [row]);
   return (
     <>
-      <PropertyRow label="Length">{clock(length - start)}</PropertyRow>
-      <PropertyRow label="Shots">{shots(cutscene).length}</PropertyRow>
+      <CutsceneTiming script={script} opened={opened} />
       {row ? (
         <ChosenRow
           key={row.id}
@@ -150,7 +144,7 @@ function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
             <TimeButton
               key={event.track + ":" + event.position}
               time={event.time}
-              text={eventLabel(event, script.texts)}
+              text={eventLabel(event, opened.texts)}
               detail={trackLabel(tracks[event.track], event.track)}
             />
           )}

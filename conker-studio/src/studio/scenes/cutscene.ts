@@ -73,18 +73,43 @@ export const eventKind = {
   attach: 13,
   turn: 17,
 };
-/** Commands of 1502460C that Studio plays. */
+/** Commands of 1502460C that Studio plays or changes. */
 export const command = {
+  fade: 0x01,
   showEveryone: 0x08,
   remove: 0x14,
   animationEvents: 0x15,
   jaw: 0x17,
   showObject: 0x1d,
+  nextScript: 0x1e,
+  nearLimit: 0x25,
   attach: 0x3d,
+  changeScene: 0x44,
+  farLimit: 0x58,
+  fadeAtEnd: 0x59,
   effectsVolume: 0x63,
   facePicture: 0x6f,
+  holdAtEnd: 0x70,
+  start: 0x77,
   speaker: 0x7e,
 };
+/**
+ * What belongs to a shot: the cut, and how near and far its picture reaches.
+ * Nobody on the stage follows it.
+ */
+export const isOfShot = ({ kind, value }: { kind: number; value: number }) =>
+  kind === eventKind.cut ||
+  (kind === eventKind.command &&
+    (value === command.nearLimit || value === command.farLimit));
+/** All that happens in a cutscene apart from its shots, to compare two. */
+export const contentKey = ({ length, start, events }: Cutscene) =>
+  JSON.stringify([
+    length,
+    start,
+    events
+      .filter((event) => !isOfShot(event))
+      .map(({ position, ...event }) => event),
+  ]);
 /** The game's single-player view, in degrees (view_layout, 1501A8A0). */
 const fieldOfView = { x: 60.6, y: 50 };
 export const ticksPerSecond = 60;
@@ -150,7 +175,8 @@ export function readCutscene(
   [stored, bindings, paths, keys]: StoredCutscene,
 ): Cutscene {
   // The game's clock stops at the end, so later events never happen.
-  const events = timed(stored).filter(({ time }) => time <= length);
+  const all = timed(stored),
+    events = all.filter(({ time }) => time <= length);
   const tracks = bindings.map(([kind, subject, target, height], index) => ({
     index,
     kind,
@@ -168,7 +194,7 @@ export function readCutscene(
     {
       time: -Infinity,
       track:
-        changes[0]?.value ??
+        all.find(({ kind }) => kind === eventKind.cut)?.value ??
         Math.max(
           0,
           tracks.findIndex((_, i) => isCamera(i)),

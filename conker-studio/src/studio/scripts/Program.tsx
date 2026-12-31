@@ -3,8 +3,10 @@ import { useStudio } from "../StudioContext.ts";
 import { useResource } from "../useResource.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
+import { CutsceneEditControls } from "../../components/CutsceneEditControls/CutsceneEditControls.tsx";
 import { CutsceneLink } from "../../components/CutsceneLink/CutsceneLink.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { RestoreScriptButton } from "../../components/RestoreScriptButton/RestoreScriptButton.tsx";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { Asset } from "../types.ts";
@@ -20,36 +22,6 @@ import { commands, observedBranches } from "../scenes/logic.ts";
 const views = ["Pseudocode", "Stored commands"] as const;
 
 const hex = (value: number) => "0x" + value.toString(16).toUpperCase();
-
-/** Tries or restores a cutscene that the project changes. */
-function CutsceneEditControls({ row }: { row: Asset }) {
-  const studio = useStudio();
-  return (
-    <>
-      <div className="control-row">
-        {canTest(studio, row) && <TryButtons row={row} />}
-        {studio.edited[row.id] && <RestoreButton row={row} />}
-      </div>
-      {canTest(studio, row) && <TestStatus row={row} />}
-    </>
-  );
-}
-
-function RestoreButton({ row }: { row: Asset }) {
-  const studio = useStudio();
-  return (
-    <Button
-      disabled={studio.busy || studio.readOnly}
-      onClick={() =>
-        studio.edit(`Script ${row.native} · Restore original`, [
-          { target: row.id, value: null },
-        ])
-      }
-    >
-      Restore original script
-    </Button>
-  );
-}
 
 /** Starts and stops editing, and lists what the project changed. */
 function EditControls({ row }: { row: Asset }) {
@@ -87,7 +59,7 @@ function EditControls({ row }: { row: Asset }) {
             Build a mod…
           </Button>
         )}
-        {count > 0 && <RestoreButton row={row} />}
+        {count > 0 && <RestoreScriptButton row={row} />}
       </div>
       {isEditing && (
         <p>

@@ -18,6 +18,7 @@ import {
   type shots,
 } from "../scenes/cutscene.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
+import type { CutTime } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import {
   rulerStep,
@@ -48,6 +49,7 @@ export function TimelineTracks({
   groups,
   shots,
   shot,
+  cutOf,
   chosen,
   tick,
   playing,
@@ -58,12 +60,16 @@ export function TimelineTracks({
   jump,
   scrub,
   grab,
+  dragCut,
+  dropCut,
 }: {
   ref: Ref<TimelineHandle>;
   cutscene: Cutscene;
   groups: TimelineGroup[];
   shots: Shots;
   shot: number;
+  /** The cut that a shot starts with, if it can move. */
+  cutOf: (shot: Shots[number]) => CutTime | undefined;
   /** The ID of a row. */
   chosen: string | null;
   tick: number;
@@ -76,6 +82,9 @@ export function TimelineTracks({
   scrub: (time: number) => void;
   /** The slider was taken hold of. */
   grab: () => void;
+  /** Shows a cut at another time. Null shows it where it was. */
+  dragCut: (cut: CutTime, time: number | null) => void;
+  dropCut: (cut: CutTime, time: number) => void;
 }) {
   const studio = useStudio(),
     { start, length, tracks } = cutscene,
@@ -223,6 +232,23 @@ export function TimelineTracks({
                   <span>{index + 1}</span>
                 </button>
               ))}
+              {shots.map((each, index) => {
+                const cut = cutOf(each);
+                return (
+                  cut && (
+                    <CutHandle
+                      key={index}
+                      cut={cut}
+                      at={each.from}
+                      place={place}
+                      timeAt={(share) => start + share * (length - start)}
+                      jump={jump}
+                      drag={dragCut}
+                      drop={dropCut}
+                    />
+                  )
+                );
+              })}
             </div>
           </div>
         </div>
@@ -241,6 +267,97 @@ export function TimelineTracks({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Pixels that the pointer moves before a cut follows it. */
+const DRAG_START = 3;
+/**
+ * Takes a cut to another time. The side panel has a field for each cut, which
+ * the keyboard reaches.
+ */
+function CutHandle({
+  cut,
+  at,
+  place,
+  timeAt,
+  jump,
+  drag,
+  drop,
+}: {
+  cut: CutTime;
+  at: number;
+  place: Place;
+  /** The time at a part of the lane, from 0 to 1. */
+  timeAt: (share: number) => number;
+  /** Goes to the cut, when it is only clicked. */
+  jump: (time: number) => void;
+  drag: (cut: CutTime, time: number | null) => void;
+  drop: (cut: CutTime, time: number) => void;
+}) {
+  const held = useRef<{ x: number; time: number; isMoved: boolean } | null>(
+    null,
+  );
+  function cancel() {
+    if (!held.current) return;
+    held.current = null;
+    drag(cut, null);
+  }
+  // It goes when the project is busy, also in the middle of a drag.
+  const latest = useRef(cancel);
+  latest.current = cancel;
+  useEffect(() => () => latest.current(), []);
+  useEffect(() => {
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || !held.current) return;
+      event.stopPropagation();
+      cancel();
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  });
+  return (
+    <span
+      className="timeline-cut"
+      aria-hidden="true"
+      title={`Drag to move this cut · ${clock(at)}`}
+      style={{ left: place(at) }}
+      onPointerDown={(event) => {
+        if (event.button) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        held.current = {
+          x: event.clientX,
+          time: cut.time,
+          isMoved: false,
+        };
+      }}
+      onPointerMove={({ clientX, currentTarget }) => {
+        if (!held.current) return;
+        // A click can slip a little.
+        if (Math.abs(clientX - held.current.x) >= DRAG_START)
+          held.current.isMoved = true;
+        if (!held.current.isMoved) return;
+        const { left, width } =
+            currentTarget.parentElement!.getBoundingClientRect(),
+          time = Math.round(
+            timeAt((clientX - left) / width) -
+              timeAt((held.current.x - left) / width) +
+              cut.time,
+          ),
+          next = Math.max(cut.min, Math.min(time, cut.max));
+        if (next === held.current.time) return;
+        held.current.time = next;
+        drag(cut, next);
+      }}
+      onPointerUp={() => {
+        const drag = held.current;
+        held.current = null;
+        if (drag?.isMoved) drop(cut, drag.time);
+        else if (drag) jump(at);
+      }}
+      onPointerCancel={cancel}
+    />
   );
 }
 

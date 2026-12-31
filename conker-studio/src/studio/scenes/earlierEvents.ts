@@ -8,11 +8,9 @@ import {
 import { SCENE_OBJECT } from "../scripts/gameCalls.ts";
 import {
   objectSwitches,
-  readCutscene,
   trackKind,
   trackOf,
   type Cutscene,
-  type StoredCutscene,
 } from "./cutscene.ts";
 import { objectAt, objectRecord } from "./cutsceneActors.ts";
 import type { Vector } from "./cutscenePath.ts";
@@ -157,7 +155,7 @@ function applyCutscene(
 export async function changesBefore(
   catalog: Pick<Catalog, "records" | "program">,
   script: Asset,
-  read: (script: Asset) => Promise<StoredCutscene>,
+  read: (script: Asset) => Promise<Cutscene>,
   followed: string[] = [],
 ): Promise<ObjectChanges> {
   const { records, program } = catalog,
@@ -184,7 +182,7 @@ export async function changesBefore(
       left = await changesBefore(catalog, one, read, [...followed, script.id]);
     applyCutscene(
       left,
-      readCutscene(one, await read(one)),
+      await read(one),
       all.filter((row) => row.scene === scene),
     );
     return left;

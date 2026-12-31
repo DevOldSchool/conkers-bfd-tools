@@ -15,6 +15,8 @@ import type { OpenCutscene } from "./loadCutscene.ts";
  * the picture catches up with the sound.
  */
 const LONGEST_STEP = 1000;
+/** Milliseconds after which the timeline says that sound is loading. */
+const SLOW_LOAD = 300;
 
 /** Everything that a cutscene lets you hear. */
 function createSound(
@@ -67,7 +69,7 @@ export function useCutscenePlayback(script: Asset, opened: OpenCutscene) {
     frame = useRef(0),
     [, redraw] = useReducer((count: number) => count + 1, 0);
   // The tab holds the time, because going back restores it.
-  const time = tab.cutsceneTime ?? cutscene.start;
+  const time = Math.min(tab.cutsceneTime ?? cutscene.start, cutscene.length);
   function seek(next: number) {
     tab.cutsceneTime = next;
     redraw();
@@ -99,13 +101,17 @@ export function useCutscenePlayback(script: Asset, opened: OpenCutscene) {
     const player = createSound(studio, opened, script);
     let open = true;
     sound.current = player;
+    // Most edits leave nothing to load, and then the message would only flash.
+    const slow = setTimeout(() => setReady(false), SLOW_LOAD);
     player.load().then((failed) => {
       if (!open) return;
+      clearTimeout(slow);
       setSilent(failed);
       setReady(true);
     });
     return () => {
       open = false;
+      clearTimeout(slow);
       player.close();
       sound.current = null;
     };

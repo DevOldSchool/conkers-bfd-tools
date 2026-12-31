@@ -141,7 +141,9 @@ export function timelineRows(
   function marksOf(
     entries: (TimelineEntry & { event?: CutsceneEvent })[],
   ): TimelineMark[] {
-    return [...Map.groupBy(entries, ({ time }) => inside(time))]
+    // What is stored after the end never happens. The lists of a row have it.
+    const reached = entries.filter(({ time }) => time <= length);
+    return [...Map.groupBy(reached, ({ time }) => inside(time))]
       .sort(([a], [b]) => a - b)
       .map(([time, all]) => {
         const texts = all.map(({ text }) => text),

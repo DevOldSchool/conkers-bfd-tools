@@ -1,4 +1,5 @@
-import type { Change } from "./types.ts";
+import { cutsceneLength, withCutsceneEdit } from "./scenes/cutsceneEdit.ts";
+import type { Asset, Change, CutsceneEdit } from "./types.ts";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import {
   cutsceneSpace,
@@ -58,6 +59,12 @@ async function waitForStage(studio: StudioController) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
+/** When a cutscene ends in the project. */
+async function endOf({ catalog, edited }: StudioController, row: Asset) {
+  const edit = edited[row.id] as CutsceneEdit | undefined;
+  if (!edit) return row.length;
+  return cutsceneLength(withCutsceneEdit(await catalog.cutscene(row.id), edit));
+}
 export async function viewAction(
   studio: StudioController,
   request: Omit<WindowActionRequest, "window"> & { window?: string },
@@ -74,11 +81,11 @@ export async function viewAction(
     if (!studio.space) modelViewer().frame();
     if (studio.space === sceneSpace) await studio.frameScene?.();
     if (studio.space === cutsceneSpace) {
-      const { start, length } = studio.catalog.get(id!);
+      const length = await endOf(studio, row);
       studio.set({
         cutsceneView: "Camera",
         ...(request.time != null && {
-          cutsceneTime: Math.max(start, Math.min(request.time, length)),
+          cutsceneTime: Math.max(row.start, Math.min(request.time, length)),
         }),
       });
     }
@@ -105,6 +112,7 @@ export async function viewAction(
       frame: view.frame,
       layer: view.hd ? (studio.projectLayer ? "Project" : "HD") : "Original",
     });
+  const shown = studio.catalog.get(studio.tab.id);
   if (showsScene)
     Object.assign(result, {
       previewModel: studio.tab.previewModel,
@@ -112,9 +120,10 @@ export async function viewAction(
       ...(isInCamera(studio.tab)
         ? {
             cutscene: studio.tab.id,
-            cutsceneTime: Math.floor(
-              studio.tab.cutsceneTime ??
-                studio.catalog.get(studio.tab.id).start,
+            // The project can have made it shorter since.
+            cutsceneTime: Math.min(
+              Math.floor(studio.tab.cutsceneTime ?? shown.start),
+              await endOf(studio, shown),
             ),
           }
         : {

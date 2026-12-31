@@ -16,10 +16,12 @@ import {
   ticksPerSecond,
 } from "../scenes/cutscene.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
+import type { CutTime } from "../scenes/cutsceneTimes.ts";
 import { bubbleAt } from "../scenes/cutsceneSubtitles.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
+import { changeCut, cutOf } from "./editTimes.ts";
 import { timelineOf, type OpenCutscene } from "./loadCutscene.ts";
 import { TimelineTracks, type TimelineHandle } from "./TimelineTracks.tsx";
 import type { TimelineMark } from "./timelineRows.ts";
@@ -46,7 +48,18 @@ export function CutsceneTimeline({
     tick = Math.floor(playback.time),
     { edits, groups, rows } = timelineOf(studio, script, opened),
     chosen = rows.get(tab.timelineRow ?? ""),
-    [note, setNote] = useState<TimelineMark | null>(null);
+    [note, setNote] = useState<TimelineMark | null>(null),
+    /** A cut that is dragged, or that the project does not have yet. */
+    [moved, setMoved] = useState<{ cut: CutTime; time: number } | null>(null);
+  // Only what follows the cuts sees the move, so that the stage stays.
+  const shown = moved
+    ? {
+        ...cutscene,
+        cuts: cutscene.cuts.map((each) =>
+          each.time === moved.cut.time ? { ...each, time: moved.time } : each,
+        ),
+      }
+    : cutscene;
   // Close enough to tell one tick from the next.
   const mostZoom = Math.max(1, (length - start) / ticksPerSecond),
     zoom = Math.max(1, Math.min(tab.zoom, mostZoom));
@@ -60,14 +73,24 @@ export function CutsceneTimeline({
         edits,
         cutscene,
         time: tick,
-        live: liveCamera(cutscene, tick),
+        live: liveCamera(shown, tick),
         through,
         subtitles: bubbles,
         chosen: chosen?.tracks ?? [],
         chosenSubtitle: chosen?.subtitle ?? null,
       }),
-    [cutscene, edits, tick, through, bubbles, chosen],
+    [cutscene, edits, tick, through, bubbles, chosen, moved],
   );
+  useEffect(() => setMoved(null), [opened]);
+  async function dropCut(cut: CutTime, time: number) {
+    if (time === cut.time) return setMoved(null);
+    let isMoved = false;
+    try {
+      isMoved = await changeCut(studio, script, opened, cut, time);
+    } finally {
+      if (!isMoved) setMoved(null);
+    }
+  }
   const latest = useRef(jump);
   latest.current = jump;
   useEffect(() => {
@@ -91,7 +114,7 @@ export function CutsceneTimeline({
     setZoom = (next: number) =>
       studio.set({ zoom: Math.max(1, Math.min(next, mostZoom)) });
 
-  const list = shots(cutscene),
+  const list = shots(shown),
     shot = list.findLastIndex(({ from }) => from <= tick);
   return (
     <section className="cutscene-timeline" aria-label="Cutscene">
@@ -154,6 +177,13 @@ export function CutsceneTimeline({
         groups={groups}
         shots={list}
         shot={shot}
+        cutOf={({ track, from }) =>
+          studio.readOnly || studio.busy
+            ? undefined
+            : moved?.time === from
+              ? moved.cut
+              : cutOf(opened.times, { track, from })
+        }
         chosen={chosen?.id ?? null}
         tick={tick}
         playing={playing}
@@ -167,6 +197,12 @@ export function CutsceneTimeline({
           playback.seek(time);
         }}
         grab={playback.pause}
+        dragCut={(cut, time) => {
+          setMoved(time === null ? null : { cut, time });
+          playback.pause();
+          playback.seek(time ?? cut.time);
+        }}
+        dropCut={(cut, time) => studio.run(() => dropCut(cut, time))}
       />
       {/* Through the camera, the picture has the game's own bubbles. */}
       {!through && (

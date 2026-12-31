@@ -334,7 +334,9 @@ const catalog = {
   ];
 const before = async (id: string) =>
   Object.fromEntries(
-    await changesBefore(catalog, records.get(id)!, async () => switching),
+    await changesBefore(catalog, records.get(id)!, async (row) =>
+      readCutscene(row, switching),
+    ),
   );
 const endsAt = (x: number) => ({
   position: [x, 0, 0],

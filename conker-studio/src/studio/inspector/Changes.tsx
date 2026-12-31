@@ -4,11 +4,11 @@ import { HistoryButtons } from "./HistoryButtons.tsx";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
-import type { Asset, CutsceneEdit, Edit, Change } from "../types.ts";
+import type { Asset, Edit, Change } from "../types.ts";
 import { scriptProfile } from "../project.ts";
-import { changedLists } from "../scenes/cutsceneEdit.ts";
 import { isScript, isScriptEdit } from "../scripts/scriptPatch.ts";
 import { ProjectReviews } from "./ProjectReviews.tsx";
+import { CutsceneEdits } from "./CutsceneEdits.tsx";
 import { ScriptEdits } from "./ScriptEdits.tsx";
 
 function History() {
@@ -33,8 +33,7 @@ export function Changes() {
   ];
   function describeEdit(edit: Edit | undefined, isScriptRow: boolean) {
     if (!edit && isScriptRow) return "Original script";
-    if (edit?.kind === "cutscene")
-      return "Changed " + changedLists(edit as CutsceneEdit).join(", ");
+    if (edit?.kind === "cutscene") return "Changed cutscene";
     if (edit?.kind === "script")
       return (
         edit.values.length +
@@ -142,6 +141,9 @@ export function Changes() {
             </PropertyRow>
             {now?.kind === "script" && (
               <ScriptEdits row={row as Asset} edit={now} />
+            )}
+            {now?.kind === "cutscene" && (
+              <CutsceneEdits row={row as Asset} edit={now} />
             )}
             <small>
               {uses} {uses === 1 ? "record uses" : "records use"} this

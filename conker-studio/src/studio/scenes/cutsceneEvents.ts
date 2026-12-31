@@ -8,8 +8,6 @@ import {
   type CutsceneTrack,
 } from "./cutscene.ts";
 
-/** The command that says how far in the cutscene starts. */
-const START = 0x77;
 /** Styles of a text without a bubble, which are not drawn yet. */
 const CAPTIONS = [17, 18, 21];
 
@@ -54,7 +52,7 @@ const kinds: Record<number, Label> = {
     ][value],
 };
 const commands: Record<number, Label> = {
-  0x01: ({ arguments: [end] }) => (end ? "End of fade" : "Fade"),
+  [command.fade]: ({ arguments: [end] }) => (end ? "End of fade" : "Fade"),
   [command.showEveryone]: ({ arguments: [end] }) =>
     end ? "Hide other characters" : "Show other characters",
   [command.animationEvents]: ({ arguments: [off] }) =>
@@ -70,10 +68,11 @@ const commands: Record<number, Label> = {
   [command.showObject]: ({ arguments: [on] }) =>
     on ? "Show object" : "Hide object",
   [command.effectsVolume]: () => "Volume of sound effects",
-  0x1e: ({ arguments: [slot] }) => `Continue with script ${slot}`,
-  0x25: () => "Near view limit",
-  0x44: () => "Change scene",
-  0x58: () => "Far view limit",
+  [command.nextScript]: ({ arguments: [slot] }) =>
+    `Continue with script ${slot}`,
+  [command.nearLimit]: () => "Near view limit",
+  [command.changeScene]: () => "Change scene",
+  [command.farLimit]: () => "Far view limit",
   // The other uses of this command have nothing to do with text.
   0x65: ({ arguments: [action, style, index] }, texts) => {
     if (!CAPTIONS.includes(style)) return;
@@ -128,7 +127,7 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
       return false;
     if (kind === eventKind.command) {
       if (
-        value === START ||
+        value === command.start ||
         value === command.showEveryone ||
         value === command.effectsVolume
       )

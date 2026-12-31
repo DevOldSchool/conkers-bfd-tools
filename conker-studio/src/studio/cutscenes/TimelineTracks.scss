@@ -208,6 +208,30 @@ $row: 24px;
   }
 }
 
+.timeline-cut {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 100%;
+  margin-left: -4.5px;
+  cursor: ew-resize;
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 3px 3px;
+    border-radius: 2px;
+    background: var(--second);
+  }
+
+  &:hover::after,
+  &:active::after {
+    inset: 0 3px;
+    background: var(--accent);
+  }
+}
+
 .timeline-bar {
   position: absolute;
   inset-block: 3px;

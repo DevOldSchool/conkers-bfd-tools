@@ -11,6 +11,7 @@ import { isCutscene, sceneName } from "../catalog.ts";
 import { triggerKindName } from "./triggerKinds.ts";
 import { addedLater, isCharacter } from "./characters.ts";
 import { clock } from "./cutscene.ts";
+import { editedLength } from "./cutsceneEdit.ts";
 import { openCutscene } from "../cutscenes/openCutscene.ts";
 import { cutsceneName } from "../scripts/referenceNames.ts";
 import { sceneRecords, sceneScripts, offAtStart } from "./sceneRecords.ts";
@@ -192,7 +193,8 @@ export function SceneObjectTree() {
               <span>
                 {cutsceneName(row) || "Cutscene " + row.native}
                 <small>
-                  {row.id} · {clock(row.length - row.start)}
+                  {row.id} ·{" "}
+                  {clock(editedLength(row, studio.edited[row.id]) - row.start)}
                 </small>
               </span>
             </Button>
