@@ -46,6 +46,8 @@ export interface EventDrag {
   /** Whether the project has it at its new time. */
   drop: (what: Moving, time: number) => Promise<boolean>;
 }
+/** The time stays if it already is where it has to be. */
+type ChooseRow = (id: string | null, isThere?: boolean) => void;
 export interface TimelineHandle {
   /** Zooms around the current time, or the middle if that is out of view. */
   zoomTo: (zoom: number) => void;
@@ -59,6 +61,8 @@ export function TimelineTracks({
   shots,
   shot,
   cutOf,
+  isLengthEdited,
+  isCutEdited,
   chosen,
   tick,
   playing,
@@ -80,13 +84,16 @@ export function TimelineTracks({
   shot: number;
   /** The cut that a shot starts with, if it can move. */
   cutOf: (shot: Shots[number]) => CutTime | undefined;
+  isLengthEdited: boolean;
+  /** Whether the project moved the cut that a shot starts with. */
+  isCutEdited: (shot: Shots[number]) => boolean;
   /** The ID of a row. */
   chosen: string | null;
   tick: number;
   playing: boolean;
   zoom: number;
   setZoom: (zoom: number) => void;
-  choose: (id: string | null) => void;
+  choose: ChooseRow;
   goTo: (mark: TimelineMark) => void;
   jump: (time: number) => void;
   scrub: (time: number) => void;
@@ -209,6 +216,7 @@ export function TimelineTracks({
         <div className="timeline-head">
           <div className="timeline-row">
             <div className="timeline-name" ref={corner}>
+              {isLengthEdited && <EditedMark />}
               <small>Time</small>
             </div>
             <div className="timeline-lane timeline-ruler">
@@ -233,28 +241,33 @@ export function TimelineTracks({
           </div>
           <div className="timeline-row">
             <div className="timeline-name">
+              {shots.some(isCutEdited) && <EditedMark />}
               <small>Shots</small>
             </div>
             <div className="timeline-lane" role="group" aria-label="Shots">
-              {shots.map(({ track, from, to }, index) => (
-                <button
-                  key={from}
-                  type="button"
-                  className="timeline-shot"
-                  // Previous shot and Next shot reach these from the keyboard.
-                  tabIndex={-1}
-                  aria-current={index === shot}
-                  aria-label={`Shot ${index + 1}`}
-                  title={`Shot ${index + 1} · ${trackLabel(tracks[track], track)} · ${clock(from)}`}
-                  style={{
-                    left: place(from),
-                    width: `calc(${place(to)} - ${place(from)})`,
-                  }}
-                  onClick={() => jump(from)}
-                >
-                  <span>{index + 1}</span>
-                </button>
-              ))}
+              {shots.map((each, index) => {
+                const { track, from, to } = each,
+                  edited = isCutEdited(each) ? " · Edited" : "";
+                return (
+                  <button
+                    key={from}
+                    type="button"
+                    className={"timeline-shot" + (edited && " edited")}
+                    // Previous shot and Next shot reach these from the keyboard.
+                    tabIndex={-1}
+                    aria-current={index === shot}
+                    aria-label={`Shot ${index + 1}${edited}`}
+                    title={`Shot ${index + 1} · ${trackLabel(tracks[track], track)} · ${clock(from)}${edited}`}
+                    style={{
+                      left: place(from),
+                      width: `calc(${place(to)} - ${place(from)})`,
+                    }}
+                    onClick={() => jump(from)}
+                  >
+                    <span>{index + 1}</span>
+                  </button>
+                );
+              })}
               {shots.map((each, index) => {
                 const cut = cutOf(each);
                 return (
@@ -294,6 +307,18 @@ export function TimelineTracks({
     </div>
   );
 }
+
+/** Marks what the project changes, by its shape as well as its color. */
+const EditedMark = () => (
+  <span
+    className="timeline-edited"
+    role="img"
+    aria-label="Edited"
+    title="Edited in this project"
+  >
+    <Icon name="Pencil" />
+  </span>
+);
 
 /** Takes a cut to another time. */
 function CutHandle({
@@ -403,7 +428,7 @@ const Groups = memo(function Groups({
   place: Place;
   timeAt: (share: number) => number;
   drag: EventDrag | null;
-  choose: (id: string | null) => void;
+  choose: ChooseRow;
   goTo: (mark: TimelineMark) => void;
   now: { current: number };
   isPlaying: { current: boolean };
@@ -518,6 +543,9 @@ const Groups = memo(function Groups({
                 <span>
                   {title} · {rows.length}
                 </span>
+                {isClosed && rows.some(({ isEdited }) => isEdited) && (
+                  <EditedMark />
+                )}
               </button>
             </div>
             {!isClosed &&
@@ -561,10 +589,10 @@ const Row = memo(function Row({
   place: Place;
   timeAt: (share: number) => number;
   drag: EventDrag | null;
-  choose: (id: string | null) => void;
+  choose: ChooseRow;
   goTo: (mark: TimelineMark) => void;
 }) {
-  const { id, name, detail, bars, marks } = row,
+  const { id, name, detail, isEdited, bars, marks } = row,
     /** What is dragged, or what the project does not have there yet. */
     [moved, setMoved] = useState<{ what: Moving; by: number } | null>(null),
     { hold, skipClick } = useTimeDrag<Moving>(
@@ -576,7 +604,7 @@ const Row = memo(function Row({
           drag?.follow(time ?? what.time);
         },
         async drop(what, time) {
-          choose(id);
+          choose(id, true);
           if (time === what.time || !(await drag!.drop(what, time)))
             setMoved(null);
         },
@@ -605,6 +633,7 @@ const Row = memo(function Row({
         ].join("\n")}
         onClick={() => choose(isChosen ? null : id)}
       >
+        {isEdited && <EditedMark />}
         <span>{name}</span>
         {detail && <small>{detail}</small>}
       </button>
@@ -646,7 +675,7 @@ const Row = memo(function Row({
             {...handles(mark.moves)}
             onClick={(event) => {
               event.stopPropagation();
-              choose(id);
+              choose(id, true);
               goTo(mark);
             }}
           />

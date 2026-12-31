@@ -6,6 +6,7 @@ import { eventKind } from "../scenes/cutscene.ts";
 import {
   readBubbles,
   subtitleAction,
+  timeToRead,
   type Bubble,
   type BubbleShape,
 } from "../scenes/cutsceneSubtitles.ts";
@@ -55,6 +56,13 @@ export function SubtitleEditor({
   useRestoredFocus(shapeField, isLocked);
   const change = (next: Partial<typeof text>) =>
     changeText(studio, script, opened, index, writeText({ ...text, ...next }));
+
+  /** Its words are not changed out of sight. */
+  function show(page: number) {
+    const now = Math.floor(studio.tab.cutsceneTime ?? cutscene.start),
+      time = timeToRead(bubble, now, page);
+    if (time !== now) studio.seekCutscene?.(time);
+  }
 
   /** What each event after the first does, in the order they come. */
   const isTurn = ({ record }: (typeof others)[number]) =>
@@ -112,6 +120,7 @@ export function SubtitleEditor({
               value={page}
               original={original.pages[i]}
               problem={(value) => pageProblem(value, i)}
+              onFocus={() => show(i)}
               onCommit={(value) => change({ pages: text.pages.with(i, value) })}
             />
           </div>

@@ -17,7 +17,9 @@ export function CutsceneLibrary() {
   const all = findCutscenes(studio.catalog, ""),
     scenes = [...new Set(all.map(({ scene }) => scene))].sort((a, b) => a - b),
     rows = findCutscenes(studio.catalog, tab.query).filter(
-      ({ scene }) => !tab.category || scene === Number(tab.category),
+      ({ id, scene }) =>
+        (!tab.category || scene === Number(tab.category)) &&
+        (!tab.status || studio.edited[id]),
     );
   const selected = studio.row,
     isSelectionHidden =
@@ -35,6 +37,7 @@ export function CutsceneLibrary() {
         <small>
           {sceneName(row.scene)} · Cutscene {row.native} ·{" "}
           {clock(editedLength(row, studio.edited[row.id]) - row.start)}
+          {studio.edited[row.id] && " · Edited"}
         </small>
       </span>
     </Button>
@@ -61,6 +64,16 @@ export function CutsceneLibrary() {
             {sceneName(scene)}
           </option>
         ))}
+      </select>
+      <select
+        aria-label="Which cutscenes"
+        value={tab.status || ""}
+        onChange={(event) =>
+          studio.set({ status: event.target.value, scroll: 0 })
+        }
+      >
+        <option value="">Edited or not</option>
+        <option value="Edited">Edited in this project</option>
       </select>
       <small>{rows.length.toLocaleString()} results</small>
       {isSelectionHidden && (

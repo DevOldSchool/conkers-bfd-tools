@@ -1,3 +1,14 @@
+.camera-path {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+
+  > .studio-button {
+    align-self: flex-start;
+  }
+}
+
 .camera-points {
   display: flex;
   flex-wrap: wrap;

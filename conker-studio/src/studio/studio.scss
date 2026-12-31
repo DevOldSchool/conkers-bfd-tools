@@ -93,6 +93,7 @@
 .studio-ui {
   @include meta.load-css("scenes/SceneWorkspace");
   @include meta.load-css("cutscenes/CutsceneTimeline");
+  @include meta.load-css("cutscenes/TimelineSplitter");
   @include meta.load-css("cutscenes/TimelineTracks");
   @include meta.load-css("cutscenes/CutsceneLinks");
   @include meta.load-css("cutscenes/CutsceneInspector");

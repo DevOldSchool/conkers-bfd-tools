@@ -1181,6 +1181,27 @@ try {
   await page.getByText("Not saved. Leave the field again").waitFor();
   assert.equal(await newWords.inputValue(), "hello");
   await page.evaluate(() => studio.set({ timelineRow: null }));
+  // The edge of the timeline shares out the room, and always leaves a picture.
+  const timelineEdge = page.getByRole("separator", { name: "Timeline height" }),
+    heights = async () =>
+      Promise.all(
+        [page.locator("canvas.scene-viewport"), timeline].map(
+          async (part) => (await part.boundingBox())!.height,
+        ),
+      ),
+    [pictureRoom, timelineRoom] = await heights();
+  await timelineEdge.press("ArrowDown");
+  const [morePicture, lessTimeline] = await heights();
+  assert(Math.abs(morePicture - pictureRoom - 16) < 1);
+  assert(Math.abs(timelineRoom - lessTimeline - 16) < 1);
+  const grip = (await timelineEdge.boundingBox())!;
+  await page.mouse.move(grip.x + 100, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 100, 0, { steps: 3 });
+  await page.mouse.up();
+  assert.equal((await heights())[0], 140);
+  await timelineEdge.dblclick();
+  assert.deepEqual(await heights(), [pictureRoom, timelineRoom]);
   // Another cutscene of the scene starts with everything back in its place.
   await openCutscene("script:2:2");
   const alone = await acting(790);
@@ -3058,8 +3079,15 @@ try {
         .locator(".timeline-row:not(.timeline-group)")
         .nth(index),
     firstPage = page.getByLabel("Text of page 1", { exact: true }),
+    editedRows = () =>
+      timeline
+        .locator(".timeline-row:has(.timeline-edited) .timeline-name")
+        .allTextContents(),
     yeah = lane("Subtitles", 1);
   await yeah.locator(".timeline-name").click();
+  // It can be read at once, and its field stays where it is after an edit.
+  await timeline.getByText("0:25.4 /").waitFor();
+  const fieldAt = (await firstPage.boundingBox())!.y;
   await firstPage.fill("yeah*");
   await firstPage.blur();
   await page.getByText("The game has no letter “*”.").waitFor();
@@ -3072,7 +3100,30 @@ try {
   await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
   assert.equal(await undoLabel(), "Cutscene 3 · Subtitle text 1");
   await yeah.getByText("oh yes").waitFor();
+  assert.deepEqual(await editedRows(), ["oh yes"]);
+  await cutscenes.getByText("Cutscene 3 · 0:26.7 · Edited").waitFor();
+  await page.getByLabel("Which cutscenes").selectOption("Edited");
+  await cutscenes.getByText("1 results").waitFor();
+  await page.getByLabel("Which cutscenes").selectOption("");
   await yeah.locator(".timeline-name").click();
+  await page.getByRole("button", { name: "Try it in the game" }).waitFor();
+  assert.equal((await firstPage.boundingBox())!.y, fieldAt);
+  // The buttons stay in view and cover no field that gets the focus.
+  await page.getByLabel("Start of shot 6 in seconds").focus();
+  const covers = await page.evaluate(() => {
+    const field = document.activeElement!.getBoundingClientRect(),
+      buttons = document
+        .querySelector(".cutscene-try")!
+        .getBoundingClientRect();
+    return field.bottom > buttons.top;
+  });
+  assert(!covers);
+  // Only the words of a page go to its time.
+  await page.evaluate(() => studio.seekCutscene!(0));
+  await page.getByLabel("Page 1, in seconds", { exact: true }).focus();
+  assert.equal(await slider.inputValue(), "0");
+  await firstPage.focus();
+  await timeline.getByText("0:25.4 /").waitFor();
   assert.equal(await page.evaluate(() => studio.stagedCutscene), "script:2:3");
   // Its bar moves all of it, and Escape puts it back.
   async function dragBar(row: typeof yeah, by: number) {
@@ -3146,7 +3197,9 @@ try {
   // A camera's points have numbers that choose them, and fields and handles.
   await (async () => {
     await lane("Cameras", 0).locator(".timeline-name").click();
-    await click("Outside");
+    await click("Camera");
+    await click("Show the path");
+    await wait(() => studio.tab.cutsceneView === "Outside");
     await page.getByRole("button", { name: "Point 5", exact: true }).click();
     await timeline.getByText("0:13.3 /").waitFor();
     const pointFields = page.getByLabel(/^Point \d [XYZ]$/),

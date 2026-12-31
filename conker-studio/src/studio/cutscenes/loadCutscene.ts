@@ -23,6 +23,7 @@ import { useStudio } from "../StudioContext.ts";
 import type { Asset, CutsceneEdit, Project } from "../types.ts";
 import { useResource } from "../useResource.ts";
 import {
+  markEdited,
   timelineRows,
   type TimelineGroup,
   type TimelineRow,
@@ -153,13 +154,31 @@ export function timelineOf(
           (stream) => studio.edited["stream:" + stream]?.trim,
         ),
       ) + stageKey(studio, script, opened),
-    groups = timelineRows(
-      studio.catalog,
-      { ...script, texts: opened.texts },
-      opened,
-      bubbles,
-      studio.edited,
-    ),
+    rowsOf = (
+      parts: Parameters<typeof timelineRows>[2],
+      texts: string[],
+      bubbles: Bubble[],
+    ) =>
+      timelineRows(
+        studio.catalog,
+        { ...script, texts },
+        parts,
+        bubbles,
+        studio.edited,
+      ),
+    now = rowsOf(opened, opened.texts, bubbles),
+    { edit, original, stored, scores } = opened,
+    groups = edit
+      ? markEdited(
+          now,
+          rowsOf(
+            { cutscene: original, scores, times: cutsceneTimes(stored) },
+            stored.texts,
+            readBubbles(original, stored.texts),
+          ),
+          edit,
+        )
+      : now,
     timeline = {
       project,
       edits,

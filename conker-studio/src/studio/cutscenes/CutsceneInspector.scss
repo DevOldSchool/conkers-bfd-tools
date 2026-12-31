@@ -32,3 +32,32 @@
     margin: 0;
   }
 }
+
+.cutscene-try {
+  // It takes the edges of the panel, so that nothing shows around it.
+  --edge-space: 17px;
+
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--edge-space)) calc(-1 * var(--edge-space));
+  padding: 10px var(--edge-space);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+
+  &:empty {
+    display: none;
+  }
+
+  @media (max-width: 1150px) {
+    --edge-space: 10px;
+  }
+
+  // Zoomed in, the fields need the room more.
+  @media (max-height: 600px) {
+    position: static;
+  }
+}

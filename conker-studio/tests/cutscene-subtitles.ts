@@ -15,7 +15,11 @@ import {
   type CutsceneLists,
 } from "../src/studio/scenes/cutsceneEdit.ts";
 import { spokenParts } from "../src/studio/scenes/cutsceneSpeech.ts";
-import { readBubbles } from "../src/studio/scenes/cutsceneSubtitles.ts";
+import {
+  bubbleAt,
+  readBubbles,
+  timeToRead,
+} from "../src/studio/scenes/cutsceneSubtitles.ts";
 import {
   cutsceneTimes,
   moveEvents,
@@ -318,5 +322,23 @@ const repeated: CutsceneEdit = {
 };
 assert.throws(() => check(repeated), /shown twice/);
 assert.equal(command.caption, 0x65);
+
+// Choosing a subtitle or a page goes to where it can be read, or stays there.
+{
+  const [bubble] = readBubbles(editedCutscene(row, stored), stored.texts),
+    pageAt = (time: number) => {
+      const state = bubbleAt(bubble, time);
+      return state?.text === 1 ? state.page : null;
+    },
+    [first, second] = [0, 1].map((page) => timeToRead(bubble, 0, page));
+  assert.deepEqual([pageAt(first), pageAt(second)], [0, 1]);
+  assert(first > 190 && second > 290 && second < 400);
+  assert.equal(pageAt(first - 1), null);
+  assert.equal(timeToRead(bubble, 0), first);
+  assert.equal(timeToRead(bubble, second), second);
+  assert.equal(timeToRead(bubble, second, 0), first);
+  // A page that nothing turns to never shows.
+  assert.equal(timeToRead(bubble, 7, 2), 7);
+}
 
 console.log("Subtitles, speech and sounds move within what the game can show");

@@ -36,10 +36,38 @@ function Properties({ script }: { script: Asset }) {
       <h2>{cutsceneName(script) || "Cutscene " + script.native}</h2>
       <AssetLink id={"scene:" + script.scene} />
       <AssetLink id={script.id}>Open its commands in Scripts</AssetLink>
-      <CutsceneEditControls row={script} />
       {error && <p role="alert">{error}</p>}
       {opened && <Contents script={script} opened={opened} />}
+      <TryFooter script={script} />
     </>
+  );
+}
+
+/** Shows with the first edit, below the fields so that none of them moves. */
+function TryFooter({ script }: { script: Asset }) {
+  const footer = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const own = footer.current!,
+      panel = own.closest<HTMLElement>(".workspace-inspector");
+    if (!panel) return;
+    // It must not cover a field that has the focus or gets it.
+    const sizes = new ResizeObserver(() => {
+      const isSticky = getComputedStyle(own).position === "sticky";
+      panel.style.scrollPaddingBottom = isSticky ? own.offsetHeight + "px" : "";
+      const focused = document.activeElement;
+      if (own.offsetHeight && panel.contains(focused) && !own.contains(focused))
+        focused!.scrollIntoView({ block: "nearest" });
+    });
+    sizes.observe(own);
+    return () => {
+      sizes.disconnect();
+      panel.style.scrollPaddingBottom = "";
+    };
+  }, []);
+  return (
+    <footer ref={footer} className="cutscene-try">
+      <CutsceneEditControls row={script} />
+    </footer>
   );
 }
 
@@ -155,7 +183,8 @@ function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
         <p ref={hint} tabIndex={-1}>
           Choose a row of the timeline, or click a character, object or camera,
           to see its keys and events. Diamonds are keys, upright marks are
-          events, and hollow marks are events that Studio does not show.
+          events, and hollow marks are events that Studio does not show. A
+          pencil marks what this project changes.
         </p>
       )}
       <CutsceneLinks

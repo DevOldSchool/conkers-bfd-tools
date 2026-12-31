@@ -2,12 +2,13 @@ import { useEffect, useRef } from "react";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
 import { SceneViewport } from "../scenes/SceneViewport.tsx";
 import { SceneViewStatus } from "../scenes/SceneViewStatus.tsx";
-import { SceneViewTools } from "../scenes/SceneViewTools.tsx";
+import { SceneViewTools, SurfaceChoices } from "../scenes/SceneViewTools.tsx";
 import { useSceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
 import { chooseTrack } from "./cameraPoints.ts";
 import { CutsceneTimeline } from "./CutsceneTimeline.tsx";
 import { useCutscene } from "./loadCutscene.ts";
+import { TimelineSplitter } from "./TimelineSplitter.tsx";
 import { isInCamera } from "./openCutscene.ts";
 import type { Asset } from "../types.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
@@ -29,7 +30,11 @@ export function CutsceneWorkspace() {
   const view = useSceneView({
     scene: script.scene,
     isLocked: inCamera,
-    unlock: () => studio.set({ cutsceneView: "Outside" }),
+    unlock() {
+      // The view moves by itself, and Outside then keeps it.
+      framed.current = script.id;
+      studio.set({ cutsceneView: "Outside" });
+    },
     pickTrack: (picked) => chooseTrack(studio, opened?.cutscene, picked),
   });
   function choose(next: (typeof views)[number]) {
@@ -54,7 +59,7 @@ export function CutsceneWorkspace() {
   }
   return (
     <div className="workspace-content cutscene-workspace">
-      <SceneViewTools view={view}>
+      <SceneViewTools view={view} hasSurfaces={inCamera}>
         <SegmentedControl
           values={views}
           value={inCamera ? "Camera" : "Outside"}
@@ -63,7 +68,11 @@ export function CutsceneWorkspace() {
         {inCamera && !view.isOpen && <small role="status">{view.status}</small>}
       </SceneViewTools>
       <SceneViewport view={view} />
-      {!inCamera && <SceneViewStatus view={view} />}
+      {!inCamera && (
+        <SceneViewStatus view={view}>
+          <SurfaceChoices />
+        </SceneViewStatus>
+      )}
       <OpenTimeline
         key={script.id}
         script={script}
@@ -89,7 +98,12 @@ function OpenTimeline({
     if (opened) return onOpen();
   }, [opened]);
   if (opened)
-    return <CutsceneTimeline script={script} opened={opened} view={view} />;
+    return (
+      <>
+        <TimelineSplitter />
+        <CutsceneTimeline script={script} opened={opened} view={view} />
+      </>
+    );
   return (
     <p className="cutscene-message" role={error ? "alert" : "status"}>
       {error || "Reading cutscene…"}

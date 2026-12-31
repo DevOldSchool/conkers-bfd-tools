@@ -178,6 +178,26 @@ export function readBubbles(
   return bubbles;
 }
 
+/** Where a page can be read: the time it is now, if possible, or its first. */
+export function timeToRead(
+  bubble: Bubble,
+  now: number,
+  /** Any page will do without one. */
+  page?: number,
+) {
+  const canRead = (time: number) => {
+    const state = bubbleAt(bubble, time);
+    return state?.text === 1 && (page === undefined || state.page === page);
+  };
+  if (canRead(now)) return now;
+  const from = page ? bubble.turns[page - 1]?.time : bubble.from;
+  // Without a turn, it never shows.
+  if (from === undefined) return now;
+  for (let time = from; time < bubble.until; time++)
+    if (canRead(time)) return time;
+  return from;
+}
+
 const steps = (from: number, time: number) => Math.floor((time - from) / STEP);
 
 /** A bubble as func_15197F20 draws it. Null while there is none. */

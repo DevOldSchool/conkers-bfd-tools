@@ -38,7 +38,7 @@ import type {
   EventGroup,
   Moving,
 } from "../scenes/cutsceneTimes.ts";
-import type { Asset, Catalog } from "../types.ts";
+import type { Asset, Catalog, CutsceneEdit } from "../types.ts";
 
 /** A key or an event, at its stored time. */
 export interface TimelineEntry {
@@ -70,6 +70,8 @@ export interface TimelineRow {
   /** What to pick out in the 3D view. */
   tracks: number[];
   subtitle?: Bubble;
+  /** Whether the project changes it. */
+  isEdited?: boolean;
   /** The subtitle, or each time that the recording or sound plays. */
   groups: EventGroup[];
   bars: TimelineBar[];
@@ -469,6 +471,36 @@ export function timelineRows(
         .map(({ row }) => row),
     },
   ].filter(({ rows }) => rows.length);
+}
+
+/**
+ * Marks the rows whose keys, events or words an edit changes. Their IDs are the
+ * same without it. A key shows no value, so tracks also go by their lists, and
+ * a label has no codes, so subtitles go by their pages.
+ */
+export function markEdited(
+  groups: TimelineGroup[],
+  original: TimelineGroup[],
+  { paths, keys, bindings }: CutsceneEdit,
+): TimelineGroup[] {
+  const before = new Map(
+      original.flatMap(({ rows }) => rows.map((row) => [row.id, row])),
+    ),
+    tracks = new Set(
+      [paths, keys, bindings].flatMap((lists) =>
+        Object.keys(lists ?? {}).map((track) => trackRow(+track)),
+      ),
+    ),
+    contents = ({ entries, subtitle }: Partial<TimelineRow> = {}) =>
+      JSON.stringify([entries ?? [], subtitle?.shape, subtitle?.pages]);
+  return groups.map(({ title, rows }) => ({
+    title,
+    rows: rows.map((row) => ({
+      ...row,
+      isEdited:
+        tracks.has(row.id) || contents(row) !== contents(before.get(row.id)),
+    })),
+  }));
 }
 
 /** When a sound effect has faded or its wave ends, whichever is first. */

@@ -115,6 +115,8 @@ export interface AssetCollection {
 interface WorkspaceSize {
   left: number;
   right: number;
+  /** Without one, it takes what its rows need, up to about half. */
+  timeline?: number;
   hideLeft?: boolean;
   hideRight?: boolean;
 }

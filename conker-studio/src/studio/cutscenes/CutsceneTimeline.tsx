@@ -20,7 +20,7 @@ import { editedCutscene } from "../scenes/cutsceneEdit.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
 import type { PointDrag } from "../scenes/cutsceneOverlay.ts";
 import type { CutTime } from "../scenes/cutsceneTimes.ts";
-import { bubbleAt } from "../scenes/cutsceneSubtitles.ts";
+import { bubbleAt, timeToRead } from "../scenes/cutsceneSubtitles.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
@@ -186,10 +186,16 @@ export function CutsceneTimeline({
       drop: (what, time) => latestEvents.current.drop(what, time),
     }));
   latestEvents.current = events;
-  const latest = useRef(jump);
-  latest.current = jump;
+  const latest = useRef({ jump, show });
+  latest.current = { jump, show };
+  /** Goes to where the subtitle of a row can be read. */
+  function show(id: string | null) {
+    const subtitle = rows.get(id ?? "")?.subtitle,
+      time = subtitle ? timeToRead(subtitle, tick) : tick;
+    if (time !== tick) jump(time);
+  }
   useEffect(() => {
-    const seek = (time: number) => latest.current(time);
+    const seek = (time: number) => latest.current.jump(time);
     studio.seekCutscene = seek;
     return () => {
       if (studio.seekCutscene === seek) studio.seekCutscene = null;
@@ -198,21 +204,29 @@ export function CutsceneTimeline({
 
   // These keep the rows from being drawn again on each frame.
   const goTo = useCallback((mark: TimelineMark) => {
-      latest.current(mark.time);
+      latest.current.jump(mark.time);
       setNote(mark);
     }, []),
-    choose = useCallback(
-      (id: string | null) => studio.set({ timelineRow: id, cameraPoint: null }),
-      [],
-    ),
+    choose = useCallback((id: string | null, isThere = false) => {
+      studio.set({ timelineRow: id, cameraPoint: null });
+      if (!isThere) latest.current.show(id);
+    }, []),
     timeline = useRef<TimelineHandle>(null),
     setZoom = (next: number) =>
       studio.set({ zoom: Math.max(1, Math.min(next, mostZoom)) });
 
   const list = shots(shown),
-    shot = list.findLastIndex(({ from }) => from <= tick);
+    shot = list.findLastIndex(({ from }) => from <= tick),
+    camera = list[shot]?.track,
+    shotName = `Shot ${shot + 1} of ${list.length} · ${trackLabel(tracks[camera], camera)}`;
+  const { timeline: height } = studio.layout,
+    { times } = opened;
   return (
-    <section className="cutscene-timeline" aria-label="Cutscene">
+    <section
+      className={"cutscene-timeline" + (height ? " sized" : "")}
+      aria-label="Cutscene"
+      style={height ? { flexBasis: height } : undefined}
+    >
       <Toolbar>
         <Button
           icon="SkipBack"
@@ -240,9 +254,8 @@ export function CutsceneTimeline({
         <span className="cutscene-clock">
           {clock(tick)} / {clock(length)}
         </span>
-        <small className="cutscene-shot">
-          Shot {shot + 1} of {list.length} ·{" "}
-          {trackLabel(tracks[list[shot]?.track], list[shot]?.track)}
+        <small className="cutscene-shot" title={shotName}>
+          {shotName}
         </small>
         <small className="cutscene-note" role="status" title={note?.text}>
           {note?.time === tick && note.text}
@@ -278,6 +291,13 @@ export function CutsceneTimeline({
             : moved?.time === from
               ? moved.cut
               : cutOf(opened.times, { track, from })
+        }
+        isLengthEdited={times.length !== times.originalLength}
+        isCutEdited={({ track, from }) =>
+          times.cuts.some(
+            ({ camera, time, original }) =>
+              camera === track && time === from && time !== original,
+          )
         }
         chosen={chosen?.id ?? null}
         tick={tick}

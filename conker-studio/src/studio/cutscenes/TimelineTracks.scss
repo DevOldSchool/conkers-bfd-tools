@@ -61,7 +61,7 @@ $row: 24px;
   text-align: left;
   white-space: nowrap;
 
-  > span:not(.studio-icon) {
+  > span:not(.studio-icon, .timeline-edited) {
     flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -75,13 +75,13 @@ $row: 24px;
     font-size: 11px;
   }
 
-  span + small {
+  span:not(.timeline-edited) + small {
     margin-left: auto;
   }
 
   // In a narrow window, the name matters more than its number.
   @container (max-width: 560px) {
-    span + small {
+    span:not(.timeline-edited) + small {
       display: none;
     }
   }
@@ -103,7 +103,7 @@ $row: 24px;
 }
 
 .timeline-head .timeline-name {
-  padding-left: 8px;
+  padding-left: 24px;
 }
 
 .timeline-group .timeline-name {
@@ -113,6 +113,24 @@ $row: 24px;
 
   &[aria-expanded="false"] .studio-icon {
     transform: rotate(-90deg);
+  }
+}
+
+// It has the room before the name, so that they line up.
+.timeline-edited {
+  position: absolute;
+  left: 7px;
+  flex: none;
+  color: var(--accent);
+
+  .studio-icon svg {
+    display: block;
+    width: 12px;
+    height: 12px;
+  }
+
+  .timeline-group & {
+    position: static;
   }
 }
 
@@ -208,6 +226,15 @@ $row: 24px;
   &[aria-current="true"] {
     background: var(--accentSoft);
     color: var(--accent);
+  }
+
+  // The cut it starts with has moved. The number can have no room beside it.
+  &.edited::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto auto 5px;
+    border: 4px solid transparent;
+    border-top-color: var(--accent);
   }
 }
 

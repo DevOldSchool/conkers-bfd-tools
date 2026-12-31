@@ -41,7 +41,10 @@ export function CameraPath({
     { index: track, points } = camera,
     isEdited = !!(edit?.paths?.[track] || edit?.keys?.[track]);
   return (
-    <section className="cutscene-timing" aria-label="Path of the camera">
+    <section
+      className="cutscene-timing camera-path"
+      aria-label="Path of the camera"
+    >
       <h4>
         Path · {points.length} {points.length === 1 ? "point" : "points"}
       </h4>
@@ -59,6 +62,17 @@ export function CameraPath({
           ))}
         </div>
       )}
+      <Button
+        icon="Focus"
+        title="Show this camera's path in the Outside view"
+        onClick={() =>
+          studio.frameScene
+            ? studio.frameScene()
+            : studio.set({ cutsceneView: "Outside" })
+        }
+      >
+        Show the path
+      </Button>
       {point === null ? (
         <small>Choose a point here or in the Outside view to move it.</small>
       ) : (

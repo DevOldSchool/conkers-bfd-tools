@@ -3,16 +3,56 @@
   flex-direction: column;
   // The workspace scrolls if this leaves too little for the picture.
   flex: none;
-  max-height: max(48%, 290px);
+  max-height: max(42%, 290px);
   border-top: 1px solid var(--line);
   background: var(--panel);
   container-type: inline-size;
+
+  // The edge above it was dragged.
+  &.sized {
+    flex-shrink: 1;
+    max-height: none;
+
+    .timeline-tracks {
+      flex: 1 1 0;
+      min-height: 96px;
+    }
+  }
 
   .studio-toolbar {
     flex-wrap: nowrap;
 
     @container (max-width: 700px) {
       flex-wrap: wrap;
+    }
+  }
+}
+
+.cutscene-workspace {
+  container-type: inline-size;
+}
+
+// One line, so that the picture gets the room.
+.cutscene-workspace .scene-view-status {
+  @container (min-width: 620px) {
+    flex-wrap: nowrap;
+  }
+
+  > :not(.flexible-spacer, small) {
+    flex: none;
+  }
+
+  > small {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // The tooltip of Orbit has these keys too.
+  .movement-keys {
+    @container (max-width: 900px) {
+      display: none;
     }
   }
 }
@@ -28,6 +68,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cutscene-shot {
+  // It is cut off before a button goes to the next line.
+  @container (max-width: 700px) {
+    flex: 1 1 0;
+  }
 }
 
 .cutscene-note {

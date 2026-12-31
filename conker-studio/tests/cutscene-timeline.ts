@@ -1,6 +1,7 @@
 // Synthetic cutscenes only. No local assets needed.
 import assert from "node:assert/strict";
 import {
+  markEdited,
   rulerStep,
   timelineRows,
 } from "../src/studio/cutscenes/timelineRows.ts";
@@ -21,7 +22,7 @@ import {
 } from "../src/studio/scenes/cutsceneSounds.ts";
 import { spokenSeconds } from "../src/studio/scenes/cutsceneSpeech.ts";
 import { readBubbles } from "../src/studio/scenes/cutsceneSubtitles.ts";
-import type { Asset, Catalog } from "../src/studio/types.ts";
+import type { Asset, Catalog, CutsceneEdit } from "../src/studio/types.ts";
 
 type StoredEvent = StoredCutscene[0][number];
 const UNKNOWN = 14;
@@ -184,6 +185,44 @@ assert.deepEqual(
   [[20, 50], [70]],
 );
 assert.match(first.marks[0].text, /^Key: place up/);
+
+// Only what an edit changes is marked, by its times, its words or its lists.
+{
+  const edited = (after: typeof groups, edit: Partial<CutsceneEdit>) =>
+      markEdited(after, groups, { kind: "cutscene", ...edit }).flatMap(
+        ({ rows }) => rows.filter(({ isEdited }) => isEdited),
+      ),
+    ids = (...change: Parameters<typeof edited>) =>
+      edited(...change).map(({ id }) => id),
+    changed = (id: string, text: string) =>
+      groups.map(({ title, rows }) => ({
+        title,
+        rows: rows.map((row) =>
+          row.id === id
+            ? { ...row, entries: [{ time: 30, text, isKey: false }] }
+            : row,
+        ),
+      }));
+  assert.deepEqual(ids(groups, {}), []);
+  assert.deepEqual(ids(changed("subtitle:4:1", "other"), {}), ["subtitle:4:1"]);
+  assert.deepEqual(ids(groups, { paths: { 1: [] }, keys: { 1: [], 2: [] } }), [
+    "track:1",
+    "track:2",
+  ]);
+  // The label of a subtitle leaves out its shape and colors.
+  const shouted = groups.map(({ title, rows }) => ({
+    title,
+    rows: rows.map((row) =>
+      row.id === "subtitle:4:0"
+        ? { ...row, subtitle: { ...row.subtitle!, shape: "shout" as const } }
+        : row,
+    ),
+  }));
+  assert.deepEqual(ids(shouted, {}), ["subtitle:4:0"]);
+  // Music can start speech that is on no list, which is no change.
+  const sung = { ...rows.get("speech:5")!, id: "speech:6", entries: [] };
+  assert.deepEqual(ids([...groups, { title: "Speech", rows: [sung] }], {}), []);
+}
 
 // A recording that a project cuts is shorter here too.
 assert.equal(lengthOf(5), 2);

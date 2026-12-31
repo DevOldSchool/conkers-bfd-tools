@@ -11,9 +11,12 @@ export const controlsHelp =
 /** How a scene is drawn, and how it is seen unless a camera has the view. */
 export function SceneViewTools({
   view,
+  hasSurfaces = true,
   children,
 }: {
   view: SceneView;
+  /** Whether what the surfaces look like is chosen here. */
+  hasSurfaces?: boolean;
   children?: ReactNode;
 }) {
   const studio = useStudio(),
@@ -53,6 +56,17 @@ export function SceneViewTools({
         </Button>
       )}
       <span className="flexible-spacer" />
+      {hasSurfaces && <SurfaceChoices />}
+    </Toolbar>
+  );
+}
+
+/** Which sides and pictures the surfaces of a scene show. */
+export function SurfaceChoices() {
+  const studio = useStudio(),
+    tab = studio.tab;
+  return (
+    <>
       {!tab.previewModel && (
         <label
           className="control-row"
@@ -80,6 +94,6 @@ export function SceneViewTools({
           <option>Project</option>
         )}
       </select>
-    </Toolbar>
+    </>
   );
 }

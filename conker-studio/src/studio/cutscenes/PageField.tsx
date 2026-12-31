@@ -13,6 +13,7 @@ export function PageField({
   value,
   original,
   problem,
+  onFocus,
   onCommit,
 }: {
   label: string;
@@ -20,6 +21,7 @@ export function PageField({
   /** The text in the ROM. */
   original: string;
   problem: (value: string) => string | null;
+  onFocus: () => void;
   /** Whether the project has it now. */
   onCommit: (value: string) => Promise<boolean>;
 }) {
@@ -78,6 +80,7 @@ export function PageField({
           event.stopPropagation();
           reset();
         }}
+        onFocus={onFocus}
         onBlur={commit}
       />
       {value !== original && (
