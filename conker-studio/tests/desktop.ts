@@ -3143,6 +3143,139 @@ try {
   await click("Properties");
   for (let i = 0; i < 5; i++) await page.evaluate(() => studio.edit("undo"));
   await wait(() => !studio.edited["script:2:3"]);
+  // A camera's points have numbers that choose them, and fields and handles.
+  await (async () => {
+    await lane("Cameras", 0).locator(".timeline-name").click();
+    await click("Outside");
+    await page.getByRole("button", { name: "Point 5", exact: true }).click();
+    await timeline.getByText("0:13.3 /").waitFor();
+    const pointFields = page.getByLabel(/^Point \d [XYZ]$/),
+      place = async () =>
+        Promise.all(
+          [0, 1, 2].map(async (i) => +(await pointFields.nth(i).inputValue())),
+        ),
+      placed = () =>
+        page.evaluate(() => studio.edited["script:2:3"]?.paths?.[0][4]),
+      /** Where the arrow up from a point is on screen. */
+      onScreen = async (point: number[], up = 0) => {
+        const area = (await page
+            .locator("canvas.scene-viewport")
+            .boundingBox())!,
+          view = await page.evaluate(() => ({ ...studio.tab })),
+          camera = new PerspectiveCamera(
+            45,
+            area.width / area.height,
+            1,
+            120000,
+          ),
+          pivot = new Vector3(...view.center!),
+          at = new Vector3(point[0], point[1], point[2]);
+        camera.position
+          .setFromSphericalCoords(
+            view.distance!,
+            Math.PI / 2 - view.tilt,
+            view.angle,
+          )
+          .add(pivot);
+        camera.lookAt(pivot);
+        camera.updateMatrixWorld();
+        at.y += camera.position.distanceTo(at) * 0.14 * up;
+        at.project(camera);
+        return [
+          area.x + ((at.x + 1) / 2) * area.width,
+          area.y + ((1 - at.y) / 2) * area.height,
+        ] as const;
+      },
+      pull = async () => {
+        const [x, y] = await onScreen((await placed())!, 0.4);
+        await page.mouse.move(x, y - 1);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 30, { steps: 4 });
+      };
+    const inRom = await place();
+    await pointFields.nth(0).fill("17000");
+    await pointFields.nth(0).press("Enter");
+    await page.getByText("Enter a whole number from -16,000 to").waitFor();
+    assert.equal(await placed(), undefined);
+    await pointFields.nth(0).fill(String(inRom[0] + 60));
+    await pointFields.nth(0).press("Enter");
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]?.keys);
+    assert.equal(await undoLabel(), "Cutscene 3 · Camera 0 · point 5");
+    assert.equal(
+      await page.evaluate(() => studio.stagedCutscene),
+      "script:2:3",
+    );
+    // The inspector follows a moment after the project.
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLInputElement>('[aria-label="Point 5 X"]')!
+          .value === "3516",
+    );
+    const typed = await place();
+    // Escape puts the point back, and the row stays chosen.
+    await page.locator("canvas.scene-viewport").focus();
+    await page.keyboard.press("f");
+    await page.waitForTimeout(300);
+    await pull();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.deepEqual(await place(), typed);
+    await pull();
+    await page.mouse.up();
+    await wait(
+      () => !studio.busy && studio.edited["script:2:3"]!.paths![0][4][1] > -350,
+    );
+    const [x, y, z] = (await placed())!;
+    assert.deepEqual([x, z], [typed[0], typed[2]]);
+    assert(y > typed[1]);
+    // Escape before any movement leaves the arrows, so the next drag works. An
+    // edit from elsewhere ends a drag without a change.
+    const before = (await placed())!.slice(0, 3),
+      [atX, atY] = await onScreen(before, 0.4);
+    await page.mouse.move(atX, atY - 1);
+    await page.mouse.move(atX, atY);
+    await page.mouse.down();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await pull();
+    await page.evaluate(() =>
+      studio.edit("Elsewhere", [
+        { target: "placement:1:0", value: { position: [1, 2, 3] } },
+      ]),
+    );
+    await page.mouse.up();
+    await wait(() => !studio.busy);
+    assert.deepEqual((await placed())!.slice(0, 3), before);
+    assert.equal(await undoLabel(), "Elsewhere");
+    await page.evaluate(() => studio.edit("undo"));
+    await wait(() => !studio.busy);
+    await pull();
+    await page.mouse.up();
+    await page.waitForFunction(
+      (last) => studio.edited["script:2:3"]!.paths![0][4][1] !== last,
+      before[1],
+    );
+    await wait(() => !studio.busy);
+    await page.evaluate(() => studio.edit("undo"));
+    await wait(() => !studio.busy);
+    // A number in the view chooses its point.
+    await page.mouse.click(
+      ...(await onScreen(
+        await page.evaluate(() =>
+          studio.edited["script:2:3"]!.paths![0][3].slice(0, 3),
+        ),
+      )),
+    );
+    await wait(() => studio.tab.cameraPoint === 3);
+    await click("Changes");
+    await page.getByText(`3456, -350, 54 → ${x}, ${y}, ${z}`).click();
+    await wait(() => studio.tab.timelineRow === "track:0");
+    await click("Properties");
+    await page.getByRole("button", { name: "Put this camera back" }).click();
+    await wait(() => !studio.edited["script:2:3"]);
+    await click("Camera");
+  })();
   await page.evaluate(() => studio.set({ timelineRow: null }));
   // A shorter one says what it leaves out, everywhere it has a length.
   await cutsceneLength.fill("15");

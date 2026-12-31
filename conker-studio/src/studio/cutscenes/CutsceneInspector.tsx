@@ -13,6 +13,8 @@ import {
 import { cutsceneName } from "../scripts/referenceNames.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
+import { chosenCamera } from "./cameraPoints.ts";
+import { CameraPath } from "./CameraPath.tsx";
 import { CutsceneLinks } from "./CutsceneLinks.tsx";
 import { CutsceneTiming } from "./CutsceneTiming.tsx";
 import { timelineOf, useCutscene, type OpenCutscene } from "./loadCutscene.ts";
@@ -76,13 +78,22 @@ function ChosenRow({
   row: TimelineRow;
   clear: () => void;
 }) {
-  const { subtitle, groups } = row;
+  const { subtitle, groups } = row,
+    picked = chosenCamera(opened.cutscene, row, useStudio().tab);
   return (
     <section className="cutscene-chosen" aria-label="Chosen row">
       <h3>{row.name}</h3>
       {row.detail && <small>{row.detail}</small>}
       {row.asset && <AssetLink id={row.asset} />}
       <Button onClick={clear}>Choose nothing</Button>
+      {picked && picked.camera.points.length > 0 && (
+        <CameraPath
+          script={script}
+          opened={opened}
+          camera={picked.camera}
+          point={picked.point}
+        />
+      )}
       {groups.length > 0 && (
         <section className="cutscene-timing" aria-label="Times of this row">
           <small>Seconds at which each one happens</small>
@@ -135,7 +146,7 @@ function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
           row={row}
           clear={() => {
             isCleared.current = true;
-            studio.set({ timelineRow: null });
+            studio.set({ timelineRow: null, cameraPoint: null });
           }}
         />
       )}

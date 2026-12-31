@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireThat } from "../src/studio/catalog.ts";
-import { eventKind } from "../src/studio/scenes/cutscene.ts";
+import { eventKind, shots, trackKind } from "../src/studio/scenes/cutscene.ts";
+import { FARTHEST, movePoint } from "../src/studio/scenes/cutsceneCameras.ts";
 import {
   editedCutscene,
   setText,
@@ -45,6 +46,7 @@ import { index, text } from "./toolSchemas.ts";
 
 const shapes = ["speech", "thought", "shout"] as const satisfies BubbleShape[];
 
+const coordinate = z.number().int().min(-FARTHEST).max(FARTHEST);
 /** One change to a cutscene. Times are in ticks. */
 const step = z.union([
   z.strictObject({
@@ -61,6 +63,13 @@ const step = z.union([
     text: index,
     shape: z.enum(shapes).optional(),
     pages: z.array(z.string().max(4096)).min(1).max(126).optional(),
+  }),
+  z.strictObject({
+    camera: index,
+    point: index,
+    to: z.tuple([coordinate, coordinate, coordinate]),
+    /** Whether it turns to look at the same things from there. */
+    aim: z.enum(["keep", "leave"]).default("keep"),
   }),
 ]);
 export const cutsceneSteps = z.array(step).min(1).max(512);
@@ -117,6 +126,9 @@ export function describeCutscene(
     { texts } = edit ? withCutsceneEdit(stored, edit) : stored,
     names = cutsceneNames(catalog, script),
     [shortest, longest] = lengthRange(times);
+  const cutscene = editedCutscene(script, stored, edit),
+    seen = shots(cutscene),
+    placeOf = ([x, y, z]: number[]) => [x, y, z];
   const labelOf = ([kind, , value, ...rest]: CutsceneRecord) =>
     eventLabel({ kind, value, arguments: rest }, texts);
   const event = ({ id, record, time, original, min, max }: EventTime) => ({
@@ -188,6 +200,16 @@ export function describeCutscene(
         max,
       }),
     ),
+    cameras: cutscene.tracks
+      .filter(({ kind, points }) => kind === trackKind.camera && points.length)
+      .map(({ index, points }) => ({
+        track: index,
+        shots: seen.filter(({ track }) => track === index).length,
+        points: points.map(placeOf),
+        ...((edit?.paths?.[index] || edit?.keys?.[index]) && {
+          original: stored.paths[index]?.map(placeOf),
+        }),
+      })),
     parts: times.groups.map(part).sort((a, b) => a.time - b.time),
     /** Events that a shorter cutscene no longer reaches. */
     lost: passed(times.lost),
@@ -203,6 +225,7 @@ export function describeCutsceneEdit(
 ) {
   const {
       cuts,
+      cameras,
       parts,
       lengthRange: _,
       ...rest
@@ -213,6 +236,7 @@ export function describeCutsceneEdit(
     kind: edit.kind,
     ...rest,
     cuts: cuts.filter(hasMoved),
+    cameras: cameras.filter(({ original }) => original),
     parts: parts.filter(
       (part) =>
         ("text" in part && part.text.original) || part.events.some(hasMoved),
@@ -243,6 +267,7 @@ export function changeCutscene(
   return steps.reduce<CutsceneEdit | null>((current, step) => {
     const edit = current ?? undefined;
     if ("text" in step) return changeText(stored, edit, step);
+    if ("camera" in step) return changeCamera(stored, edit, step);
     const times = cutsceneTimes(stored, edit);
     if ("length" in step) {
       const [min, max] = lengthRange(times);
@@ -272,6 +297,21 @@ export function changeCutscene(
     requireTime(to, range, "Event " + move);
     return moveEvents(stored, edit, range.places, to - moving.time);
   }, before ?? null);
+}
+
+function changeCamera(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  { camera, point, to, aim }: Extract<Step, { camera: number }>,
+) {
+  const { bindings, paths } = edit ? withCutsceneEdit(stored, edit) : stored;
+  requireThat(
+    bindings[camera]?.[0] === trackKind.camera && paths[camera]?.[point],
+    `Track ${camera} is not a camera with a point ${point}`,
+    "NOT_FOUND",
+    "camera",
+  );
+  return movePoint(stored, edit, { track: camera, point }, to, aim === "keep");
 }
 
 function changeText(

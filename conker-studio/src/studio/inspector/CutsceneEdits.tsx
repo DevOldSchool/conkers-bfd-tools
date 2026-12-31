@@ -1,10 +1,22 @@
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { cutsceneSpace, isCutscene } from "../catalog.ts";
+import { trackRow } from "../cutscenes/timelineRows.ts";
 import { displayText } from "../audio/dialogue.ts";
-import { eventKind, toSeconds } from "../scenes/cutscene.ts";
-import { changedLists, withCutsceneEdit } from "../scenes/cutsceneEdit.ts";
-import { eventLabel } from "../scenes/cutsceneEvents.ts";
+import {
+  eventKind,
+  shots,
+  toSeconds,
+  trackKind,
+  type Cutscene,
+} from "../scenes/cutscene.ts";
+import {
+  changedLists,
+  editedCutscene,
+  withCutsceneEdit,
+  type CutsceneLists,
+} from "../scenes/cutsceneEdit.ts";
+import { eventLabel, trackLabel } from "../scenes/cutsceneEvents.ts";
 import { cutsceneNames } from "../scenes/cutsceneLinks.ts";
 import { cutsceneTimes, type EventGroup } from "../scenes/cutsceneTimes.ts";
 import { readText } from "../scenes/subtitleText.ts";
@@ -18,6 +30,8 @@ interface CutsceneChange {
   after: string;
   /** Where to look at it. */
   time: number;
+  /** The camera to choose there. */
+  camera?: number;
 }
 const inTime = (before: number, after: number) => ({
   before: `${toSeconds(before)} s`,
@@ -53,7 +67,53 @@ function textWithCodes(text = "") {
   );
 }
 
-/** Lists the times and texts that an edit changes. Each one opens there. */
+/** One line for each point, or for a camera that only turns. */
+function movedCameras(
+  stored: CutsceneLists,
+  { paths }: CutsceneLists,
+  edit: CutsceneEdit,
+  cutscene: Cutscene,
+): CutsceneChange[] {
+  const place = (point: number[] | undefined) =>
+      point?.slice(0, 3).join(", ") ?? "None",
+    changed = new Set(
+      [edit.paths, edit.keys].flatMap((lists) => Object.keys(lists ?? {})),
+    );
+  return [...changed].map(Number).flatMap((track): CutsceneChange[] => {
+    if (cutscene.tracks[track]?.kind !== trackKind.camera) return [];
+    const name = trackLabel(cutscene.tracks[track], track),
+      time =
+        shots(cutscene).find((shot) => shot.track === track)?.from ??
+        cutscene.start,
+      points = paths[track].flatMap((point, i) => {
+        const [before, after] = [place(stored.paths[track]?.[i]), place(point)];
+        return before === after
+          ? []
+          : [
+              {
+                title: `${name} · point ${i + 1}`,
+                before,
+                after,
+                time,
+                camera: track,
+              },
+            ];
+      });
+    return points.length
+      ? points
+      : [
+          {
+            title: `${name} · values`,
+            before: "Original",
+            after: "Changed",
+            time,
+            camera: track,
+          },
+        ];
+  });
+}
+
+/** Lists what an edit changes. Each one opens there. */
 export function CutsceneEdits({
   row,
   edit,
@@ -72,7 +132,8 @@ export function CutsceneEdits({
       stored,
       edit,
     ),
-    { texts } = withCutsceneEdit(stored, edit),
+    lists = withCutsceneEdit(stored, edit),
+    { texts } = lists,
     names = cutsceneNames(studio.catalog, row);
   function nameOf({ events: [{ record }] }: EventGroup) {
     const [kind, , value] = record;
@@ -108,6 +169,9 @@ export function CutsceneEdits({
           ],
     ),
   );
+  changes.push(
+    ...movedCameras(stored, lists, edit, editedCutscene(row, stored, edit)),
+  );
   if (length !== originalLength)
     changes.unshift({
       title: "Length",
@@ -119,14 +183,20 @@ export function CutsceneEdits({
     <div className="script-edits">
       <ExpandableList
         rows={changes}
-        render={({ title, before, after, time }, index) => (
+        render={({ title, before, after, time, camera }, index) => (
           <Button
             key={index}
             title={isCutscene(row) ? "Show in the cutscene" : "Open the script"}
             onClick={async () => {
               if (!isCutscene(row)) return studio.navigate({ id: row.id });
               await studio.navigate({ space: cutsceneSpace, id: row.id });
-              studio.set({ cutsceneTime: time });
+              studio.set({
+                cutsceneTime: time,
+                ...(camera !== undefined && {
+                  timelineRow: trackRow(camera),
+                  cameraPoint: null,
+                }),
+              });
             }}
           >
             <span>{title}</span>

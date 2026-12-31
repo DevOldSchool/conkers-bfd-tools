@@ -179,6 +179,22 @@ function timed(events: StoredEvent[]) {
   return list.sort((a, b) => a.time - b.time);
 }
 
+export const readTrack = (
+  [kind, subject, target, height]: StoredBinding,
+  points: StoredPoint[],
+  keys: StoredKey[] = [],
+  index: number,
+): CutsceneTrack => ({
+  index,
+  kind,
+  subject,
+  target,
+  height,
+  points,
+  path: measurePath(points),
+  values: Map.groupBy(keys, (key) => key[1]),
+});
+
 export function readCutscene(
   { length = 0, start = 0 }: { length?: number; start?: number },
   [stored, bindings, paths, keys]: StoredCutscene,
@@ -186,16 +202,9 @@ export function readCutscene(
   // The game's clock stops at the end, so later events never happen.
   const all = timed(stored),
     events = all.filter(({ time }) => time <= length);
-  const tracks = bindings.map(([kind, subject, target, height], index) => ({
-    index,
-    kind,
-    subject,
-    target,
-    height,
-    points: paths[index],
-    path: measurePath(paths[index]),
-    values: Map.groupBy(keys[index] || [], (key) => key[1]),
-  }));
+  const tracks = bindings.map((binding, index) =>
+    readTrack(binding, paths[index], keys[index], index),
+  );
   const isCamera = (track: number) => tracks[track]?.kind === trackKind.camera;
   const changes = events.filter((event) => event.kind === eventKind.cut);
   // It opens on the camera of the first cut, even before that cut (15023264).
@@ -252,12 +261,23 @@ export const isPlaced = (track: CutsceneTrack | undefined) =>
 export const liveCamera = (cutscene: Cutscene, time: number) =>
   cutscene.cuts.findLast((cut) => cut.time <= time)!.track;
 
-const radians = Math.PI / 180;
+/** In radians. */
+export const DEGREE = Math.PI / 180;
 /** The field of view changes by at most this much either way (15020EC4). */
 const zoom = (value = 0) => Math.max(-20, Math.min(value, 40));
 
 /** Where a camera looks if it has angles instead of a target (80089544). */
-const AHEAD = 400;
+export const AHEAD = 400;
+/** Where a camera looks that is turned by its own values, in degrees. */
+export function directionOf(yaw: number, pitch: number): Vector {
+  const across = yaw * DEGREE,
+    up = pitch * DEGREE;
+  return [
+    -Math.sin(across) * Math.cos(up),
+    Math.sin(up),
+    -Math.cos(across) * Math.cos(up),
+  ];
+}
 
 /** The camera of a track as cutscene_apply_tracks (15020EC4) places it. */
 export function cameraAt(
@@ -274,14 +294,8 @@ export function cameraAt(
   let direction: Vector,
     distance = AHEAD;
   if (track.subject === lookMode.angles) {
-    const yaw = read(channel.yaw) * radians,
-      pitch = read(channel.pitch) * radians;
     position[1] += height;
-    direction = [
-      -Math.sin(yaw) * Math.cos(pitch),
-      Math.sin(pitch),
-      -Math.cos(yaw) * Math.cos(pitch),
-    ];
+    direction = directionOf(read(channel.yaw), read(channel.pitch));
   } else {
     const target = followed(tracks, track, time);
     if (!target) return null;
@@ -291,8 +305,12 @@ export function cameraAt(
         y + track.height + height - position[1],
         z - position[2],
       ];
-    distance = Math.hypot(...toTarget) || 1;
-    direction = toTarget.map((value) => value / distance) as Vector;
+    distance = Math.hypot(...toTarget);
+    // The game looks along Z if the camera is on its target.
+    direction = distance
+      ? (toTarget.map((value) => value / distance) as Vector)
+      : [0, 0, 1];
+    distance ||= 1;
   }
   return {
     track: index,

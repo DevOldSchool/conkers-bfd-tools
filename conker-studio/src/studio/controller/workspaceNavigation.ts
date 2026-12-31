@@ -30,6 +30,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
     cutsceneTime: undefined,
     cutsceneView: "Camera",
     timelineRow: null,
+    cameraPoint: null,
     inspector: "Properties",
     layers: {
       initial: true,
@@ -171,6 +172,7 @@ export function createWorkspaceNavigation(studio: StudioController) {
         cutsceneTime: undefined,
         cutsceneView: "Camera",
         timelineRow: null,
+        cameraPoint: null,
         zoom: 1,
       });
     }

@@ -5,7 +5,13 @@ import {
   ticksPerSecond,
   toSeconds,
 } from "../scenes/cutscene.ts";
+import {
+  movePoint,
+  resetCamera,
+  type CameraPoint,
+} from "../scenes/cutsceneCameras.ts";
 import { setText } from "../scenes/cutsceneEdit.ts";
+import type { Vector } from "../scenes/cutscenePath.ts";
 import { spokenParts, spokenSeconds } from "../scenes/cutsceneSpeech.ts";
 import {
   moveCut,
@@ -128,6 +134,40 @@ export const moveTo = (
       movementFor(studio, opened, moving).places,
       time - moving.time,
     ),
+  );
+/** The cutscene with a point of a camera somewhere else. */
+export const movedPoint = (
+  { tab }: StudioController,
+  { stored, edit }: OpenCutscene,
+  place: CameraPoint,
+  to: Vector,
+) => movePoint(stored, edit, place, to, !tab.isAimFixed);
+export const changePoint = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  place: CameraPoint,
+  to: Vector,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Camera ${place.track} · point ${place.point + 1}`,
+    movedPoint(studio, opened, place, to),
+  );
+export const putCameraBack = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  track: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Camera ${track} back to the original`,
+    resetCamera(opened.stored, opened.edit, track),
   );
 export const changeText = (
   studio: StudioController,

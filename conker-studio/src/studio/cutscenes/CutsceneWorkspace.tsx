@@ -5,10 +5,10 @@ import { SceneViewStatus } from "../scenes/SceneViewStatus.tsx";
 import { SceneViewTools } from "../scenes/SceneViewTools.tsx";
 import { useSceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
+import { chooseTrack } from "./cameraPoints.ts";
 import { CutsceneTimeline } from "./CutsceneTimeline.tsx";
 import { useCutscene } from "./loadCutscene.ts";
 import { isInCamera } from "./openCutscene.ts";
-import { trackRow } from "./timelineRows.ts";
 import type { Asset } from "../types.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
 
@@ -19,6 +19,7 @@ export function CutsceneWorkspace() {
     tab = studio.tab,
     script = studio.catalog.get(tab.id),
     inCamera = isInCamera(tab),
+    { value: opened } = useCutscene(script),
     /** The cutscene on the timeline. */
     open = useRef<string | null>(null),
     /** The last one whose cameras the view was moved to. */
@@ -29,8 +30,7 @@ export function CutsceneWorkspace() {
     scene: script.scene,
     isLocked: inCamera,
     unlock: () => studio.set({ cutsceneView: "Outside" }),
-    pickTrack: (track) =>
-      studio.set({ timelineRow: track === null ? null : trackRow(track) }),
+    pickTrack: (picked) => chooseTrack(studio, opened?.cutscene, picked),
   });
   function choose(next: (typeof views)[number]) {
     studio.set({ cutsceneView: next });

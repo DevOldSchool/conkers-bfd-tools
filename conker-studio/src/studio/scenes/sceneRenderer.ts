@@ -76,10 +76,14 @@ import {
 } from "./cutsceneStage.ts";
 import {
   createCutsceneOverlay,
+  insetArea,
   lookThrough,
   pictureArea,
   type CutsceneFrame,
+  type PointDrag,
+  type TrackPick,
 } from "./cutsceneOverlay.ts";
+import { FARTHEST } from "./cutsceneCameras.ts";
 
 /** Leaves some of the scene around a framed node. */
 const NODE_MARGIN = 100;
@@ -105,7 +109,7 @@ export function createSceneRenderer(
   report: (message: string) => void,
   setSpeed: (speed: number) => void,
   /** Told which track of a cutscene is clicked. Records are chosen without it. */
-  pickTrack?: (track: number | null) => void,
+  pickTrack?: (picked: TrackPick | null) => void,
 ) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -243,15 +247,89 @@ export function createSceneRenderer(
     marked = new THREE.Group(),
     paths = new THREE.Group();
   scene.add(selected, marked, paths, cameras.group);
+  /** The picture of a camera covers the handles behind it. */
+  function guardInset(event: PointerEvent) {
+    if (handles.dragging) return;
+    handles.enabled = !isOnInset(event);
+    // Else a press there still counts as one on what was last pointed at.
+    if (!handles.enabled) handles.axis = null;
+  }
+  // Before the handles add their own listeners.
+  canvas.addEventListener("pointermove", guardInset);
+  canvas.addEventListener("pointerdown", guardInset);
   const handles = new TransformControls(camera, canvas);
   handles.setSize(0.72);
   scene.add(handles.getHelper());
   handles.addEventListener("change", draw);
+  /** What the handles hold to move a point of a camera's path. */
+  const grip = new THREE.Object3D(),
+    isGripped = () => handles.object === grip,
+    /** What the game can use. */
+    gripPlace = () =>
+      grip.position
+        .toArray()
+        .map((value) =>
+          THREE.MathUtils.clamp(Math.round(value), -FARTHEST, FARTHEST),
+        ) as [number, number, number];
+  /** The drag of a point, until it is dropped or cancelled. */
+  let drag: PointDrag | null = null;
+  scene.add(grip);
+  handles.addEventListener("objectChange", () => {
+    if (isGripped()) drag?.show(gripPlace());
+  });
+  /** Takes the handles off. A drag that is under way ends without a change. */
+  function letGo() {
+    const cancelled = drag;
+    drag = null;
+    handles.detach();
+    if (!cancelled) return;
+    // They only end a drag themselves when the button is released.
+    handles.dragging = false;
+    cancelled.show(null);
+  }
+  /** Puts the handles on the chosen point, or takes them off. */
+  function holdPoint() {
+    const { cutscene, chosenCamera, chosenPoint, dragPoint, through } =
+        cutsceneFrame ?? {},
+      place =
+        dragPoint && !through
+          ? cutscene?.tracks[chosenCamera ?? -1]?.points[chosenPoint ?? -1]
+          : undefined;
+    if (!place) {
+      if (isGripped()) letGo();
+      return;
+    }
+    if (drag) return;
+    grip.position.set(place[0], place[1], place[2]);
+    if (isGripped()) return;
+    handles.setMode("translate");
+    handles.setSpace("world");
+    handles.setTranslationSnap(1);
+    handles.attach(grip);
+  }
+  function cancelGrip(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !drag) return;
+    event.stopPropagation();
+    letGo();
+    holdPoint();
+    draw();
+  }
+  window.addEventListener("keydown", cancelGrip, true);
   let before: StudioController["project"] | null;
   handles.addEventListener("mouseDown", () => {
+    if (isGripped()) {
+      drag = cutsceneFrame?.dragPoint ?? null;
+      drag?.grab();
+    }
     before = studio.project;
   });
   handles.addEventListener("mouseUp", () => {
+    if (isGripped()) {
+      const dropped = drag;
+      drag = null;
+      dropped?.drop(gripPlace());
+      return;
+    }
     const object = handles.object;
     if (
       !object ||
@@ -309,7 +387,11 @@ export function createSceneRenderer(
     draw,
     setSpeed,
     isFrozen: () => !!cutsceneFrame?.through,
-    pick: pickTrack && ((event) => pickTrack(trackAt(event))),
+    pick:
+      pickTrack &&
+      ((event) => {
+        if (!isOnInset(event)) pickTrack(trackAt(event));
+      }),
   });
   const facePictures = new Map<
       string,
@@ -384,8 +466,18 @@ export function createSceneRenderer(
       marked.add(box);
     }
   }
+  /** Whether a click is on the picture of the chosen camera. */
+  function isOnInset({ clientX, clientY }: MouseEvent) {
+    const { left, bottom, width, height } = canvas.getBoundingClientRect(),
+      area = cutsceneFrame && insetOf(cutsceneFrame, width, height);
+    if (!area) return false;
+    const [x, y, wide, high] = area,
+      across = clientX - left - x,
+      up = bottom - clientY - y;
+    return across >= 0 && across <= wide && up >= 0 && up <= high;
+  }
   /** The track that moves what is drawn at a click. */
-  function trackAt(event: MouseEvent): number | null {
+  function trackAt(event: MouseEvent): TrackPick | null {
     if (!cutsceneFrame) return null;
     const { through } = cutsceneFrame,
       { left, top, width, height } = canvas.getBoundingClientRect(),
@@ -414,7 +506,8 @@ export function createSceneRenderer(
           ),
         )
         .find(({ object }) => object instanceof THREE.Mesh)?.object.userData;
-    return hit?.track ?? moved.get(hit?.id)?.index ?? null;
+    const track = hit?.track ?? moved.get(hit?.id)?.index;
+    return track === undefined ? null : { track };
   }
   async function setStage(wanted: CutsceneFrame) {
     const { id, cutscene } = wanted;
@@ -572,41 +665,74 @@ export function createSceneRenderer(
       grid,
       selected,
       paths,
+      cameras.group,
       handles.getHelper(),
       ...pickups.values(),
       ...collisionMeshes.values(),
       ...objects,
     ];
   }
-  function renderThroughCamera(width: number, height: number) {
-    if (!cutsceneFrame?.through) return false;
-    const { cutscene, live, time } = cutsceneFrame,
-      shot = cameraAt(cutscene, live, time);
+  /** Draws what a camera of the cutscene sees on a part of the canvas. */
+  function renderPicture(
+    frame: CutsceneFrame,
+    track: number,
+    area: readonly [x: number, y: number, width: number, height: number],
+  ) {
+    const shot = cameraAt(frame.cutscene, track, frame.time);
     if (!shot) return false;
     lookThrough(lens, shot);
-    const hidden = outOfShot(cutsceneFrame).filter((object) => object.visible);
+    const hidden = outOfShot(frame).filter((object) => object.visible);
     for (const box of marked.children)
       if (box instanceof THREE.BoxHelper && hidden.includes(box.object))
         hidden.push(box);
     for (const object of hidden) object.visible = false;
+    renderer.setScissorTest(true);
+    renderer.setScissor(...area);
+    renderer.setViewport(...area);
+    renderer.render(scene, lens);
+    for (const object of hidden) object.visible = true;
+    return true;
+  }
+  function useWholeCanvas(width: number, height: number) {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, width, height);
+  }
+  function renderThroughCamera(width: number, height: number) {
+    if (!cutsceneFrame?.through) return false;
+    const { live, time, subtitles: bubbles, chosenSubtitle } = cutsceneFrame,
+      area = pictureArea(width, height);
     renderer.setClearColor(0x000000);
     renderer.clear();
     renderer.setClearColor(background);
-    renderer.setScissorTest(true);
-    renderer.setScissor(...pictureArea(width, height));
-    renderer.setViewport(...pictureArea(width, height));
-    renderer.render(scene, lens);
-    subtitles.draw(
-      renderer,
-      cutsceneFrame.subtitles,
-      cutsceneFrame.chosenSubtitle,
-      time,
-      pictureArea(width, height),
-    );
-    renderer.setScissorTest(false);
-    renderer.setViewport(0, 0, width, height);
-    for (const object of hidden) object.visible = true;
+    if (!renderPicture(cutsceneFrame, live, area)) return false;
+    subtitles.draw(renderer, bubbles, chosenSubtitle, time, area);
+    useWholeCanvas(width, height);
     return true;
+  }
+  /** Where the picture of the chosen camera goes, in the view from outside. */
+  function insetOf(
+    { cutscene, chosenCamera, through, time }: CutsceneFrame,
+    width: number,
+    height: number,
+  ) {
+    return chosenCamera !== null &&
+      !through &&
+      cameraAt(cutscene, chosenCamera, time)
+      ? insetArea(width, height)
+      : null;
+  }
+  function renderInset(width: number, height: number) {
+    const area = cutsceneFrame && insetOf(cutsceneFrame, width, height);
+    if (!cutsceneFrame || !area) return;
+    const [x, y, wide, high] = area;
+    // A frame, so that it stands out from the scene behind it.
+    renderer.setScissorTest(true);
+    renderer.setScissor(x - 2, y - 2, wide + 4, high + 4);
+    renderer.setClearColor(display(0xffa057));
+    renderer.clear();
+    renderer.setClearColor(background);
+    renderPicture(cutsceneFrame, cutsceneFrame.chosenCamera!, area);
+    useWholeCanvas(width, height);
   }
   function draw() {
     if (closed || frame) return;
@@ -646,7 +772,9 @@ export function createSceneRenderer(
           );
       if (cutsceneFrame) playCutscene(cutsceneFrame);
       cameras.draw(cutsceneFrame, camera.position);
-      if (!renderThroughCamera(width, height)) renderer.render(scene, camera);
+      if (renderThroughCamera(width, height)) return;
+      renderer.render(scene, camera);
+      renderInset(width, height);
     });
   }
   function sync() {
@@ -659,7 +787,7 @@ export function createSceneRenderer(
     }
     disposeSceneResources(selected);
     selected.clear();
-    handles.detach();
+    letGo();
     const ids = selection(tab);
 
     for (const [id, sceneObject] of entries) {
@@ -782,6 +910,7 @@ export function createSceneRenderer(
       }
     }
     drawPaths(ids);
+    holdPoint();
     draw();
   }
   /** The path of each selected character shows even while the layer is off. */
@@ -869,7 +998,10 @@ export function createSceneRenderer(
     // What the cutscene moved or hid goes back before the next frame.
     if (!isSamePlay(before, frame) || before?.through !== frame?.through)
       sync();
-    else draw();
+    else {
+      holdPoint();
+      draw();
+    }
     if (before?.chosen.join() !== frame?.chosen.join()) markTracks();
   }
   /** Moves the view to what is chosen, or else to all the cameras. */
@@ -1106,6 +1238,9 @@ export function createSceneRenderer(
       resize.disconnect();
       handles.detach();
       scene.remove(handles.getHelper());
+      window.removeEventListener("keydown", cancelGrip, true);
+      canvas.removeEventListener("pointermove", guardInset);
+      canvas.removeEventListener("pointerdown", guardInset);
       handles.dispose();
       disposeSceneResources(scene);
       templates.forEach(disposeSceneResources);

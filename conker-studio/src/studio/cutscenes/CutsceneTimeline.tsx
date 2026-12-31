@@ -14,14 +14,25 @@ import {
   liveCamera,
   shots,
   ticksPerSecond,
+  type CutsceneTrack,
 } from "../scenes/cutscene.ts";
+import { editedCutscene } from "../scenes/cutsceneEdit.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
+import type { PointDrag } from "../scenes/cutsceneOverlay.ts";
 import type { CutTime } from "../scenes/cutsceneTimes.ts";
 import { bubbleAt } from "../scenes/cutsceneSubtitles.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import { changeCut, cutOf, moveTo, movementFor } from "./editTimes.ts";
+import { chosenCamera } from "./cameraPoints.ts";
+import {
+  changeCut,
+  changePoint,
+  cutOf,
+  movedPoint,
+  moveTo,
+  movementFor,
+} from "./editTimes.ts";
 import { timelineOf, type OpenCutscene } from "./loadCutscene.ts";
 import {
   TimelineTracks,
@@ -54,7 +65,10 @@ export function CutsceneTimeline({
     chosen = rows.get(tab.timelineRow ?? ""),
     [note, setNote] = useState<TimelineMark | null>(null),
     /** A cut that is dragged, or that the project does not have yet. */
-    [moved, setMoved] = useState<{ cut: CutTime; time: number } | null>(null);
+    [moved, setMoved] = useState<{ cut: CutTime; time: number } | null>(null),
+    picked = chosenCamera(cutscene, chosen, tab),
+    /** A camera whose point is dragged, or that the project does not have yet. */
+    [draft, setDraft] = useState<CutsceneTrack | null>(null);
   // Only what follows the cuts sees the move, so that the stage stays.
   const shown = moved
     ? {
@@ -64,10 +78,20 @@ export function CutsceneTimeline({
         ),
       }
     : cutscene;
+  const filmed = draft
+    ? { ...cutscene, tracks: tracks.with(draft.index, draft) }
+    : cutscene;
   // Close enough to tell one tick from the next.
   const mostZoom = Math.max(1, (length - start) / ticksPerSecond),
     zoom = Math.max(1, Math.min(tab.zoom, mostZoom));
-  const through = view.isLocked;
+  const through = view.isLocked,
+    isLocked = studio.readOnly || !!studio.busy,
+    /** One that stays, so that the 3D view is not drawn again for it. */
+    [dragPoint] = useState<PointDrag>(() => ({
+      grab: () => latestPoints.current.grab(),
+      show: (to) => latestPoints.current.show(to),
+      drop: (to) => latestPoints.current.drop(to),
+    }));
 
   useEffect(() => () => view.showCutscene(null), []);
   useLayoutEffect(
@@ -75,17 +99,24 @@ export function CutsceneTimeline({
       view.showCutscene({
         id: script.id,
         edits,
-        cutscene,
+        cutscene: filmed,
         time: tick,
         live: liveCamera(shown, tick),
         through,
         subtitles: bubbles,
         chosen: chosen?.tracks ?? [],
         chosenSubtitle: chosen?.subtitle ?? null,
+        chosenCamera: picked?.camera.index ?? null,
+        chosenPoint: picked?.point ?? null,
+        dragPoint: isLocked ? null : dragPoint,
       }),
-    [cutscene, edits, tick, through, bubbles, chosen, moved],
+    [
+      ...[cutscene, edits, tick, through, bubbles, chosen, moved],
+      ...[draft, picked?.point, isLocked],
+    ],
   );
   useEffect(() => setMoved(null), [opened]);
+  useEffect(() => setDraft(null), [opened, chosen?.id, picked?.point, through]);
   async function dropCut(cut: CutTime, time: number) {
     if (time === cut.time) return setMoved(null);
     let isMoved = false;
@@ -95,6 +126,37 @@ export function CutsceneTimeline({
       if (!isMoved) setMoved(null);
     }
   }
+  const place = picked &&
+    picked.point !== null && {
+      track: picked.camera.index,
+      point: picked.point,
+    };
+  const points: PointDrag = {
+      grab: playback.pause,
+      show(to) {
+        if (!to || !place) return setDraft(null);
+        const edit = movedPoint(studio, opened, place, to) ?? undefined;
+        setDraft(
+          editedCutscene(script, opened.stored, edit).tracks[place.track],
+        );
+      },
+      drop(to) {
+        if (!place) return;
+        const [x, y, z] = picked.camera.points[place.point];
+        if (to.join() === [x, y, z].join()) return setDraft(null);
+        points.show(to);
+        studio.run(async () => {
+          let isMoved = false;
+          try {
+            isMoved = !!(await changePoint(studio, script, opened, place, to));
+          } finally {
+            if (!isMoved) setDraft(null);
+          }
+        });
+      },
+    },
+    latestPoints = useRef(points);
+  latestPoints.current = points;
   const draggedTo = useRef<number | null>(null);
   function showTime(time: number) {
     draggedTo.current = Math.max(start, Math.min(time, length));
@@ -140,7 +202,7 @@ export function CutsceneTimeline({
       setNote(mark);
     }, []),
     choose = useCallback(
-      (id: string | null) => studio.set({ timelineRow: id }),
+      (id: string | null) => studio.set({ timelineRow: id, cameraPoint: null }),
       [],
     ),
     timeline = useRef<TimelineHandle>(null),
@@ -211,7 +273,7 @@ export function CutsceneTimeline({
         shots={list}
         shot={shot}
         cutOf={({ track, from }) =>
-          studio.readOnly || studio.busy
+          isLocked
             ? undefined
             : moved?.time === from
               ? moved.cut
@@ -238,7 +300,7 @@ export function CutsceneTimeline({
           },
           drop: (cut, time) => studio.run(() => dropCut(cut, time)),
         }}
-        dragEvent={studio.readOnly || studio.busy ? null : dragEvent}
+        dragEvent={isLocked ? null : dragEvent}
         draggedTo={draggedTo}
       />
       {/* Through the camera, the picture has the game's own bubbles. */}

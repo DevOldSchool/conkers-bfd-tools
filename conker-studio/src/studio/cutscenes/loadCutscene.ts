@@ -5,6 +5,7 @@ import {
   contentKey,
   eventKind,
   isOfShot,
+  trackKind,
   type Cutscene,
   type CutsceneEvent,
 } from "../scenes/cutscene.ts";
@@ -108,6 +109,8 @@ const isOffStage = (event: CutsceneEvent) =>
   event.kind === eventKind.subtitle ||
   event.kind === eventKind.sound ||
   event.kind === eventKind.loop;
+const isCamera = ({ tracks }: Cutscene, track: number) =>
+  tracks[track]?.kind === trackKind.camera;
 /** What a cutscene has on its stage, and when. */
 const stageKey = (
   { edited }: StudioController,
@@ -118,9 +121,15 @@ const stageKey = (
     // The same without an edit, so that the first cut to move is no exception.
     // Subtitles have tracks of their own, whose keys only place the bubble.
     Object.entries(edit?.keys ?? {}).filter(
-      ([track]) => !bubbles.some((bubble) => bubble.track.index === +track),
+      ([track]) =>
+        !isCamera(cutscene, +track) &&
+        !bubbles.some((bubble) => bubble.track.index === +track),
     ),
-    [edit?.paths, edit?.bindings],
+    // Nobody on the stage follows a camera.
+    Object.entries(edit?.paths ?? {}).filter(
+      ([track]) => !isCamera(cutscene, +track),
+    ),
+    edit?.bindings,
     contentKey(cutscene, isOffStage),
     // The objects are where the cutscene before it leaves them.
     Object.entries(edited).filter(

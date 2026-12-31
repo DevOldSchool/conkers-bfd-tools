@@ -65,6 +65,9 @@ export const pathLine = (points: number[][], active: boolean) =>
 
 export const cameraPath = (points: number[][], use: CameraUse) =>
   line(stretches(points), cameraColors[use], use !== "other");
+/** Changes where a line goes, and keeps what draws it. */
+export const redrawPath = (path: LineSegments2, points: number[][]) =>
+  path.geometry.setPositions(stretches(points));
 
 /** A camera that looks down -Z, with its picture at a distance of 1. */
 export function cameraOutline(use: CameraUse) {
@@ -89,19 +92,23 @@ export function areaCircle([x, y, z]: number[], radius: number) {
 }
 
 /** A number at a point that keeps its size on screen. */
-export function pointNumber(number: number, [x, y, z]: number[]) {
+export function pointNumber(
+  number: number,
+  [x, y, z]: number[],
+  isChosen = false,
+) {
   const size = 64,
     canvas = document.createElement("canvas"),
     context = canvas.getContext("2d")!;
   canvas.width = canvas.height = size;
-  context.fillStyle = "#222831";
+  context.fillStyle = isChosen ? "#ffa057" : "#222831";
   context.strokeStyle = "#ffa057";
   context.lineWidth = 5;
   context.beginPath();
   context.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
   context.fill();
   context.stroke();
-  context.fillStyle = "#ffffff";
+  context.fillStyle = isChosen ? "#222831" : "#ffffff";
   context.font = `600 ${number > 9 ? 28 : 34}px system-ui, sans-serif`;
   context.textAlign = "center";
   context.textBaseline = "middle";

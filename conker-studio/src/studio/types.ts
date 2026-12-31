@@ -239,6 +239,10 @@ export interface Tab {
   closedGroups?: string[];
   /** Moves speech without its subtitles and the stored mouth movement. */
   isSpeechAlone?: boolean;
+  /** The chosen point of the chosen camera's path. */
+  cameraPoint?: number | null;
+  /** Leaves the direction of a camera alone when its path changes. */
+  isAimFixed?: boolean;
 }
 export interface Layer {
   error?: string;

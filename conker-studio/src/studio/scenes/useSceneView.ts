@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { characterModel } from "../scripts/behaviorNames.ts";
 import { useStudio } from "../StudioContext.ts";
-import type { CutsceneFrame } from "./cutsceneOverlay.ts";
+import type { CutsceneFrame, TrackPick } from "./cutsceneOverlay.ts";
 import { partModel } from "./cutsceneParts.ts";
 import { createSceneRenderer } from "./sceneRenderer.ts";
 import { sceneRecords } from "./sceneRecords.ts";
@@ -23,7 +23,7 @@ export function useSceneView({
   /** Gives the view back before it moves. */
   unlock?: () => void;
   /** Replaces the selection of records in a cutscene. */
-  pickTrack?: (track: number | null) => void;
+  pickTrack?: (picked: TrackPick | null) => void;
 }) {
   const studio = useStudio(),
     tab = studio.tab,

@@ -987,6 +987,8 @@ try {
       [{ text: shown.text.index, pages: ["Nine", ..."pages"] }],
       "INVALID_INPUT",
     ],
+    [[{ camera: 1, point: 0, to: [0, 0, 0] }], "NOT_FOUND"],
+    [[{ camera: 0, point: 99, to: [0, 0, 0] }], "NOT_FOUND"],
   ] as const)
     await call(
       "changes_preview",
@@ -1023,6 +1025,26 @@ try {
     (await call("cutscene_tracks", { ...tracks, ...ctx })).length,
     now.length,
   );
+  // A camera turns to what it looked at, unless it should not.
+  const [filming] = inRom.cameras,
+    [x, y, z] = filming.points[0],
+    { track: camera } = filming,
+    movedBy = async (aim: "keep" | "leave") => {
+      const { token, changes } = await preview(
+        stepsOf({ camera, point: 0, to: [x + 100, y, z], aim }),
+      );
+      await finish(token, "rollback");
+      return changes[0].value as { cameras: object[] };
+    };
+  assert.equal(filming.original, undefined);
+  for (const aim of ["keep", "leave"] as const)
+    assert.deepEqual((await movedBy(aim)).cameras, [
+      {
+        ...filming,
+        points: [[x + 100, y, z], ...filming.points.slice(1)],
+        original: filming.points,
+      },
+    ]);
   // The same steps back leave no edit.
   const undone = await preview(
     stepsOf(
