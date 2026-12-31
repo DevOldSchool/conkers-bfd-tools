@@ -977,6 +977,10 @@ try {
     target: script.id,
     steps,
   });
+  const {
+    track: onAir,
+    shots: [{ from }],
+  } = inRom.cameras.find(({ shots }) => shots.length)!;
   for (const [steps, code] of [
     [[{ move: cut.id, to: cut.max + 1 }], "OUT_OF_RANGE"],
     [[{ move: "0:9999", to: 1 }], "NOT_FOUND"],
@@ -989,6 +993,13 @@ try {
     ],
     [[{ camera: 1, point: 0, to: [0, 0, 0] }], "NOT_FOUND"],
     [[{ camera: 0, point: 99, to: [0, 0, 0] }], "NOT_FOUND"],
+    [[{ camera: 1, set: "roll", to: 5, at: 0 }], "NOT_FOUND"],
+    [
+      [{ camera: onAir, set: "fieldOfView", to: 200, at: from }],
+      "OUT_OF_RANGE",
+    ],
+    [[{ camera: onAir, set: "roll", to: 5, at: 32000 }], "OUT_OF_RANGE"],
+    [[{ camera: onAir, set: "roll", to: null, at: from }], "INVALID_INPUT"],
   ] as const)
     await call(
       "changes_preview",
@@ -1037,14 +1048,62 @@ try {
       return changes[0].value as { cameras: object[] };
     };
   assert.equal(filming.original, undefined);
-  for (const aim of ["keep", "leave"] as const)
-    assert.deepEqual((await movedBy(aim)).cameras, [
-      {
-        ...filming,
-        points: [[x + 100, y, z], ...filming.points.slice(1)],
-        original: filming.points,
-      },
-    ]);
+  for (const aim of ["keep", "leave"] as const) {
+    const [moved, ...others] = (await movedBy(aim)).cameras;
+    assert.equal(others.length, 0);
+    assert.partialDeepStrictEqual(moved, {
+      track: camera,
+      points: [[x + 100, y, z], ...filming.points.slice(1)],
+      original: filming.points,
+    });
+    // What came with the path is no change of its own.
+    assert.deepEqual(
+      (moved as { changed?: object[] }).changed,
+      aim === "keep" ? [] : undefined,
+    );
+  }
+  // A zoom shows where the camera is live, and the way back leaves nothing.
+  const zoomed = { camera: onAir, set: "fieldOfView", at: from },
+    { fieldOfView } = inRom.cameras.find(({ track }) => track === onAir)!
+      .shots[0],
+    closer = await preview(stepsOf({ ...zoomed, to: fieldOfView! - 10 }));
+  await finish(closer.token, "rollback");
+  const [{ changed: zoomedValues }] = (
+    closer.changes[0].value as {
+      cameras: { changed: { name: string; before: number; after: number }[] }[];
+    }
+  ).cameras;
+  assert.equal(zoomedValues.length, 1);
+  assert.equal(zoomedValues[0].name, "fieldOfView");
+  assert(Math.abs(zoomedValues[0].before - zoomedValues[0].after - 10) < 0.01);
+  // A key comes and goes, at the start of a shot and later.
+  for (const at of [from, from + 7]) {
+    const key = { camera: onAir, set: "roll", at, scope: "moment" };
+    await call(
+      "changes_preview",
+      { ...ctx, changes: [stepsOf({ ...key, to: null })] },
+      "NOT_FOUND",
+    );
+    const added = await preview(stepsOf({ ...key, to: 25 }));
+    await finish(added.token, "rollback");
+    assert.partialDeepStrictEqual(added.changes[0].value, {
+      cameras: [{ changed: [{ name: "roll", before: 0 }] }],
+    });
+    const gone = await preview(
+      stepsOf({ ...key, to: 25 }, { ...key, to: null }),
+    );
+    await finish(gone.token, "rollback");
+    assert.deepEqual((gone.changes[0].value as { cameras: [] }).cameras, []);
+  }
+  const same = await preview(
+    stepsOf(
+      { move: speaking.id, to: spokenTo },
+      { ...zoomed, to: fieldOfView! - 10 },
+      { ...zoomed, to: null, scope: "camera" },
+    ),
+  );
+  assert.deepEqual((same.changes[0].value as { cameras: [] }).cameras, []);
+  await finish(same.token, "rollback");
   // The same steps back leave no edit.
   const undone = await preview(
     stepsOf(

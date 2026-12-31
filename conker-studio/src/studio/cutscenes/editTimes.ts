@@ -6,6 +6,15 @@ import {
   toSeconds,
 } from "../scenes/cutscene.ts";
 import {
+  addKey,
+  removeKey,
+  resetCameraValue,
+  setCameraValue,
+  type CameraValue,
+  type ValuePlace,
+  type ValueScope,
+} from "../scenes/cameraValues.ts";
+import {
   movePoint,
   resetCamera,
   resetPoint,
@@ -168,7 +177,7 @@ export const putPointBack = (
     script,
     opened,
     `Camera ${place.track} · point ${place.point + 1} back to the original`,
-    resetPoint(opened.stored, opened.edit, place, !studio.tab.isAimFixed),
+    resetPoint(opened.stored, opened.edit, place),
   );
 export const putCameraBack = (
   studio: StudioController,
@@ -182,6 +191,58 @@ export const putCameraBack = (
     opened,
     `Camera ${track} back to the original`,
     resetCamera(opened.stored, opened.edit, track),
+  );
+/** What a value of a camera is called. */
+export const valueNames: Record<CameraValue, string> = {
+  yaw: "Turn",
+  pitch: "Tilt",
+  roll: "Roll",
+  fieldOfView: "Field of view",
+};
+const valueLabel = ({ track, name }: Omit<ValuePlace, "time">) =>
+  `Camera ${track} · ${valueNames[name].toLowerCase()}`;
+export const changeValue = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  place: ValuePlace,
+  scope: ValueScope,
+  value: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    valueLabel(place),
+    setCameraValue(opened.stored, opened.edit, place, scope, value),
+  );
+/** Adds a key at a time, or takes away the one that is there. */
+export const toggleKey = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  place: ValuePlace,
+  hasKey: boolean,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `${valueLabel(place)} · ${hasKey ? "key removed" : "new key"}`,
+    (hasKey ? removeKey : addKey)(opened.stored, opened.edit, place),
+  );
+export const putValueBack = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  place: Omit<ValuePlace, "time">,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `${valueLabel(place)} back to the original`,
+    resetCameraValue(opened.stored, opened.edit, place),
   );
 export const changeText = (
   studio: StudioController,

@@ -3344,9 +3344,11 @@ try {
     // A point goes back by itself, and its fields stay where they are.
     await page.getByRole("button", { name: /^Point 5$/ }).click();
     const back = page.getByRole("button", {
-        name: "Point 5: back to the original",
-      }),
-      fieldsAt = (await pointFields.nth(0).boundingBox())!.y;
+      name: "Point 5: back to the original",
+    });
+    // A click would scroll to it.
+    await back.scrollIntoViewIfNeeded();
+    const fieldsAt = (await pointFields.nth(0).boundingBox())!.y;
     await back.click();
     await wait(() => !studio.busy && !studio.edited["script:2:3"]);
     await back.waitFor({ state: "detached" });
@@ -3356,9 +3358,77 @@ try {
     );
     assert.deepEqual(await place(), inRom);
     assert.equal((await pointFields.nth(0).boundingBox())!.y, fieldsAt);
+    // Its direction, roll and zoom are those at the time of the picture.
+    const value = (name: string) => page.getByLabel(name + " in degrees"),
+      setValue = async (name: string, to: number) => {
+        await value(name).fill(String(to));
+        await value(name).press("Enter");
+      },
+      rollsAt = () =>
+        page.evaluate(() =>
+          studio.edited["script:2:3"]?.keys?.[0].filter(([, id]) => id === 6),
+        );
+    await setValue("Field of view", 120);
+    await page.getByText("Enter 30 to 90 degrees.").waitFor();
+    await value("Field of view").press("Escape");
+    assert.equal(await value("Field of view").inputValue(), "50");
+    // A typed number is for the picture at which it was typed, also if a click
+    // on the timeline is what ends the typing.
+    const typedAt = await page.evaluate(() => studio.tab.cutsceneTime!),
+      turnedTo = +(await value("Turn").inputValue()) + 30,
+      ruler = (await slider.boundingBox())!;
+    await value("Turn").fill(String(turnedTo));
+    await page.mouse.click(
+      ruler.x + (ruler.width * 6.5) / 26.75,
+      ruler.y + ruler.height / 2,
+    );
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+    assert.notEqual(
+      await page.evaluate(() => studio.tab.cutsceneTime),
+      typedAt,
+    );
+    await page.evaluate((time) => studio.seekCutscene!(time), typedAt);
+    await page.waitForFunction(
+      (to) =>
+        +document.querySelector<HTMLInputElement>(
+          '[aria-label="Turn in degrees"]',
+        )!.value === to,
+      Math.round(turnedTo * 10) / 10,
+    );
+    await page.evaluate(() => studio.edit("undo"));
+    await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    await setValue("Roll", 20);
+    await page.getByText("Roll · 0").waitFor();
+    assert.equal(await undoLabel(), "Cutscene 3 · Camera 0 · roll");
+    assert.equal((await rollsAt())!.length, 1);
+    await click("This moment");
+    const { time } = await page.evaluate(() => ({
+      time: Math.floor(studio.tab.cutsceneTime!),
+    }));
+    await page.getByRole("button", { name: "Roll: key at this time" }).click();
+    await page
+      .locator('[aria-label="Roll: key at this time"][aria-pressed="true"]')
+      .waitFor();
+    assert((await rollsAt())!.some(([at]) => at === time));
+    // The numbers follow the picture, also to where another camera is live.
+    await page.evaluate(() => studio.seekCutscene!(0));
+    await click("Go to its shot");
+    await value("Roll").waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement!.ariaLabel),
+      "Direction and zoom of the camera",
+    );
+    await click("Changes");
+    await page.getByText("0° → 20°").waitFor();
+    await click("Properties");
+    await page
+      .getByRole("button", { name: "Roll: back to the original" })
+      .click();
+    await wait(() => !studio.busy && !studio.edited["script:2:3"]);
     await page.keyboard.press("ControlOrMeta+z");
     await page.getByRole("button", { name: "Put this camera back" }).click();
     await wait(() => !studio.edited["script:2:3"]);
+    await click("This shot");
     await click("Camera");
   })();
   await page.evaluate(() => studio.set({ timelineRow: null }));

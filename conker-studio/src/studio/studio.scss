@@ -98,6 +98,7 @@
   @include meta.load-css("cutscenes/CutsceneLinks");
   @include meta.load-css("cutscenes/CutsceneInspector");
   @include meta.load-css("cutscenes/CutsceneTiming");
+  @include meta.load-css("cutscenes/CameraValues");
   @include meta.load-css("cutscenes/PageField");
   @include meta.load-css("cutscenes/CameraPath");
 

@@ -142,10 +142,13 @@ const slid = movePoint(stored, undefined, first, [200, 100, 0], false)!;
 assert.equal(slid.keys, undefined);
 assert(offBy(slid, 0, [0, 0, -400]) > 20);
 assert.equal(movePoint(stored, slid, first, [0, 0, 0], false), null);
-// Back in its place it has the ROM's own direction, also after both kinds.
+// A move that keeps the aim keeps what a move without it left in view.
 const mixed = movePoint(stored, slid, first, [-90, 30, 0], true)!;
-assert(mixed.keys);
-assert.equal(movePoint(stored, mixed, first, [0, 0, 0], true), null);
+assert(offBy(mixed, 0, [0, 0, -400]) > 20);
+assert.equal(
+  movePoint(stored, mixed, first, [0, 0, 0], true)!.paths,
+  undefined,
+);
 // A point that goes back leaves no change, also after others.
 const both = movePoint(stored, moved, last, [900, 0, 40], true)!;
 assert.deepEqual(
@@ -159,12 +162,12 @@ assert.deepEqual(
   null,
 );
 assert.equal(resetCamera(stored, both, turned), null);
-// Each point has its own way back, and the last one takes the direction along.
+// Each point has its own way back, which takes the direction along.
 assert(isPointMoved(stored, both, first) && isPointMoved(stored, both, last));
-const oneBack = resetPoint(stored, both, last, false)!;
+const oneBack = resetPoint(stored, both, last)!;
 assert(isPointMoved(stored, oneBack, first));
 assert(!isPointMoved(stored, oneBack, last));
-assert.equal(resetPoint(stored, oneBack, first, false), null);
+assert.equal(resetPoint(stored, oneBack, first), null);
 // What else an edit changes stays, and one with more points keeps its keys.
 {
   const lists = {
@@ -181,7 +184,7 @@ assert.equal(resetPoint(stored, oneBack, first, false), null);
     edit: CutsceneEdit = { kind: "cutscene", keys: { [turned]: zoomed } };
   for (const keepsAim of [true, false]) {
     const away = movePoint(lists, edit, first, [200, 100, 0], keepsAim)!,
-      { paths, keys } = resetPoint(lists, away, first, keepsAim)!;
+      { paths, keys } = resetPoint(lists, away, first)!;
     assert.equal(paths, undefined);
     const sorted = (list: unknown[]) => list.map(String).sort();
     assert.deepEqual(sorted(keys![turned]), sorted(zoomed));
@@ -192,11 +195,9 @@ assert.equal(resetPoint(stored, oneBack, first, false), null);
       kind: "cutscene",
       paths: { [turned]: longer.with(0, [0, 50, 0, 1]) },
     };
-  assert.equal(resetPoint(stored, moved, first, false)!.keys, undefined);
+  assert.equal(resetPoint(stored, moved, first)!.keys, undefined);
 }
-assert.throws(() =>
-  resetPoint(stored, both, { track: turned, point: 3 }, true),
-);
+assert.throws(() => resetPoint(stored, both, { track: turned, point: 3 }));
 // One that follows another track turns by itself, and gets no keys.
 const followed = movePoint(
   stored,

@@ -17,6 +17,7 @@ import {
   eventsNotShown,
   trackLabel,
 } from "../scenes/cutsceneEvents.ts";
+import { isTurningPoint } from "../scenes/cutsceneKeys.ts";
 import { cutsceneNames, type NamedRecord } from "../scenes/cutsceneLinks.ts";
 import { readMusic, type Score } from "../scenes/cutsceneMusic.ts";
 import {
@@ -129,7 +130,10 @@ function keysOf(
   { values }: CutsceneTrack,
   names: Record<number, string>,
 ): TimelineEntry[] {
-  const channels = Map.groupBy([...values.values()].flat(), ([time]) => time);
+  const channels = Map.groupBy(
+    [...values.values()].flat().filter(isTurningPoint),
+    ([time]) => time,
+  );
   return [...channels]
     .sort(([a], [b]) => a - b)
     .map(([time, keys]) => ({

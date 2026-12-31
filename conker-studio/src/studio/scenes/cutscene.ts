@@ -124,7 +124,7 @@ export const contentKey = (
       .map(({ position, ...event }) => event),
   ]);
 /** The game's single-player view, in degrees (view_layout, 1501A8A0). */
-const fieldOfView = { x: 60.6, y: 50 };
+export const fieldOfView = { x: 60.6, y: 50 };
 export const ticksPerSecond = 60;
 /** Two decimals are enough to tell one tick from the next. */
 export const toSeconds = (ticks: number) =>
@@ -271,7 +271,9 @@ export const liveCamera = (cutscene: Cutscene, time: number) =>
 /** In radians. */
 export const DEGREE = Math.PI / 180;
 /** The field of view changes by at most this much either way (15020EC4). */
-const zoom = (value = 0) => Math.max(-20, Math.min(value, 40));
+export const zoomRange = { min: -20, max: 40 };
+export const zoom = (value = 0) =>
+  Math.max(zoomRange.min, Math.min(value, zoomRange.max));
 
 /** Where a camera looks if it has angles instead of a target (80089544). */
 export const AHEAD = 400;

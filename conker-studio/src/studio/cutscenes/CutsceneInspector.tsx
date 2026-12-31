@@ -15,6 +15,7 @@ import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
 import { chosenCamera } from "./cameraPoints.ts";
 import { CameraPath } from "./CameraPath.tsx";
+import { CameraValues } from "./CameraValues.tsx";
 import { CutsceneLinks } from "./CutsceneLinks.tsx";
 import { CutsceneTiming } from "./CutsceneTiming.tsx";
 import { timelineOf, useCutscene, type OpenCutscene } from "./loadCutscene.ts";
@@ -116,12 +117,19 @@ function ChosenRow({
       {row.asset && <AssetLink id={row.asset} />}
       <Button onClick={clear}>Choose nothing</Button>
       {picked && picked.camera.points.length > 0 && (
-        <CameraPath
-          script={script}
-          opened={opened}
-          camera={picked.camera}
-          point={picked.point}
-        />
+        <>
+          <CameraValues
+            script={script}
+            opened={opened}
+            camera={picked.camera}
+          />
+          <CameraPath
+            script={script}
+            opened={opened}
+            camera={picked.camera}
+            point={picked.point}
+          />
+        </>
       )}
       {groups.length > 0 && (
         <section className="cutscene-timing" aria-label="Times of this row">

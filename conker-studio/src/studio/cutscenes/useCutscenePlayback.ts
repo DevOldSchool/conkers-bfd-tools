@@ -9,6 +9,7 @@ import { createSpeechPlayer } from "../scenes/speechPlayer.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
+import { timeChanged } from "./useCutsceneTime.ts";
 
 /**
  * A window that was in the background must not jump ahead. After a slow frame,
@@ -73,6 +74,7 @@ export function useCutscenePlayback(script: Asset, opened: OpenCutscene) {
   function seek(next: number) {
     tab.cutsceneTime = next;
     redraw();
+    timeChanged();
   }
   function pause() {
     // Another window can pause it too, and then a frame could still follow.

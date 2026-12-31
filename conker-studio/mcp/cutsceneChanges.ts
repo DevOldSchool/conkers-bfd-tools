@@ -1,5 +1,19 @@
 import { z } from "zod";
 import { requireThat } from "../src/studio/catalog.ts";
+import {
+  cameraValueNames,
+  cameraValuesAt,
+  changedValues,
+  isOnlyKey,
+  keyAt,
+  removeKey,
+  resetCameraValue,
+  setCameraValue,
+  shotAt,
+  valueRange,
+  valueScopes,
+  valuesOf,
+} from "../src/studio/scenes/cameraValues.ts";
 import { eventKind, shots, trackKind } from "../src/studio/scenes/cutscene.ts";
 import { FARTHEST, movePoint } from "../src/studio/scenes/cutsceneCameras.ts";
 import {
@@ -70,6 +84,17 @@ const step = z.union([
     to: z.tuple([coordinate, coordinate, coordinate]),
     /** Whether it turns to look at the same things from there. */
     aim: z.enum(["keep", "leave"]).default("keep"),
+  }),
+  z.strictObject({
+    camera: index,
+    set: z.enum(cameraValueNames),
+    /**
+     * What it is at a time, in degrees. Null puts the value back as it was, or
+     * takes away the key with "moment".
+     */
+    to: z.number().nullable(),
+    at: index,
+    scope: z.enum(valueScopes).default("shot"),
   }),
 ]);
 export const cutsceneSteps = z.array(step).min(1).max(512);
@@ -204,10 +229,20 @@ export function describeCutscene(
       .filter(({ kind, points }) => kind === trackKind.camera && points.length)
       .map(({ index, points }) => ({
         track: index,
-        shots: seen.filter(({ track }) => track === index).length,
+        // What it does in between is in its keys.
+        shots: seen
+          .filter(({ track }) => track === index)
+          .map(({ from, to }) => ({
+            from,
+            to,
+            ...cameraValuesAt(cutscene.tracks[index], from),
+          })),
         points: points.map(placeOf),
-        ...((edit?.paths?.[index] || edit?.keys?.[index]) && {
+        ...(edit?.paths?.[index] && {
           original: stored.paths[index]?.map(placeOf),
+        }),
+        ...(edit?.keys?.[index] && {
+          changed: changedValues(stored, edit, cutscene, index),
         }),
       })),
     parts: times.groups.map(part).sort((a, b) => a.time - b.time),
@@ -236,7 +271,7 @@ export function describeCutsceneEdit(
     kind: edit.kind,
     ...rest,
     cuts: cuts.filter(hasMoved),
-    cameras: cameras.filter(({ original }) => original),
+    cameras: cameras.filter(({ original, changed }) => original || changed),
     parts: parts.filter(
       (part) =>
         ("text" in part && part.text.original) || part.events.some(hasMoved),
@@ -260,13 +295,14 @@ function requireTime(
 
 /** Applies the steps in order. Nothing if all is as in the ROM then. */
 export function changeCutscene(
-  { stored, spoken }: ProjectCutscene,
+  { script, stored, spoken }: ProjectCutscene,
   before: CutsceneEdit | undefined,
   steps: Step[],
 ): CutsceneEdit | null {
   return steps.reduce<CutsceneEdit | null>((current, step) => {
     const edit = current ?? undefined;
     if ("text" in step) return changeText(stored, edit, step);
+    if ("set" in step) return changeValue(script, stored, edit, step);
     if ("camera" in step) return changeCamera(stored, edit, step);
     const times = cutsceneTimes(stored, edit);
     if ("length" in step) {
@@ -302,7 +338,7 @@ export function changeCutscene(
 function changeCamera(
   stored: CutsceneLists,
   edit: CutsceneEdit | undefined,
-  { camera, point, to, aim }: Extract<Step, { camera: number }>,
+  { camera, point, to, aim }: Extract<Step, { point: number }>,
 ) {
   const { bindings, paths } = edit ? withCutsceneEdit(stored, edit) : stored;
   requireThat(
@@ -312,6 +348,66 @@ function changeCamera(
     "camera",
   );
   return movePoint(stored, edit, { track: camera, point }, to, aim === "keep");
+}
+
+function changeValue(
+  script: Asset,
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  { camera, set: name, to, at, scope }: Extract<Step, { set: string }>,
+) {
+  const cutscene = editedCutscene(script, stored, edit),
+    track = cutscene.tracks[camera];
+  requireThat(
+    track?.kind === trackKind.camera && track.points.length,
+    `Track ${camera} is not a camera with a path`,
+    "NOT_FOUND",
+    "camera",
+  );
+  requireThat(
+    valuesOf(track).includes(name),
+    `Camera ${camera} follows something, so its ${name} cannot be set`,
+    "INVALID_INPUT",
+    "set",
+  );
+  const place = { track: camera, name, time: at };
+  if (to === null && scope !== "moment") {
+    requireThat(
+      scope === "camera",
+      "Only all shots of a camera can go back together. Use the scope camera",
+      "INVALID_INPUT",
+      "scope",
+    );
+    return resetCameraValue(stored, edit, place);
+  }
+  requireThat(
+    shotAt(cutscene, camera, at),
+    `Camera ${camera} is not live at ${at}`,
+    "OUT_OF_RANGE",
+    "at",
+  );
+  if (to === null) {
+    requireThat(
+      keyAt(track, place),
+      `The ${name} of camera ${camera} has no key at ${at}`,
+      "NOT_FOUND",
+      "at",
+    );
+    requireThat(
+      !isOnlyKey(stored, track, name),
+      `This is the only key for the ${name} of camera ${camera}`,
+    );
+    return removeKey(stored, edit, place);
+  }
+  const [min, max] = valueRange(cutscene, place, scope);
+  // A stored value is a float, so the end of a range has more decimals.
+  requireThat(
+    to >= min - 0.01 && to <= max + 0.01,
+    `The ${name} can be from ${min.toFixed(2)} to ${max.toFixed(2)} there`,
+    "OUT_OF_RANGE",
+    "to",
+  );
+  return setCameraValue(stored, edit, place, scope, to);
 }
 
 function changeText(

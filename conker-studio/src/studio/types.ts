@@ -243,6 +243,8 @@ export interface Tab {
   cameraPoint?: number | null;
   /** Leaves the direction of a camera alone when its path changes. */
   isAimFixed?: boolean;
+  /** What a new direction, roll or field of view of a camera is for. */
+  valueScope?: "shot" | "camera" | "moment";
 }
 export interface Layer {
   error?: string;

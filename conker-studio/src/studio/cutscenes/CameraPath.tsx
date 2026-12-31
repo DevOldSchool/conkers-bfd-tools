@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { NumberField } from "../../components/NumberField/NumberField.tsx";
@@ -44,6 +44,13 @@ export function CameraPath({
     isEdited = !!(edit?.paths?.[track] || edit?.keys?.[track]),
     isMoved = (point: number) => isPointMoved(stored, edit, { track, point }),
     fields = useRef<HTMLDivElement>(null);
+  // The fields are below what else a camera has, and a click in the Outside
+  // view can choose a point too. The only point is chosen by itself.
+  const { cameraPoint } = studio.tab;
+  useEffect(() => {
+    if (cameraPoint != null)
+      fields.current?.scrollIntoView({ block: "nearest" });
+  }, [track, cameraPoint]);
   return (
     <section
       className="cutscene-timing camera-path"
@@ -101,7 +108,7 @@ export function CameraPath({
                 onClick={() => {
                   // The button goes away. In a field, the keys for Undo would
                   // not reach the project.
-                  fields.current?.focus();
+                  fields.current?.focus({ preventScroll: true });
                   return putPointBack(studio, script, opened, { track, point });
                 }}
               />

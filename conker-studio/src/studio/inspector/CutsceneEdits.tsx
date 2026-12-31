@@ -1,8 +1,10 @@
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { cutsceneSpace, isCutscene } from "../catalog.ts";
+import { valueNames } from "../cutscenes/editTimes.ts";
 import { trackRow } from "../cutscenes/timelineRows.ts";
 import { displayText } from "../audio/dialogue.ts";
+import { changedValues, LEAST } from "../scenes/cameraValues.ts";
 import {
   eventKind,
   shots,
@@ -67,7 +69,7 @@ function textWithCodes(text = "") {
   );
 }
 
-/** One line for each point, or for a camera that only turns. */
+/** One line for each point and value, or for what Studio does not set. */
 function movedCameras(
   stored: CutsceneLists,
   { paths }: CutsceneLists,
@@ -81,7 +83,7 @@ function movedCameras(
     );
   return [...changed].map(Number).flatMap((track): CutsceneChange[] => {
     if (cutscene.tracks[track]?.kind !== trackKind.camera) return [];
-    const name = trackLabel(cutscene.tracks[track], track),
+    const label = trackLabel(cutscene.tracks[track], track),
       time =
         shots(cutscene).find((shot) => shot.track === track)?.from ??
         cutscene.start,
@@ -91,7 +93,7 @@ function movedCameras(
           ? []
           : [
               {
-                title: `${name} · point ${i + 1}`,
+                title: `${label} · point ${i + 1}`,
                 before,
                 after,
                 time,
@@ -99,11 +101,25 @@ function movedCameras(
               },
             ];
       });
-    return points.length
-      ? points
+    const values = changedValues(stored, edit, cutscene, track).map(
+      ({ name, time, before, after }) => ({
+        title: `${label} · ${valueNames[name].toLowerCase()}`,
+        // Keys can be other ones without a change yet.
+        ...(Math.abs(after - before) < LEAST
+          ? { before: "Original", after: "Other keys" }
+          : {
+              before: `${Math.round(before * 10) / 10}°`,
+              after: `${Math.round(after * 10) / 10}°`,
+            }),
+        time,
+        camera: track,
+      }),
+    );
+    return points.length || values.length
+      ? [...points, ...values]
       : [
           {
-            title: `${name} · values`,
+            title: `${label} · values`,
             before: "Original",
             after: "Changed",
             time,

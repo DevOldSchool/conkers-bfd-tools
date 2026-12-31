@@ -81,6 +81,12 @@ Call `project_open` with the source, or use `project_create` with the source and
   - `{ "length": 2000 }` sets the time of the end. `lost` in the preview lists the events that the cutscene then never reaches.
   - `{ "text": 4, "shape": "shout", "pages": ["{red}HEY", "YOU"] }` changes the text of a subtitle by its index. Leave out `shape` or `pages` to keep them. `pages` needs as many pages as the text has.
   - `{ "camera": 6, "point": 0, "to": [120, 300, -40] }` moves a point of a camera's path, counted from 0, to whole numbers. `cameras` lists them by track. The camera turns to go on looking at the same things, unless `aim` is `leave`. One that follows a character or track always does. Read `cutscene_tracks` with `times` and the project to see where it looks.
+  - `{ "camera": 6, "set": "yaw", "to": -30, "at": 240 }` sets what a camera shows at a time when it is live, in degrees. `set` is `yaw` (higher turns left), `pitch` (higher tilts up), `roll` (higher leans left) or `fieldOfView` (from top to bottom, lower zooms in). One that follows a character or track has only `roll` and `fieldOfView`. `scope` says what else changes:
+    - `shot`, the default, changes the rest of that shot by as much.
+    - `camera` changes all shots of the camera by as much.
+    - `moment` gives the camera a key at that time. It moves there from the key before it or the start of the shot, and on to the next key. Without a next key, the rest of the shot changes by as much. The value that it already has there gives it a key that holds it.
+  - A `to` of `null` with a `scope` of `moment` removes the key at that time. With `camera` it puts the value back in all shots. If the camera turned with its path, `yaw` and `pitch` go back to that direction, and otherwise to the original.
+  - `shots` in `cameras` lists when each camera is live and its values at the start. The preview lists each value that was `changed` at the time when it differs most.
   - Steps that put everything back remove the edit, and so does `remove`. There is no way yet to add or remove events, or to change how characters move.
 - `project_validate` reports pending IDs, missing layers, preview-only edits and configuration problems. An editor preview can be valid even when a configuration cannot be built.
 
