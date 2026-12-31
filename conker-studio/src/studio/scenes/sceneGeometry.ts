@@ -10,7 +10,7 @@ const wrap = (mode: number) =>
       : THREE.ClampToEdgeWrapping;
 export const radians = (degrees: number) => (degrees * Math.PI) / 180;
 export function createSceneTexture(
-  part: Pick<Part, "wrap">,
+  part: Pick<Part, "wrap"> & { isSmooth?: boolean },
   image: Part["original"],
 ) {
   if (!image) return null;
@@ -25,6 +25,7 @@ export function createSceneTexture(
   );
   map.wrapS = wrap(part.wrap[0]);
   map.wrapT = wrap(part.wrap[1]);
+  if (part.isSmooth) map.magFilter = map.minFilter = THREE.LinearFilter;
   map.needsUpdate = true;
   return map;
 }

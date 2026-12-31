@@ -365,6 +365,14 @@ export type MouthRecord = [
   expression: number,
   ticks: number,
 ];
+/** How the game draws it, which pictures it takes and its color. */
+export type SceneSky = [
+  mode: number,
+  selection: number,
+  red: number,
+  green: number,
+  blue: number,
+];
 export type SceneTune = [
   sequence: number,
   volume: number,
@@ -471,6 +479,8 @@ export interface Asset extends AudioInfo, Transform {
   start: number;
   /** What the scene of a script plays by itself. */
   music?: SceneTune[];
+  /** What is behind the scene of a script. */
+  sky?: SceneSky;
   /** The camera tracks of a scene script that the game uses. */
   cameras: number;
   scenes: number[];

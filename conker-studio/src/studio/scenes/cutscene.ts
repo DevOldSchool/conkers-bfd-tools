@@ -94,13 +94,21 @@ export const command = {
   changeScene: 0x44,
   farLimit: 0x58,
   fadeAtEnd: 0x59,
+  plainSky: 0x62,
   effectsVolume: 0x63,
   caption: 0x65,
+  effect: 0x6c,
+  hideLevel: 0x6d,
   facePicture: 0x6f,
   holdAtEnd: 0x70,
   start: 0x77,
+  hideSky: 0x7c,
   speaker: 0x7e,
+  harbourSky: 0x7f,
+  darkSky: 0x84,
 };
+/** The effect that switches between day and night. */
+export const SUNLIGHT = 4;
 /** Uses of the caption command that show a text. Others do something else. */
 export const captionStyles = [17, 18, 21];
 /**

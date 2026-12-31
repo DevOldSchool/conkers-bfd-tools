@@ -1,6 +1,7 @@
 import { displayText } from "../audio/dialogue.ts";
 import {
   captionStyles,
+  SUNLIGHT,
   trackKind,
   eventKind,
   command,
@@ -80,6 +81,15 @@ const commands: Record<number, Label> = {
   [command.showObject]: ({ arguments: [on] }) =>
     on ? "Show object" : "Hide object",
   [command.effectsVolume]: () => "Volume of sound effects",
+  [command.plainSky]: () => "Sky of one color",
+  [command.hideSky]: ({ arguments: [on] }) => (on ? "Show sky" : "Hide sky"),
+  [command.darkSky]: ({ arguments: [off] }) =>
+    off ? "End of dark sky" : "Dark sky",
+  [command.harbourSky]: () => "Sky after the harbour",
+  [command.hideLevel]: ({ arguments: [on] }) =>
+    on ? "Show level" : "Hide level",
+  [command.effect]: ({ arguments: [effect, isDay] }) =>
+    effect === SUNLIGHT ? (isDay ? "Day" : "Night") : undefined,
   [command.nextScript]: ({ arguments: [slot] }) =>
     `Continue with script ${slot}`,
   [command.nearLimit]: () => "Near view limit",
@@ -140,7 +150,12 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
       if (
         value === command.start ||
         value === command.showEveryone ||
-        value === command.effectsVolume
+        value === command.effectsVolume ||
+        value === command.plainSky ||
+        value === command.hideSky ||
+        value === command.darkSky ||
+        value === command.harbourSky ||
+        value === command.hideLevel
       )
         return false;
       if (value === command.showObject) return subject !== trackKind.prop;

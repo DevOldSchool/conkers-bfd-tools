@@ -935,6 +935,39 @@ try {
       },
     });
   };
+  // The sky is behind the camera's picture, until the cutscene hides it. Each
+  // place is a part of the picture that has nothing in front of the sky.
+  const skyColor = (across: number, down: number) =>
+    sceneView.evaluate(
+      (canvas, [across, down]) => {
+        const { width, height } = canvas as HTMLCanvasElement,
+          copy = new OffscreenCanvas(width, height).getContext("2d")!,
+          picture = Math.min(width, (height * 4) / 3);
+        copy.drawImage(canvas as HTMLCanvasElement, 0, 0);
+        return [
+          ...copy.getImageData(
+            (width - picture) / 2 + picture * across,
+            height * down,
+            1,
+            1,
+          ).data,
+        ].slice(0, 3);
+      },
+      [across, down],
+    );
+  await openCutscene("script:43:1");
+  await acting(60);
+  const beachSky = await skyColor(0.5, 0.2);
+  assert(beachSky[2] > 100 && beachSky[0] < 40, `Not blue: ${beachSky}`);
+  await openCutscene("script:4:1");
+  await acting(0);
+  let clouds: number[] = [];
+  for (let tries = 0; tries < 20 && !(clouds[2] > 20); tries++) {
+    await page.waitForTimeout(100);
+    clouds = await skyColor(0.4, 0.45);
+  }
+  assert(clouds[2] > 20, `No clouds: ${clouds}`);
+  assert.notDeepEqual(clouds, [0x22, 0x28, 0x31]);
   await openCutscene("script:2:3");
   const unmarked = await acting(270);
   await clickPicture(0.35, 0.65);

@@ -41,6 +41,33 @@ const KEEP = 0x7fffffff;
 export const applyChange = (stored: number[], change?: (number | null)[]) =>
   stored.map((value, axis) => change?.[axis] ?? value) as Vector;
 
+/** The event programs that can play a scene script. */
+export function callersOf(
+  records: Catalog["records"],
+  { scene, native }: Pick<Asset, "scene" | "native">,
+) {
+  return [...records.values()].filter(
+    (row) =>
+      row.kind === "program" &&
+      row.scriptRequests?.some(
+        ([, slot, of]) =>
+          slot === native &&
+          (of == null ? row.scenes.includes(scene) : of === scene),
+      ),
+  );
+}
+/** The one cutscene that this one follows by itself. */
+export function scriptBefore(
+  records: Catalog["records"],
+  { scene, native }: Pick<Asset, "scene" | "native">,
+) {
+  const before = [...records.values()].filter(
+    (row) =>
+      row.kind === "script" && row.scene === scene && row.next === native,
+  );
+  return before.length === 1 ? before[0] : undefined;
+}
+
 /** The events that must be complete before any of these start, in order. */
 export function eventsBefore(
   records: Catalog["records"],
@@ -159,31 +186,22 @@ export async function changesBefore(
   followed: string[] = [],
 ): Promise<ObjectChanges> {
   const { records, program } = catalog,
-    { scene, native } = script,
-    all = [...records.values()],
+    { scene } = script,
     runsHere = (row: Asset | undefined) =>
       row?.kind === "program" && row.scenes.includes(scene),
-    callers = all.filter(
-      (row) =>
-        row.kind === "program" &&
-        row.scriptRequests?.some(
-          ([, slot, of]) =>
-            slot === native && (of == null ? runsHere(row) : of === scene),
-        ),
-    ),
+    callers = callersOf(records, script),
     changes: ObjectChanges = new Map();
   if (!callers.length) {
-    const before = all.filter(
-      (row) =>
-        row.kind === "script" && row.scene === scene && row.next === native,
-    );
-    if (before.length !== 1 || followed.includes(before[0].id)) return changes;
-    const [one] = before,
-      left = await changesBefore(catalog, one, read, [...followed, script.id]);
+    const one = scriptBefore(records, script);
+    if (!one || followed.includes(one.id)) return changes;
+    const left = await changesBefore(catalog, one, read, [
+      ...followed,
+      script.id,
+    ]);
     applyCutscene(
       left,
       await read(one),
-      all.filter((row) => row.scene === scene),
+      [...records.values()].filter((row) => row.scene === scene),
     );
     return left;
   }

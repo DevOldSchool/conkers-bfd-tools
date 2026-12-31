@@ -264,6 +264,15 @@ fn scene_music(header: &[u8]) -> Vec<[usize; 3]> {
         .collect()
 }
 
+/// How a scene draws its sky, which pictures it takes for that, and its color
+/// (sky_init_level, 15000AD0).
+fn scene_sky(header: &[u8]) -> Option<[u8; 5]> {
+    let &[red, green, blue, mode, selection] = header.get(5..10)? else {
+        return None;
+    };
+    Some([mode, selection, red, green, blue])
+}
+
 /// The events that have to be complete before an event starts, and those that
 /// completing it completes as well.
 fn event_links(data: &[u8], id: usize) -> [Vec<usize>; 2] {
@@ -288,8 +297,10 @@ pub(super) fn decode(
     for scene in 0..69 {
         let event_list = asset(rom, 0x15, scene)?;
         let mut music = vec![];
+        let mut sky = None;
         if !event_list.is_empty() {
             music = scene_music(segment(&event_list, 0));
+            sky = scene_sky(segment(&event_list, 0));
             let ids = segment(&event_list, 1);
             ensure!(
                 ids.len() == usize::from(segment(&event_list, 0)[18]) * 2,
@@ -311,6 +322,7 @@ pub(super) fn decode(
             match inflate(stream).and_then(|data| cutscenes::record(&data, scene, slot, out)) {
                 Ok(mut script) => {
                     script["music"] = json!(music);
+                    script["sky"] = json!(sky);
                     logic.push(script)
                 }
                 Err(error) => issues.push(format!("Scene {scene} script {slot}: {error}")),
@@ -359,6 +371,13 @@ mod tests {
         header[0x2c..0x2e].fill(0);
         assert_eq!(scene_music(&header), [[9, 500, 0]]);
         assert!(scene_music(&header[..0x30]).is_empty());
+    }
+
+    #[test]
+    fn a_scene_has_a_sky() {
+        let header = [0, 0, 0, 0, 255, 200, 217, 230, 4, 1];
+        assert_eq!(scene_sky(&header), Some([4, 1, 200, 217, 230]));
+        assert_eq!(scene_sky(&header[..9]), None);
     }
 
     #[test]

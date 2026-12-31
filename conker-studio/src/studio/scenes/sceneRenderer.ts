@@ -68,6 +68,14 @@ import {
   changesBefore,
   type ObjectChange,
 } from "./earlierEvents.ts";
+import {
+  isLevelHidden,
+  skyAt,
+  skyChangesBefore,
+  skyRows,
+  type SkyChanges,
+} from "./cutsceneSky.ts";
+import { createSkyOverlay } from "./skyOverlay.ts";
 import { createSubtitleOverlay } from "./subtitleOverlay.ts";
 import {
   createCutsceneStage,
@@ -92,7 +100,7 @@ const GAME_LAYERS = ["initial", "scenery", "placement", "character", "draft"];
 
 interface SurfaceUse {
   material: THREE.MeshBasicMaterial;
-  part: Pick<Part, "wrap">;
+  part: Pick<Part, "wrap"> & { isSmooth?: boolean };
   /** What it shows. A cutscene adds some uses later. */
   stamp: string;
 }
@@ -117,6 +125,15 @@ export function createSceneRenderer(
     alpha: false,
     preserveDrawingBuffer: true,
   });
+  // The game draws the parts of a model in their stored order, and of two on the
+  // same surface, such as an eye and its lid, the last one shows. By default the
+  // order of their materials decides, which is the order that pictures load in.
+  renderer.setOpaqueSort(
+    (a, b) =>
+      a.groupOrder - b.groupOrder ||
+      a.renderOrder - b.renderOrder ||
+      a.id - b.id,
+  );
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   const scene = new THREE.Scene(),
@@ -124,7 +141,8 @@ export function createSceneRenderer(
     lens = camera.clone(),
     cameras = createCutsceneOverlay();
   const subtitles = createSubtitleOverlay(studio, () => draw());
-  let cutsceneFrame: CutsceneFrame | null = null;
+  let cutsceneFrame: CutsceneFrame | null = null,
+    skyBefore: SkyChanges | undefined;
   // The original viewer works in 8-bit display values. Preserve that color
   // pipeline and specify background/grid colors in the same output space.
   const display = (hex: number) =>
@@ -204,6 +222,18 @@ export function createSceneRenderer(
     if (!surfaces.has(image)) surfaces.set(image, { uses: [], original });
     surfaces.get(image)!.uses.push({ ...use, stamp: "Original" });
   }
+  const sky = createSkyOverlay(
+    async (image, create) => {
+      const original = await modelViewer().texture(image);
+      if (!original || closed) return null;
+      const material = create(original),
+        part = { wrap: [], isSmooth: true };
+      material.map = createSceneTexture(part, original);
+      addSurface(image, original, { material, part });
+      return material;
+    },
+    () => void refresh().catch(studio.fail),
+  );
   const cullable = new Set<THREE.MeshBasicMaterial>();
   // Every clone of a model uses the same material. Replace its texture once,
   // leaving unrelated buffers, draw order, camera and sibling instances intact.
@@ -445,6 +475,7 @@ export function createSceneRenderer(
   }
   function clearStage() {
     staging = null;
+    skyBefore = undefined;
     studio.stagedCutscene = null;
     stage.close();
     for (const [id, object] of replaced) entries.set(id, object);
@@ -516,20 +547,22 @@ export function createSceneRenderer(
     const own = (staging = Symbol());
     // Bodies are cloned and entries replaced, so the scene has to be there.
     await ready;
-    const before = await changesBefore(
-      studio.catalog,
-      studio.catalog.get(id),
-      async (script) =>
+    const script = studio.catalog.get(id),
+      read = async (script: Asset) =>
         editedCutscene(
           script,
           await loadCutsceneLists(script, readViewerBytes),
           studio.edited[script.id] as CutsceneEdit | undefined,
-        ),
-    ).catch((error) => {
+        );
+    const [before, sky] = await Promise.all([
+      changesBefore(studio.catalog, script, read),
+      skyChangesBefore(studio.catalog.records, script, read),
+    ]).catch((error) => {
       console.warn("Earlier events unavailable", id, error);
-      return new Map<number, ObjectChange>();
+      return [new Map<number, ObjectChange>(), undefined] as const;
     });
     if (staging !== own) return;
+    skyBefore = sky;
     for (const { selector } of rows) {
       const row = objectRecord(rows, selector);
       if (row) named.add(row.id);
@@ -649,13 +682,15 @@ export function createSceneRenderer(
    * characters and objects that the game does not show at that time.
    */
   function outOfShot({ cutscene, time }: CutsceneFrame) {
-    const switches = objectSwitches(cutscene, time);
+    const switches = objectSwitches(cutscene, time),
+      noLevel = isLevelHidden(cutscene, time);
     const objects = [...entries].flatMap(([id, object]) => {
       const row = studio.catalog.records.get(id);
       if (!row) return [];
       const absent =
         !GAME_LAYERS.includes(row.kind) ||
         row.drawEnabled === false ||
+        (noLevel && row.kind === "initial") ||
         (row.spawn
           ? !replaced.has(id) && (!row.model || addedLater(row))
           : !!row.model && !(shownBy(row, switches) ?? !offAtStart(row)));
@@ -689,7 +724,19 @@ export function createSceneRenderer(
     renderer.setScissorTest(true);
     renderer.setScissor(...area);
     renderer.setViewport(...area);
+    renderer.autoClear = false;
+    const script = studio.catalog.get(frame.id);
+    sky.draw(
+      renderer,
+      skyAt(script, frame.cutscene, frame.time, skyBefore),
+      skyRows(script, shot),
+      shot,
+      lens,
+      area[3],
+    );
     renderer.render(scene, lens);
+    renderer.autoClear = true;
+    renderer.setClearColor(background);
     for (const object of hidden) object.visible = true;
     return true;
   }
@@ -1230,6 +1277,7 @@ export function createSceneRenderer(
       studio.stagedCutscene = null;
       stage.close();
       subtitles.close();
+      sky.close();
       controls.dispose();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visibility);
