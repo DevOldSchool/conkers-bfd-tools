@@ -111,6 +111,14 @@ export const isOfShot = ({ kind, value }: { kind: number; value: number }) =>
   kind === eventKind.cut ||
   (kind === eventKind.command &&
     (value === command.nearLimit || value === command.farLimit));
+/**
+ * What Studio keeps in the last numbers of a cut. The game reads only its
+ * camera, and every stored one has zeros there.
+ */
+export const cutMark = {
+  /** The camera is live already, but it is still a shot of its own. */
+  sameCamera: 1,
+};
 /** All that happens in a cutscene apart from some events, to compare two. */
 export const contentKey = (
   { length, start, events }: Cutscene,
@@ -226,8 +234,15 @@ export function readCutscene(
         ),
     },
   ];
-  for (const { time, value } of changes)
-    if (isCamera(value) && cuts.at(-1)!.track !== value)
+  for (const {
+    time,
+    value,
+    arguments: [mark],
+  } of changes)
+    if (
+      isCamera(value) &&
+      (cuts.at(-1)!.track !== value || mark === cutMark.sameCamera)
+    )
       cuts.push({ time, track: value });
   return { length, start, tracks, events, cuts };
 }
@@ -334,6 +349,15 @@ export function cameraAt(
   };
 }
 
+/** The cameras that a cut at a time can go to. The game skips the others. */
+export const camerasAt = (cutscene: Cutscene, time: number) =>
+  cutscene.tracks.flatMap(({ index }) =>
+    cameraAt(cutscene, index, time) ? index : [],
+  );
+/** When a track has keys. */
+export const valueTimes = ({ values }: CutsceneTrack) =>
+  [...values.values()].flatMap((keys) => keys.map(([time]) => time));
+
 /** The track that moves an actor or object. The game keeps the last one. */
 export const trackOf = ({ tracks }: Cutscene, kind: number, subject: number) =>
   tracks.findLast(
@@ -416,6 +440,18 @@ export function shots({ cuts, start, length, tracks }: Cutscene) {
       ({ track, from, to }) =>
         to > from && tracks[track]?.kind === trackKind.camera,
     );
+}
+
+/** When a camera is live. A cut to itself does not end that. */
+export function shotsOf(cutscene: Cutscene, track: number) {
+  const own: { track: number; from: number; to: number }[] = [];
+  for (const shot of shots(cutscene)) {
+    if (shot.track !== track) continue;
+    const last = own.at(-1);
+    if (last?.to === shot.from) last.to = shot.to;
+    else own.push(shot);
+  }
+  return own;
 }
 
 /** Minutes, seconds and tenths. */

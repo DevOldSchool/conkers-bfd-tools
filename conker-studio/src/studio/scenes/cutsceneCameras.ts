@@ -7,7 +7,7 @@ import {
   isPlaced,
   lookMode,
   readTrack,
-  shots,
+  shotsOf,
   trackKind,
   trackPosition,
   valueAt,
@@ -262,35 +262,103 @@ function aimedKeys(
   return list;
 }
 
+export const cutsceneOf = (lists: CutsceneLists) =>
+  editedCutscene(
+    { length: cutsceneLength(lists), start: cutsceneStart(lists) },
+    lists,
+  );
 /** The keys for another path, from how a version of the cutscene looks. */
-function aimedAlong(from: CutsceneLists, track: number, points: StoredPoint[]) {
-  const cutscene = editedCutscene(
-      { length: cutsceneLength(from), start: cutsceneStart(from) },
-      from,
-    ),
+function aimedAlong(
+  from: CutsceneLists,
+  track: number,
+  points: StoredPoint[],
+  /** When the camera is live, if that is not as in this version. */
+  live?: Shot[],
+) {
+  const cutscene = cutsceneOf(from),
     camera = cutscene.tracks[track];
   return aimedKeys(
     from.keys[track] ?? [],
     camera,
     { ...camera, points, path: measurePath(points) },
-    shots(cutscene).filter((shot) => shot.track === track),
+    live?.length ? live : shotsOf(cutscene, track),
     cutscene.tracks.filter(
       (each) => each.kind === trackKind.actor && isPlaced(each),
     ),
   );
 }
-/** The ROM's keys, turned to what it films there from the path that it has. */
+/**
+ * The ROM's keys, turned to what it films there from the path that it has, for
+ * the shots that it has now.
+ */
 export function ownAim(
   stored: CutsceneLists,
-  { paths }: CutsceneLists,
+  lists: CutsceneLists,
   track: number,
 ) {
   const own = stored.keys[track] ?? [],
-    path = paths[track];
+    path = lists.paths[track];
   return stored.paths[track]?.length !== path.length ||
     isSame(path, stored.paths[track])
     ? own
-    : aimedAlong(stored, track, path);
+    : aimedAlong(stored, track, path, shotsOf(cutsceneOf(lists), track));
+}
+/**
+ * The same, but for the shots of the ROM where the keys are still for those, as
+ * in projects from before cuts changed the aim.
+ */
+export function knownAim(
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+  track: number,
+) {
+  const aim = ownAim(stored, lists, track),
+    own = stored.keys[track] ?? [],
+    keys = lists.keys[track] ?? [];
+  if (
+    aim === own ||
+    turns.every((id) => isSame(keysOf(keys, id), keysOf(aim, id)))
+  )
+    return aim;
+  const earlier = aimedAlong(stored, track, lists.paths[track]);
+  return turns.reduce(
+    (list, id) =>
+      isSame(keysOf(keys, id), keysOf(earlier, id))
+        ? withKeys(list, id, keysOf(earlier, id), own)
+        : list,
+    aim,
+  );
+}
+/** Keys for new shots. What turned with a path still does, all through them. */
+export function keysForShots(
+  stored: CutsceneLists,
+  before: CutsceneLists,
+  after: CutsceneLists,
+): StoredKey[][] {
+  return after.keys.map((list, track) => {
+    const [kind, look] = after.bindings[track] ?? [];
+    if (
+      kind !== trackKind.camera ||
+      look !== lookMode.angles ||
+      isSame(after.paths[track], stored.paths[track])
+    )
+      return list;
+    const own = stored.keys[track] ?? [],
+      old = knownAim(stored, before, track),
+      now = ownAim(stored, after, track),
+      isLike = (keys: StoredKey[]) => (id: number) =>
+        isSame(keysOf(list, id), keysOf(keys, id)),
+      aimed = turns.filter(isLike(old));
+    // One that is as in the ROM can be so because the camera was not turned.
+    const turning =
+      aimed.length === turns.length
+        ? aimed
+        : aimed.filter((id) => !isLike(own)(id));
+    return turning.reduce(
+      (keys, id) => withKeys(keys, id, keysOf(now, id), own),
+      list,
+    );
+  });
 }
 
 /**
@@ -318,17 +386,12 @@ export function movePoint(
   if (keepsAim && isTurned && track in lists.keys) {
     const keys = lists.keys[track],
       own = stored.keys[track] ?? [];
-    const all = shots(
-      editedCutscene(
-        { length: cutsceneLength(lists), start: cutsceneStart(lists) },
-        lists,
-      ),
-    ).filter((shot) => shot.track === track);
+    const all = shotsOf(cutsceneOf(lists), track);
     // From the ROM's own aim, so that a point that goes back leaves no change.
     // A direction that something else set is the one to keep.
     const isOwn =
         stored.paths[track]?.length === path.length &&
-        hasDirection(keys, ownAim(stored, lists, track), all),
+        hasDirection(keys, knownAim(stored, lists, track), all),
       isBack =
         isSame(moved, stored.paths[track]) && hasDirection(keys, own, all);
     const next =
@@ -398,7 +461,7 @@ export function timeAtPoint(
     const at = trackPosition(camera, time);
     return Math.hypot(at[0] - x, at[1] - y, at[2] - z);
   };
-  const own = shots(cutscene).filter((shot) => shot.track === track);
+  const own = shotsOf(cutscene, track);
   let best = now,
     nearest = own.some(({ from, to }) => now >= from && now < to)
       ? farFrom(now) - 0.5

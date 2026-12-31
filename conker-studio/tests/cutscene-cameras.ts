@@ -20,6 +20,11 @@ import {
   editedCutscene,
   type CutsceneLists,
 } from "../src/studio/scenes/cutsceneEdit.ts";
+import {
+  cutAt,
+  cutsceneTimes,
+  moveCut,
+} from "../src/studio/scenes/cutsceneTimes.ts";
 import type { Asset, CutsceneEdit } from "../src/studio/types.ts";
 
 const { yaw, pitch, progress } = channel,
@@ -235,6 +240,49 @@ assert.equal(timeAtPoint(cutscene, { track: turned, point: 1 }, 0), 40);
 // The cut comes before the end of the path.
 assert.equal(timeAtPoint(cutscene, last, 0), 59);
 assert.equal(timeAtPoint(cutscene, { track: following, point: 0 }, 75), 75);
+
+// More of the path shows after a cut moves. The camera turns there too, but not
+// if it was left as it is, also where one of its angles did not have to change.
+{
+  const lists = {
+      ...stored,
+      events: stored.events.with(0, [
+        ...stored.events[0].slice(0, 4),
+        [eventKind.cut, 30, turned, 0, 0, 0],
+        [eventKind.cut, 0, following, 0, 0, 0],
+      ]),
+    } satisfies CutsceneLists,
+    moveTo = (edit: CutsceneEdit | null, from: number, to: number) =>
+      moveCut(
+        lists,
+        edit ?? undefined,
+        cutAt(cutsceneTimes(lists, edit ?? undefined), from)!,
+        to,
+      ),
+    moveBoth = (keepsAim: boolean) =>
+      movePoint(
+        lists,
+        movePoint(lists, undefined, first, [200, 0, 0], keepsAim)!,
+        last,
+        [1000, 300, 0],
+        keepsAim,
+      )!,
+    back = (edit: CutsceneEdit) =>
+      resetPoint(lists, resetPoint(lists, edit, first)!, last);
+  const kept = moveTo(moveBoth(true), 30, 90)!,
+    pitches = kept.keys![turned].filter(([, id]) => id === pitch);
+  assert(pitches.some(([time, , value]) => time > 40 && value < -1));
+  assert.equal(moveTo(moveTo(back(kept), 90, 30), 30, 30), null);
+  assert.equal(moveTo(moveBoth(false), 30, 90)!.keys, undefined);
+  // Keys that are still for the shots of the ROM count as turned with the path.
+  const earlier: CutsceneEdit = {
+    ...moveTo(null, 30, 90)!,
+    paths: kept.paths,
+    keys: moveBoth(true).keys,
+  };
+  assert.equal(back(earlier)!.keys, undefined);
+  assert.deepEqual(moveTo(moveTo(earlier, 90, 80), 80, 90), kept);
+}
 
 assert.equal(placeProblem(-16000), null);
 for (const value of [16001, 1.5, NaN]) assert(placeProblem(value));

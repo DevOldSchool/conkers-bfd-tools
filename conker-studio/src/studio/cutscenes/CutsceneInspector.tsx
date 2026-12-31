@@ -108,10 +108,17 @@ function ChosenRow({
   clear: () => void;
 }) {
   const { subtitle, groups } = row,
-    picked = chosenCamera(opened.cutscene, row, useStudio().tab);
+    { tab } = useStudio(),
+    picked = chosenCamera(opened.cutscene, row, tab),
+    name = useRef<HTMLHeadingElement>(null);
+  // The panel can be scrolled down to the shots. A point shows its own fields.
+  useEffect(() => {
+    if (tab.cameraPoint == null)
+      name.current?.scrollIntoView({ block: "nearest" });
+  }, [row.id]);
   return (
     <section className="cutscene-chosen" aria-label="Chosen row">
-      <h3>{row.name}</h3>
+      <h3 ref={name}>{row.name}</h3>
       {row.detail && <small>{row.detail}</small>}
       {row.look && <small>Looks like: {row.look.toLowerCase()}</small>}
       {row.asset && <AssetLink id={row.asset} />}

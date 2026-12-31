@@ -62,6 +62,7 @@ export function TimelineTracks({
   shot,
   cutOf,
   isLengthEdited,
+  hasRemovedCuts,
   isCutEdited,
   chosen,
   tick,
@@ -85,7 +86,8 @@ export function TimelineTracks({
   /** The cut that a shot starts with, if it can move. */
   cutOf: (shot: Shots[number]) => CutTime | undefined;
   isLengthEdited: boolean;
-  /** Whether the project moved the cut that a shot starts with. */
+  hasRemovedCuts: boolean;
+  /** Whether the project changed the cut that a shot starts with. */
   isCutEdited: (shot: Shots[number]) => boolean;
   /** The ID of a row. */
   chosen: string | null;
@@ -241,7 +243,7 @@ export function TimelineTracks({
           </div>
           <div className="timeline-row">
             <div className="timeline-name">
-              {shots.some(isCutEdited) && <EditedMark />}
+              {(hasRemovedCuts || shots.some(isCutEdited)) && <EditedMark />}
               <small>Shots</small>
             </div>
             <div className="timeline-lane" role="group" aria-label="Shots">

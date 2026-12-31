@@ -3072,6 +3072,95 @@ try {
     await page.evaluate(() => document.activeElement!.ariaLabel),
     "Start of shot 3 in seconds",
   );
+  // A cut comes at the time of the picture, changes its camera and goes.
+  const shotTools = page.getByRole("region", { name: "Shot in the picture" }),
+    shotCamera = shotTools.getByLabel("Camera of this shot", { exact: true }),
+    cameraAt = (time: number) =>
+      page.evaluate((time) => studio.seekCutscene!(time), time),
+    focusedName = () => page.evaluate(() => document.activeElement!.ariaLabel);
+  await cameraAt(0);
+  await shotTools.getByText("Shot 1 of 6").waitFor();
+  assert(
+    await shotTools
+      .getByRole("button", { name: "Remove this cut" })
+      .isDisabled(),
+  );
+  await cameraAt(420);
+  await shotTools.getByLabel("Camera after the new cut").selectOption("8");
+  await shotTools.getByRole("button", { name: "Cut at 0:07.0" }).click();
+  await timeline.getByText("Shot 4 of 7 · Camera 8").waitFor();
+  await wait(() => !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · New cut to camera 8 at 0:07.0");
+  assert.equal(await focusedName(), "Camera of this shot");
+  assert(
+    await shotTools.getByRole("button", { name: "Cut at 0:07.0" }).isDisabled(),
+  );
+  await shotTools.getByText("Camera 8 has no keys in this shot").waitFor();
+  await shotCamera.selectOption("9");
+  await timeline.getByText("Shot 4 of 7 · Camera 9").waitFor();
+  await wait(() => !studio.busy);
+  assert.equal(await focusedName(), "Camera of this shot");
+  await cameraAt(820);
+  await shotTools.getByRole("button", { name: "Remove this cut" }).click();
+  await timeline.getByText("Shot 4 of 6 · Camera 9").waitFor();
+  await click("Changes");
+  assert.deepEqual(
+    await page.locator(".script-edits button").allTextContents(),
+    ["Cut to camera 9None → 7 s", "Cut to camera 313.33 s → Removed"],
+  );
+  await click("Properties");
+  await page
+    .getByRole("button", { name: "Put back the cut to camera 3" })
+    .click();
+  await timeline.getByText("Shot 5 of 7 · Camera 3").waitFor();
+  await cameraAt(420);
+  await shotTools.getByRole("button", { name: "Remove this cut" }).click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // Another camera has a way back, which leaves nothing.
+  await shotCamera.selectOption("2");
+  await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+  await shotTools
+    .getByRole("button", { name: "Camera of this shot: back to the original" })
+    .click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  assert.equal(await focusedName(), "Camera of this shot");
+  // The button turns off with the second shot, so the focus goes on.
+  await cameraAt(300);
+  await shotTools.getByRole("button", { name: "Remove this cut" }).click();
+  await timeline.getByText("Shot 1 of 5").waitFor();
+  await wait(() => !studio.busy);
+  assert.equal(await focusedName(), "Camera of this shot");
+  await page.keyboard.press("ControlOrMeta+z");
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // Shots of one camera without a cut to another change together.
+  await cameraAt(900);
+  await shotCamera.selectOption("0");
+  await timeline.getByText("Shot 4 of 6 · Camera 0").waitFor();
+  await timeline
+    .getByRole("group", { name: "Cameras", exact: true })
+    .locator(".timeline-row:not(.timeline-group) .timeline-name")
+    .getByText("Camera 0", { exact: true })
+    .click();
+  await page.getByRole("button", { name: "Shots 3 and 4" }).waitFor();
+  await page.keyboard.press("ControlOrMeta+z");
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // A new cut after a shorter end is listed, and can go.
+  await cameraAt(1500);
+  await shotTools.getByRole("button", { name: "Cut at 0:25.0" }).click();
+  await timeline.getByText("Shot 7 of 7").waitFor();
+  await wait(() => !studio.busy);
+  await page.getByLabel("Length in seconds", { exact: true }).fill("24");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: "at 25 seconds" })
+    .and(page.getByRole("button", { name: "Remove the cut" }))
+    .click();
+  await wait(() => !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut at 0:25.0 removed");
+  await page
+    .getByRole("button", { name: "Length in seconds: back to" })
+    .click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
   // A subtitle has its words, and a page that the game cannot show stays out.
   const lane = (title: string, index: number) =>
       timeline

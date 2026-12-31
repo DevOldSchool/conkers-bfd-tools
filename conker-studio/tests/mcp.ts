@@ -968,8 +968,10 @@ try {
     shown = inRom.results.find((part) => "text" in part)!;
   assert("takesAlong" in speaking && "text" in shown);
   const shouted = shown.text.pages.map((_, i) => `{red}HI ${i}`);
-  const [cut] = inRom.cuts,
-    cutTo = cut.time < cut.max ? cut.time + 1 : cut.time - 1,
+  // The first cut only has a camera, because the cutscene opens with it.
+  const [opening, cut, third] = inRom.cuts;
+  assert(!("max" in opening) && cut.max !== undefined);
+  const cutTo = cut.time < cut.max ? cut.time + 1 : cut.time - 1,
     spokenTo =
       speaking.time < speaking.max ? speaking.time + 1 : speaking.time - 1;
   const stepsOf = (...steps: object[]) => ({
@@ -984,6 +986,13 @@ try {
   for (const [steps, code] of [
     [[{ move: cut.id, to: cut.max + 1 }], "OUT_OF_RANGE"],
     [[{ move: "0:9999", to: 1 }], "NOT_FOUND"],
+    [[{ move: opening.id, to: 9 }], "NOT_FOUND"],
+    [[{ remove: opening.id }], "INVALID_INPUT"],
+    [[{ remove: "0:9999" }], "NOT_FOUND"],
+    [[{ cut: cut.id, camera: 1 }], "NOT_FOUND"],
+    [[{ cutTo: cut.camera, at: cut.time }], "OUT_OF_RANGE"],
+    [[{ cutTo: cut.camera, at: inRom.length }], "OUT_OF_RANGE"],
+    [[{ cutTo: 1, at: cut.time + 5 }], "NOT_FOUND"],
     [[{ length: 40000 }], "OUT_OF_RANGE"],
     [[{ text: shown.text.index, pages: ["{pink}"] }], "INVALID_INPUT"],
     [[{ text: 9999, pages: ["No"] }], "NOT_FOUND"],
@@ -1095,6 +1104,58 @@ try {
     await finish(gone.token, "rollback");
     assert.deepEqual((gone.changes[0].value as { cameras: [] }).cameras, []);
   }
+  // Cuts come, go and change their camera. A new one can be named at once.
+  const recut = [
+      { cutTo: opening.camera, at: cut.time + 9 },
+      { cut: "new:1", camera: third.camera },
+      { cut: opening.id, camera: cut.camera },
+      { remove: third.id },
+    ],
+    recutPreview = await preview(stepsOf(...recut));
+  assert.partialDeepStrictEqual(recutPreview.changes[0].value, {
+    cuts: [
+      {
+        id: opening.id,
+        camera: cut.camera,
+        originalCamera: opening.camera,
+      },
+      {},
+      {
+        id: "new:1",
+        camera: third.camera,
+        time: cut.time + 9,
+        original: null,
+      },
+    ],
+    removedCuts: [{ camera: third.camera, time: third.time }],
+  });
+  await finish(recutPreview.token, "rollback");
+  const recutBack = await preview(
+    stepsOf(
+      ...recut,
+      { remove: "new:1" },
+      { cut: opening.id, camera: opening.camera },
+      { cutTo: third.camera, at: third.time },
+    ),
+  );
+  assert.partialDeepStrictEqual(recutBack.changes[0].value, {
+    removedCuts: [],
+  });
+  assert.equal((recutBack.changes[0].value as { cuts: [] }).cuts.length, 1);
+  await finish(recutBack.token, "rollback");
+  // One that a shorter cutscene does not reach is still listed.
+  const at = inRom.length - 5,
+    late = await preview(
+      stepsOf({ cutTo: opening.camera, at }, { length: at - 5 }),
+    );
+  await finish(late.token, "rollback");
+  assert.deepEqual((late.changes[0].value as { cuts: object[] }).cuts.at(-1), {
+    id: "new:1",
+    camera: opening.camera,
+    time: at,
+    original: null,
+    afterEnd: true,
+  });
   const same = await preview(
     stepsOf(
       { move: speaking.id, to: spokenTo },

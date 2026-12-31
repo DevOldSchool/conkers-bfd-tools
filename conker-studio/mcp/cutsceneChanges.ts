@@ -14,7 +14,13 @@ import {
   valueScopes,
   valuesOf,
 } from "../src/studio/scenes/cameraValues.ts";
-import { eventKind, shots, trackKind } from "../src/studio/scenes/cutscene.ts";
+import {
+  cameraAt,
+  camerasAt,
+  eventKind,
+  shotsOf,
+  trackKind,
+} from "../src/studio/scenes/cutscene.ts";
 import { FARTHEST, movePoint } from "../src/studio/scenes/cutsceneCameras.ts";
 import {
   editedCutscene,
@@ -31,12 +37,18 @@ import {
 } from "../src/studio/scenes/cutsceneSpeech.ts";
 import type { BubbleShape } from "../src/studio/scenes/cutsceneSubtitles.ts";
 import {
+  addCut,
   cutsceneTimes,
+  listedCuts,
   lengthRange,
   movableCuts,
   moveCut,
   moveEvents,
   movementOf,
+  newCutProblem,
+  newCutRange,
+  removeCut,
+  setCutCamera,
   setLength,
   type CutsceneTimes,
   type EventGroup,
@@ -73,6 +85,12 @@ const step = z.union([
     scope: z.enum(["all", "alone", "event"]).default("all"),
   }),
   z.strictObject({ length: index }),
+  /** A new cut. Its camera stays until the next one. */
+  z.strictObject({ cutTo: index, at: index }),
+  /** Another camera for the shot that a cut starts. */
+  z.strictObject({ cut: text, camera: index }),
+  /** Takes away a cut, and the shot before it goes on. */
+  z.strictObject({ remove: text }),
   z.strictObject({
     text: index,
     shape: z.enum(shapes).optional(),
@@ -152,7 +170,7 @@ export function describeCutscene(
     names = cutsceneNames(catalog, script),
     [shortest, longest] = lengthRange(times);
   const cutscene = editedCutscene(script, stored, edit),
-    seen = shots(cutscene),
+    movable = new Set(movableCuts(times)),
     placeOf = ([x, y, z]: number[]) => [x, y, z];
   const labelOf = ([kind, , value, ...rest]: CutsceneRecord) =>
     eventLabel({ kind, value, arguments: rest }, texts);
@@ -204,6 +222,12 @@ export function describeCutscene(
       original: readText(stored.texts[index] ?? ""),
     }),
   });
+  /** Some follow a track that has no place. A cut to those does nothing. */
+  const canFilm = (camera: number) => {
+    for (let time = times.start; time < times.length; time++)
+      if (cameraAt(cutscene, camera, time)) return true;
+    return false;
+  };
   const passed = (events: (TimedRecord & { track: number })[]) =>
     events.map(({ time, record, track }) => ({
       track,
@@ -215,28 +239,33 @@ export function describeCutscene(
     length: times.length,
     originalLength: times.originalLength,
     lengthRange: { min: shortest, max: longest },
-    cuts: movableCuts(times).map(
-      ({ id, camera, time, original, min, max }) => ({
-        id,
-        camera,
-        time,
-        original,
-        min,
-        max,
-      }),
-    ),
+    cuts: listedCuts(times).map((cut) => ({
+      id: cut.id,
+      camera: cut.camera,
+      time: cut.time,
+      original: cut.originalCamera === null ? null : cut.original,
+      ...(cut.originalCamera !== null &&
+        cut.originalCamera !== cut.camera && {
+          originalCamera: cut.originalCamera,
+        }),
+      // It comes back if the cutscene gets longer.
+      ...(cut.time >= times.length && { afterEnd: true }),
+      // The first one only sets the camera that the cutscene opens with.
+      ...(movable.has(cut) && { min: cut.min, max: cut.max }),
+    })),
+    /** Cuts of the original that are gone. */
+    removedCuts: times.removed,
     cameras: cutscene.tracks
       .filter(({ kind, points }) => kind === trackKind.camera && points.length)
       .map(({ index, points }) => ({
         track: index,
+        ...(!canFilm(index) && { canFilm: false }),
         // What it does in between is in its keys.
-        shots: seen
-          .filter(({ track }) => track === index)
-          .map(({ from, to }) => ({
-            from,
-            to,
-            ...cameraValuesAt(cutscene.tracks[index], from),
-          })),
+        shots: shotsOf(cutscene, index).map(({ from, to }) => ({
+          from,
+          to,
+          ...cameraValuesAt(cutscene.tracks[index], from),
+        })),
         points: points.map(placeOf),
         ...(edit?.paths?.[index] && {
           original: stored.paths[index]?.map(placeOf),
@@ -265,12 +294,17 @@ export function describeCutsceneEdit(
       lengthRange: _,
       ...rest
     } = describeCutscene(opened, edit),
-    hasMoved = ({ time, original }: { time: number; original: number }) =>
-      time !== original;
+    hasMoved = ({
+      time,
+      original,
+    }: {
+      time: number;
+      original: number | null;
+    }) => time !== original;
   return {
     kind: edit.kind,
     ...rest,
-    cuts: cuts.filter(hasMoved),
+    cuts: cuts.filter((cut) => "originalCamera" in cut || hasMoved(cut)),
     cameras: cameras.filter(({ original, changed }) => original || changed),
     parts: parts.filter(
       (part) =>
@@ -302,6 +336,8 @@ export function changeCutscene(
   return steps.reduce<CutsceneEdit | null>((current, step) => {
     const edit = current ?? undefined;
     if ("text" in step) return changeText(stored, edit, step);
+    if ("cutTo" in step || "cut" in step || "remove" in step)
+      return changeCuts(script, stored, edit, step);
     if ("set" in step) return changeValue(script, stored, edit, step);
     if ("camera" in step) return changeCamera(stored, edit, step);
     const times = cutsceneTimes(stored, edit);
@@ -333,6 +369,54 @@ export function changeCutscene(
     requireTime(to, range, "Event " + move);
     return moveEvents(stored, edit, range.places, to - moving.time);
   }, before ?? null);
+}
+
+function changeCuts(
+  script: Asset,
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  step: Extract<Step, { cutTo: number } | { cut: string } | { remove: string }>,
+) {
+  const times = cutsceneTimes(stored, edit),
+    cutscene = editedCutscene(script, stored, edit);
+  function requireCamera(camera: number, time: number, field: string) {
+    requireThat(
+      camerasAt(cutscene, time).includes(camera),
+      `Track ${camera} is not a camera that can film at ${time}`,
+      "NOT_FOUND",
+      field,
+    );
+  }
+  if ("cutTo" in step) {
+    const { cutTo, at } = step,
+      problem = newCutProblem(times, at);
+    const [min, max] = newCutRange(times);
+    requireThat(
+      !problem,
+      !times.cuts.length || min > max
+        ? `${problem}`
+        : `${problem}. It can be from ${min} to ${max}`,
+      "OUT_OF_RANGE",
+      "at",
+    );
+    requireCamera(cutTo, at, "cutTo");
+    return addCut(stored, edit, at, cutTo);
+  }
+  const id = "cut" in step ? step.cut : step.remove,
+    field = "cut" in step ? "cut" : "remove",
+    cut = times.cuts.find((cut) => cut.id === id && !cut.isEcho);
+  requireThat(cut, `There is no cut with the ID ${id}`, "NOT_FOUND", field);
+  if ("cut" in step) {
+    requireCamera(step.camera, Math.max(cut.time, times.start), "camera");
+    return setCutCamera(stored, edit, cut, step.camera);
+  }
+  requireThat(
+    cut !== times.cuts[0] && cut.time > times.start,
+    "A cutscene cannot do without the cut that it opens with. Change its camera instead",
+    "INVALID_INPUT",
+    field,
+  );
+  return removeCut(stored, edit, cut);
 }
 
 function changeCamera(

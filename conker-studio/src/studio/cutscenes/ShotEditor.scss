@@ -1,0 +1,21 @@
+.shot-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 12px;
+
+  > .studio-button {
+    align-self: flex-start;
+  }
+
+  // A narrow panel puts the button below its field.
+  .control-row {
+    flex-wrap: wrap;
+
+    > select {
+      flex: 1 1 110px;
+      min-width: 0;
+    }
+  }
+}

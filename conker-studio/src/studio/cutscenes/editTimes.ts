@@ -24,10 +24,13 @@ import { setText } from "../scenes/cutsceneEdit.ts";
 import type { Vector } from "../scenes/cutscenePath.ts";
 import { spokenParts, spokenSeconds } from "../scenes/cutsceneSpeech.ts";
 import {
+  addCut,
   moveCut,
   moveEvents,
   movableCuts,
   movementOf,
+  removeCut,
+  setCutCamera,
   setLength,
   type CutTime,
   type CutsceneTimes,
@@ -87,6 +90,47 @@ export const changeCut = (
     opened,
     `Cut to camera ${cut.camera} at ${clock(time)}`,
     moveCut(opened.stored, opened.edit, cut, time),
+  );
+export const newCut = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  time: number,
+  camera: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `New cut to camera ${camera} at ${clock(time)}`,
+    addCut(opened.stored, opened.edit, time, camera),
+  );
+export const takeCut = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  cut: CutTime,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Cut at ${clock(cut.time)} removed`,
+    removeCut(opened.stored, opened.edit, cut),
+  );
+export const changeCutCamera = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  cut: CutTime,
+  camera: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Shot at ${clock(Math.max(cut.time, opened.times.start))} with camera ${camera}`,
+    setCutCamera(opened.stored, opened.edit, cut, camera),
   );
 export const changeLength = (
   studio: StudioController,

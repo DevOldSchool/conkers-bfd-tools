@@ -1,5 +1,12 @@
 import type { CutsceneEdit, CutsceneRecord } from "../types.ts";
-import { command, eventKind, isOfShot, trackKind } from "./cutscene.ts";
+import {
+  command,
+  cutMark,
+  eventKind,
+  isOfShot,
+  trackKind,
+} from "./cutscene.ts";
+import { keysForShots } from "./cutsceneCameras.ts";
 import {
   cutsceneEditOf,
   cutsceneLength,
@@ -52,8 +59,10 @@ interface EventPlace {
  * Its track and which event of that the ROM has it as. Moves keep it, but two
  * identical ones that pass each other swap theirs.
  */
-const idOf = (track: number, { stored, position }: OwnEvent) =>
-  stored ? `${track}:${stored.order}` : `${track}:+${position}`;
+function idOf(track: number, { stored, position, record }: OwnEvent) {
+  if (stored) return `${track}:${stored.order}`;
+  return isCut(record) ? `new:${-record[5]}` : `${track}:+${position}`;
+}
 interface Movable {
   time: number;
   /** Its time in the ROM. */
@@ -66,7 +75,13 @@ export interface CutTime extends EventPlace, Movable {
   id: string;
   /** The track it cuts to. */
   camera: number;
+  /** The one in the ROM, if it has this cut. */
+  originalCamera: number | null;
+  /** Whether it only repeats the camera of the shot that it is in. */
+  isEcho: boolean;
 }
+/** A cut of the ROM that the project does not have. */
+export type RemovedCut = Pick<CutTime, "camera" | "time">;
 export interface EventTime extends EventPlace, Movable {
   id: string;
   record: CutsceneRecord;
@@ -95,6 +110,7 @@ export interface CutsceneTimes {
   originalLength: number;
   /** In order. The game ignores one to the camera that is already live. */
   cuts: CutTime[];
+  removed: RemovedCut[];
   /** Subtitles, speech and sounds, track by track. */
   groups: EventGroup[];
   /** What the script stores of the faces of those who speak. */
@@ -260,6 +276,72 @@ const readStored = (list: CutsceneRecord[], start: number, end: number) =>
 
 /** What a record says, whenever it happens. */
 const content = ([kind, , ...rest]: CutsceneRecord) => [kind, ...rest].join();
+/**
+ * A cut with another camera has the number of its own one plus 1 at the end. A
+ * new one has a number below 0, which tells it from others. The number before
+ * that is only for cuts that could be taken for another: which one it is of
+ * those that the ROM has to that camera, from 1.
+ */
+const isNewCut = (record: CutsceneRecord) => isCut(record) && record[5] < 0;
+const ownCamera = ([, , camera, , , own]: CutsceneRecord) =>
+  own > 0 ? own - 1 : camera;
+/** A cut to a camera. It keeps what it was in the ROM. */
+function cutTo(
+  record: CutsceneRecord,
+  camera: number,
+  isLive: boolean,
+): CutsceneRecord {
+  const own = ownCamera(record),
+    changed = camera === own ? 0 : own + 1;
+  return [
+    eventKind.cut,
+    record[1],
+    camera,
+    isLive ? cutMark.sameCamera : 0,
+    0,
+    isNewCut(record) ? record[5] : changed,
+  ];
+}
+/** The same for a record as for what it was in the ROM. */
+const identity = (record: CutsceneRecord) =>
+  !isCut(record) || isNewCut(record)
+    ? content(record)
+    : `cut ${ownCamera(record)}`;
+
+/**
+ * Pairs events with those of the ROM in the order of both, by their times. If
+ * there are more of one, some of those are left over.
+ */
+function pairInOrder(events: OwnEvent[], stored: StoredEvent[], end: number) {
+  type Pair = [OwnEvent, StoredEvent];
+  type Pairs = { off: number; pairs: Pair[] };
+  const isShort = events.length <= stored.length,
+    [few, many] = isShort ? [events, stored] : [stored, events],
+    pairOf = (i: number, j: number): Pair =>
+      isShort ? [events[i], stored[j]] : [events[j], stored[i]];
+  /** For the few so far, the best with the first of the many, by number. */
+  let best: (Pairs | null)[] = Array.from({ length: many.length + 1 }, () => ({
+    off: 0,
+    pairs: [],
+  }));
+  few.forEach((_, i) => {
+    const next: typeof best = [null];
+    many.forEach((_, j) => {
+      const before = best[j],
+        without = next[j],
+        pair = pairOf(i, j),
+        [event, one] = pair,
+        off = (before?.off ?? Infinity) + Math.abs(one.at(end) - event.time);
+      next.push(
+        before && off < (without?.off ?? Infinity)
+          ? { off, pairs: [...before.pairs, pair] }
+          : without,
+      );
+    });
+    best = next;
+  });
+  return best.at(-1)?.pairs ?? [];
+}
 
 /** Finds what each event of an edited list was in the ROM. */
 function matchEvents(
@@ -268,7 +350,7 @@ function matchEvents(
   storedEnd: number,
   end: number,
 ): OwnEvent[] {
-  const left = Map.groupBy(stored, ({ record }) => content(record)),
+  const left = Map.groupBy(stored, ({ record }) => identity(record)),
     /** Those that a user moves. The time of the others is known. */
     isFree = ({ time, record }: TimedRecord) =>
       isOrdered(record) ||
@@ -279,24 +361,34 @@ function matchEvents(
     position: list.indexOf(event.record),
     order: 0,
   }));
+  const own = Map.groupBy(events, ({ record }) => identity(record)),
+    originals = Map.groupBy(stored, ({ record }) => identity(record));
   function match(event: OwnEvent, fits: (stored: StoredEvent) => boolean) {
-    const same = left.get(content(event.record)) ?? [],
+    const same = left.get(identity(event.record)) ?? [],
       found = same.find(fits);
     if (!found) return;
     same.splice(same.indexOf(found), 1);
     event.stored = found;
     event.mark = found.mark;
   }
+  for (const event of events) {
+    const { record } = event;
+    if (!isCut(record) || record[4] < 1) continue;
+    const named = originals.get(identity(record))?.[record[4] - 1];
+    match(event, (one) => one === named);
+  }
   for (const event of events)
-    match(event, (one) => !isFree(one) && one.at(end) === event.time);
+    if (!event.stored)
+      match(event, (one) => !isFree(one) && one.at(end) === event.time);
   // Cuts to one camera can have moved past each other's old times, so they
-  // go by their order. That fails if one of them was added or removed. Single
-  // sounds and mouths can pass each other, so most of them have to be where
-  // they were.
-  const own = Map.groupBy(events, ({ record }) => content(record)),
-    originals = Map.groupBy(stored, ({ record }) => content(record));
+  // go by their order, also if some were removed. Single sounds and mouths can
+  // pass each other, so most of them have to be where they were.
   for (const [key, same] of own)
-    if (
+    if (isCut(same[0].record)) {
+      const free = same.filter((event) => !event.stored);
+      for (const [event, one] of pairInOrder(free, left.get(key) ?? [], end))
+        match(event, (each) => each === one);
+    } else if (
       same.length !== originals.get(key)?.length ||
       same[0].record[0] === SOUND ||
       isOfMouth(same[0].record)
@@ -321,26 +413,139 @@ function open(stored: CutsceneLists, edit: CutsceneEdit | undefined) {
     events = lists.events.map((list, track) =>
       matchEvents(list, originals[track] ?? [], storedEnd, end),
     );
+  numberNewCuts(events);
   return { lists, start, storedEnd, end, originals, events };
 }
 type Opened = ReturnType<typeof open>;
 
+const freeNumber = (used: Set<number>) => {
+  let number = 1;
+  while (used.has(number)) number++;
+  return number;
+};
+/** Other programs can write new cuts without a number, or with the same one. */
+function numberNewCuts(events: OwnEvent[][]) {
+  const used = new Set<number>(),
+    unnumbered: OwnEvent[] = [];
+  for (const event of events.flat()) {
+    if (event.stored || !isCut(event.record)) continue;
+    const number = -event.record[5];
+    if (number > 0 && !used.has(number)) used.add(number);
+    else unnumbered.push(event);
+  }
+  for (const event of unnumbered) {
+    const number = freeNumber(used);
+    used.add(number);
+    event.record = event.record.with(5, -number) as CutsceneRecord;
+  }
+}
+
 const inOrder = (events: OwnEvent[]) =>
   events.toSorted((a, b) => a.time - b.time || a.order - b.order);
+
+/** The cuts of all tracks, or of the ROM's. */
+const cutsOf = <T extends TimedRecord>(events: T[][]) =>
+  events
+    .flatMap((own, track) =>
+      own
+        .filter(({ record }) => isCut(record))
+        .map((event) => ({ track, event })),
+    )
+    // One of the ROM at the time of a new one can only be an echo of that.
+    .sort(
+      (a, b) =>
+        a.event.time - b.event.time ||
+        +("stored" in a.event && !!a.event.stored) -
+          +("stored" in b.event && !!b.event.stored),
+    );
+/**
+ * The ROM's cuts to the camera that is live already, such as those at the end.
+ * The game ignores them, so they go with the shot that they are in.
+ */
+function echoesOf({ originals }: Opened) {
+  const cuts = cutsOf(originals).map(({ event }) => event);
+  return new Set(
+    cuts.filter((cut, i) => cuts[i - 1]?.record[2] === cut.record[2]),
+  );
+}
+/** Gives echoes the camera of their shot, and marks cuts that change none. */
+function settleCuts(opened: Opened, events: OwnEvent[][]) {
+  const echoes = echoesOf(opened);
+  let live: number | undefined;
+  for (const { event } of cutsOf(events)) {
+    const isEcho = !!event.stored && echoes.has(event.stored),
+      camera = (isEcho ? live : undefined) ?? event.record[2];
+    event.record = cutTo(event.record, camera, !isEcho && camera === live);
+    live = camera;
+  }
+}
+
+/** A new cut where the project took one of the ROM away is that one again. */
+function restoreCuts(opened: Opened, events: OwnEvent[][]) {
+  for (const { track, event, time, camera } of findRemoved(opened, events))
+    for (const own of events) {
+      const i = own.findIndex(
+        (cut) =>
+          isCut(cut.record) &&
+          !cut.stored &&
+          cut.time === time &&
+          cut.record[2] === camera,
+      );
+      if (i < 0) continue;
+      own.splice(i, 1);
+      events[track].push({ ...event, time, position: -1, stored: event });
+      break;
+    }
+}
+/** Marks the cuts that would be taken for another one of the ROM. */
+function nameCuts(
+  { originals, storedEnd }: Opened,
+  timed: OwnEvent[][],
+  written: CutsceneRecord[][],
+  end: number,
+) {
+  let isNamed = false;
+  timed.forEach((events, track) => {
+    const stored = originals[track] ?? [],
+      cuts = events.filter(({ record }) => isCut(record));
+    if (!cuts.length) return;
+    const read = matchEvents(written[track], stored, storedEnd, end).filter(
+        ({ record }) => isCut(record),
+      ),
+      mistaken = new Set(
+        cuts
+          .filter((cut, i) => cut.stored !== read[i].stored)
+          .map(({ record }) => identity(record)),
+      );
+    for (const cut of cuts) {
+      const key = identity(cut.record);
+      if (!cut.stored || !mistaken.has(key)) continue;
+      const number =
+        stored
+          .filter(({ record }) => identity(record) === key)
+          .indexOf(cut.stored) + 1;
+      cut.record = cut.record.with(4, number) as CutsceneRecord;
+      isNamed = true;
+    }
+  });
+  return isNamed;
+}
 
 /** The edit that gives the events their new times. Nothing if none changed. */
 function save(
   stored: CutsceneLists,
-  { lists, originals, storedEnd, end }: Opened,
+  opened: Opened,
   events: OwnEvent[][],
-  headers = lists.events,
+  headers = opened.lists.events,
 ) {
-  const timed = headers.map((_, track) => inOrder(events[track] ?? [])),
-    changed = {
-      ...lists,
-      events: headers.map((list, track) => writeEvents(list, timed[track])),
-    },
+  restoreCuts(opened, events);
+  settleCuts(opened, events);
+  const { lists, originals, storedEnd, end } = opened,
+    timed = headers.map((_, track) => inOrder(events[track] ?? [])),
+    write = () => headers.map((list, track) => writeEvents(list, timed[track])),
+    changed = { ...lists, events: write() },
     newEnd = cutsceneLength(changed);
+  if (nameCuts(opened, timed, changed.events, newEnd)) changed.events = write();
   const keys = lists.keys.map((list, track) => {
     const own = stored.keys[track],
       before = spansOf(originals[track] ?? [], storedEnd);
@@ -350,7 +555,11 @@ function save(
     // A place that something else changed stays as it is.
     return isOwn ? placeKeys(own, before, spansOf(timed[track], newEnd)) : list;
   });
-  return cutsceneEditOf(stored, { ...changed, keys });
+  const next = { ...changed, keys };
+  return cutsceneEditOf(stored, {
+    ...next,
+    keys: keysForShots(stored, lists, next),
+  });
 }
 const isSame = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -590,22 +799,52 @@ function withSpeech(
   };
 }
 
-/** Not the one that the cutscene starts with, or one after the end. */
+/**
+ * The cuts between two shots. The first of all is none, because the cutscene
+ * opens with its camera.
+ */
 export const movableCuts = ({ cuts, start, length }: CutsceneTimes) =>
+  cuts
+    .slice(1)
+    .filter(
+      ({ time, min, max, isEcho }) =>
+        time > start && time < length && min <= max && !isEcho,
+    );
+/** The cut that sets the camera at a time. */
+export const cutAt = ({ cuts }: Pick<CutsceneTimes, "cuts">, time: number) =>
+  cuts.findLast((cut) => cut.time <= time && !cut.isEcho) ??
+  (cuts[0] as CutTime | undefined);
+/**
+ * The cuts to tell a user about. The others are echoes, and those of the ROM
+ * after the end.
+ */
+export const listedCuts = ({ cuts, length, originalLength }: CutsceneTimes) =>
   cuts.filter(
-    ({ time, min, max }) => time > start && time < length && min <= max,
+    (cut) =>
+      !cut.isEcho &&
+      (cut.time < length ||
+        cut.originalCamera === null ||
+        // What is at the end of the ROM moves with the end.
+        ((cut.time > length || cut.original !== originalLength) &&
+          isCutChanged(cut))),
   );
+export const isCutChanged = ({
+  time,
+  original,
+  camera,
+  originalCamera,
+}: CutTime) => time !== original || camera !== originalCamera;
 
-function findCuts({ events, start, end }: Opened) {
-  const all = events
-    .flatMap((own, track) =>
-      own
-        .filter(({ record }) => isCut(record))
-        .map((event) => ({ track, event })),
-    )
-    .sort((a, b) => a.event.time - b.event.time);
-  return all.map(({ track, event }, i): CutTime => {
-    const { time, position, record, stored } = event;
+function findCuts(opened: Opened) {
+  const { events, start, end } = opened,
+    all = cutsOf(events),
+    echoes = echoesOf(opened),
+    isEcho = ({ stored }: OwnEvent) => !!stored && echoes.has(stored),
+    // Echoes stop no cut, because they go with the shot that they are in.
+    real = all.map(({ event }) => event).filter((event) => !isEcho(event));
+  return all.map(({ track, event }): CutTime => {
+    const { time, position, record, stored } = event,
+      i = real.indexOf(event);
     return {
       id: idOf(track, event),
       track,
@@ -613,9 +852,24 @@ function findCuts({ events, start, end }: Opened) {
       time,
       original: stored?.time ?? time,
       camera: record[2],
-      min: Math.max(all[i - 1]?.event.time ?? start, start) + 1,
-      max: Math.min(all[i + 1]?.event.time ?? end, end) - 1,
+      originalCamera: stored?.record[2] ?? null,
+      isEcho: isEcho(event),
+      min: Math.max(real[i - 1]?.time ?? start, start) + 1,
+      max: Math.min(real[i + 1]?.time ?? end, end) - 1,
     };
+  });
+}
+
+/** The ROM's cuts that are gone. */
+function findRemoved(opened: Opened, events = opened.events) {
+  const { originals, start, end } = opened,
+    echoes = echoesOf(opened),
+    there = new Set(events.flat().map(({ stored }) => stored));
+  return cutsOf(originals).flatMap(({ track, event }, i) => {
+    const time = event.at(end);
+    return i === 0 || there.has(event) || echoes.has(event) || time <= start
+      ? []
+      : [{ track, event, time, camera: event.record[2] }];
   });
 }
 
@@ -648,6 +902,7 @@ export function cutsceneTimes(
     length: end,
     originalLength: storedEnd,
     cuts: findCuts(opened),
+    removed: findRemoved(opened).map(({ time, camera }) => ({ time, camera })),
     groups: events.flatMap((_, track) => findGroups(opened, track)),
     mouths: events.flatMap((own, track) =>
       own
@@ -672,23 +927,110 @@ export function cutsceneTimes(
 export function moveCut(
   stored: CutsceneLists,
   edit: CutsceneEdit | undefined,
-  { track, position }: EventPlace,
+  place: EventPlace,
   time: number,
 ): CutsceneEdit | null {
   const opened = open(stored, edit),
     { events } = opened,
-    cut = events[track]?.find((event) => event.position === position);
-  if (!cut || !isCut(cut.record)) throw Error("This cut is no longer there");
-  const before = cut.time;
-  for (const event of events.flat())
-    if (
-      event === cut ||
-      (isShotRecord(event.record) &&
-        event.time === before &&
-        event.stored?.time === cut.stored?.time)
-    )
-      event.time = time;
+    cut = findCut(opened, place);
+  for (const event of [cut, ...limitsOf(opened, cut)]) event.time = time;
   return save(stored, opened, events);
+}
+/** How near and far the picture reaches, if that is set along with a cut. */
+const limitsOf = ({ events }: Opened, { time, stored }: OwnEvent) =>
+  events
+    .flat()
+    .filter(
+      ({ record, ...event }) =>
+        isShotRecord(record) &&
+        !isCut(record) &&
+        !!stored &&
+        event.time === time &&
+        event.stored?.time === stored.time,
+    );
+
+/** Why no cut can be added at a time, or null if one can. */
+export function newCutProblem(
+  { cuts, start, length }: Omit<CutsceneTimes, "groups" | "mouths">,
+  time: number,
+) {
+  if (!cuts.length) return "This cutscene has only one camera";
+  if (time >= length) return "A cut has to be before the end";
+  if (time <= start) return "A cut has to be after the start";
+  // Before it, a new one would be what the cutscene opens with.
+  if (time <= cuts[0].time)
+    return "A cut has to be after the first one, which sets the opening camera";
+  return cuts.some((cut) => cut.time === time && !cut.isEcho)
+    ? "There is a cut at this time already"
+    : null;
+}
+/** The times between which a cut can be added. */
+export const newCutRange = ({
+  cuts,
+  start,
+  length,
+}: CutsceneTimes): [number, number] => [
+  Math.max(start, cuts[0]?.time ?? start) + 1,
+  length - 1,
+];
+/** Cuts to a camera, which then stays until the next cut. */
+export function addCut(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  time: number,
+  camera: number,
+): CutsceneEdit | null {
+  const problem = newCutProblem(cutsceneTimes(stored, edit), time);
+  if (problem) throw Error(problem);
+  const opened = open(stored, edit),
+    { events } = opened,
+    cuts = cutsOf(events),
+    { track } = cuts.findLast(({ event }) => event.time <= time)!,
+    number = freeNumber(new Set(cuts.map(({ event }) => -event.record[5])));
+  events[track].push({
+    time,
+    record: [eventKind.cut, 0, camera, 0, 0, -number],
+    position: -1,
+    order: Infinity,
+  });
+  return save(stored, opened, events);
+}
+/** Takes away a cut. The shot before it goes on until the next one. */
+export function removeCut(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  place: EventPlace,
+): CutsceneEdit | null {
+  const opened = open(stored, edit),
+    { events } = opened,
+    cut = findCut(opened, place);
+  if (cutsOf(events)[0].event === cut || cut.time <= opened.start)
+    throw Error("A cutscene cannot do without the cut that it opens with");
+  // Those stay, at the time that they have in the ROM.
+  for (const limit of limitsOf(opened, cut))
+    limit.time = limit.stored!.at(opened.end);
+  return save(
+    stored,
+    opened,
+    events.map((own) => own.filter((event) => event !== cut)),
+  );
+}
+/** Films a shot with another camera. */
+export function setCutCamera(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  place: EventPlace,
+  camera: number,
+): CutsceneEdit | null {
+  const opened = open(stored, edit),
+    cut = findCut(opened, place);
+  cut.record = cutTo(cut.record, camera, false);
+  return save(stored, opened, opened.events);
+}
+function findCut({ events }: Opened, { track, position }: EventPlace) {
+  const cut = events[track]?.find((event) => event.position === position);
+  if (!cut || !isCut(cut.record)) throw Error("This cut is no longer there");
+  return cut;
 }
 
 /** Moves some events by the same time. Everything else keeps its own. */

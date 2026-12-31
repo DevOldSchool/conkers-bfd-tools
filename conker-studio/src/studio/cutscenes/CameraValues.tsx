@@ -14,7 +14,12 @@ import {
   type CameraValue,
   type ValueScope,
 } from "../scenes/cameraValues.ts";
-import { clock, shots, type CutsceneTrack } from "../scenes/cutscene.ts";
+import {
+  clock,
+  shots,
+  shotsOf,
+  type CutsceneTrack,
+} from "../scenes/cutscene.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
 import {
@@ -52,7 +57,7 @@ export function CameraValues({
     /** A typed number is for the picture at which the typing started. */
     [typedAt, setTypedAt] = useState<number | null>(null),
     time = typedAt ?? now,
-    own = shots(cutscene).filter((shot) => shot.track === track),
+    own = shotsOf(cutscene, track),
     originals = useMemo(
       () => handmadeValues(stored, edit, track),
       [opened, track],
@@ -68,9 +73,20 @@ export function CameraValues({
       section.current?.focus({ preventScroll: true });
   }, [!shot]);
   if (!own.length) return null;
+  const list = shots(cutscene),
+    /** The numbers of the shots that go on with this camera. */
+    joined = list.flatMap(({ track: other, from }, i) =>
+      shot && other === track && from >= shot.from && from < shot.to
+        ? i + 1
+        : [],
+    ),
+    isJoined = joined.length > 1,
+    all = list.filter((shot) => shot.track === track).length;
   const labels: Partial<Record<ValueScope, string>> = {
-      shot: "This shot",
-      ...(own.length > 1 && { camera: `All ${own.length} shots` }),
+      shot: isJoined
+        ? `Shots ${joined[0]} ${joined.length > 2 ? "to" : "and"} ${joined.at(-1)}`
+        : "This shot",
+      ...(own.length > 1 && { camera: `All ${all} shots` }),
       moment: "This moment",
     },
     chosen = studio.tab.valueScope ?? "shot",
@@ -209,7 +225,13 @@ export function CameraValues({
           <small>
             {scope === "moment"
               ? `A change sets a key at ${clock(time)}. The camera moves there from the key before it or the start of the shot, and on to the next key.`
-              : `In degrees, at the time of the picture. ${scope === "camera" ? "All shots of this camera change" : "The rest of the shot changes"} by as much.`}
+              : `In degrees, at the time of the picture. ${
+                  scope === "camera"
+                    ? "All shots of this camera change"
+                    : isJoined
+                      ? "These shots follow each other with one camera, so they all change"
+                      : "The rest of the shot changes"
+                } by as much.`}
           </small>
         </>
       ) : (

@@ -19,7 +19,7 @@ import {
 import { editedCutscene } from "../scenes/cutsceneEdit.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
 import type { PointDrag } from "../scenes/cutsceneOverlay.ts";
-import type { CutTime } from "../scenes/cutsceneTimes.ts";
+import { cutAt, isCutChanged, type CutTime } from "../scenes/cutsceneTimes.ts";
 import { bubbleAt, timeToRead } from "../scenes/cutsceneSubtitles.ts";
 import type { SceneView } from "../scenes/useSceneView.ts";
 import { useStudio } from "../StudioContext.ts";
@@ -293,12 +293,13 @@ export function CutsceneTimeline({
               : cutOf(opened.times, { track, from })
         }
         isLengthEdited={times.length !== times.originalLength}
-        isCutEdited={({ track, from }) =>
-          times.cuts.some(
-            ({ camera, time, original }) =>
-              camera === track && time === from && time !== original,
-          )
-        }
+        hasRemovedCuts={times.removed.length > 0}
+        isCutEdited={({ from }) => {
+          const cut = cutAt(times, from);
+          return (
+            !!cut && (cut.time === from || from === start) && isCutChanged(cut)
+          );
+        }}
         chosen={chosen?.id ?? null}
         tick={tick}
         playing={playing}

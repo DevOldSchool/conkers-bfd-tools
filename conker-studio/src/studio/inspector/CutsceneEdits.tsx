@@ -7,7 +7,7 @@ import { displayText } from "../audio/dialogue.ts";
 import { changedValues, LEAST } from "../scenes/cameraValues.ts";
 import {
   eventKind,
-  shots,
+  shotsOf,
   toSeconds,
   trackKind,
   type Cutscene,
@@ -20,7 +20,12 @@ import {
 } from "../scenes/cutsceneEdit.ts";
 import { eventLabel, trackLabel } from "../scenes/cutsceneEvents.ts";
 import { cutsceneNames } from "../scenes/cutsceneLinks.ts";
-import { cutsceneTimes, type EventGroup } from "../scenes/cutsceneTimes.ts";
+import {
+  cutsceneTimes,
+  listedCuts,
+  type CutsceneTimes,
+  type EventGroup,
+} from "../scenes/cutsceneTimes.ts";
 import { readText } from "../scenes/subtitleText.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset, CutsceneEdit } from "../types.ts";
@@ -39,6 +44,44 @@ const inTime = (before: number, after: number) => ({
   before: `${toSeconds(before)} s`,
   after: `${toSeconds(after)} s`,
 });
+
+/** New, removed and moved cuts, and shots with another camera. */
+function changedCuts(times: CutsceneTimes): CutsceneChange[] {
+  const { removed, start, length } = times,
+    seconds = (time: number) =>
+      `${toSeconds(time)} s${time < length ? "" : ", after the end"}`;
+  return [
+    ...listedCuts(times).flatMap(
+      ({ time, original, camera, originalCamera }) => {
+        const title = `Cut to camera ${camera}`,
+          seen = Math.max(start, time);
+        if (originalCamera === null)
+          return { title, before: "None", after: seconds(time), time };
+        return [
+          ...(time === original
+            ? []
+            : [{ title, ...inTime(original, time), time }]),
+          ...(camera === originalCamera
+            ? []
+            : [
+                {
+                  title: `Shot at ${seconds(seen)}`,
+                  before: `Camera ${originalCamera}`,
+                  after: `Camera ${camera}`,
+                  time: seen,
+                },
+              ]),
+        ];
+      },
+    ),
+    ...removed.map(({ time, camera }) => ({
+      title: `Cut to camera ${camera}`,
+      before: seconds(time),
+      after: "Removed",
+      time,
+    })),
+  ].sort((a, b) => a.time - b.time);
+}
 
 /** One line for a subtitle or sound that moved as a whole, else one for each. */
 function movedEvents(
@@ -84,9 +127,7 @@ function movedCameras(
   return [...changed].map(Number).flatMap((track): CutsceneChange[] => {
     if (cutscene.tracks[track]?.kind !== trackKind.camera) return [];
     const label = trackLabel(cutscene.tracks[track], track),
-      time =
-        shots(cutscene).find((shot) => shot.track === track)?.from ??
-        cutscene.start,
+      time = shotsOf(cutscene, track)[0]?.from ?? cutscene.start,
       points = paths[track].flatMap((point, i) => {
         const [before, after] = [place(stored.paths[track]?.[i]), place(point)];
         return before === after
@@ -144,10 +185,8 @@ export function CutsceneEdits({
     );
   if (error) return <p className="warning-message">{error}</p>;
   if (!stored) return <p>Reading changes…</p>;
-  const { start, length, originalLength, cuts, groups } = cutsceneTimes(
-      stored,
-      edit,
-    ),
+  const times = cutsceneTimes(stored, edit),
+    { start, length, originalLength, groups } = times,
     lists = withCutsceneEdit(stored, edit),
     { texts } = lists,
     names = cutsceneNames(studio.catalog, row);
@@ -159,13 +198,7 @@ export function CutsceneEdits({
       ? `Speech “${names.speech(value).name}”`
       : names.effect(value).name;
   }
-  const changes: CutsceneChange[] = cuts
-    .filter(({ time, original }) => time !== original && time < length)
-    .map(({ time, original, camera }) => ({
-      title: `Cut to camera ${camera}`,
-      ...inTime(original, time),
-      time,
-    }));
+  const changes = changedCuts(times);
   changes.push(
     ...groups.flatMap((group) => movedEvents(group, nameOf(group), texts)),
     ...texts.flatMap((text, index) =>

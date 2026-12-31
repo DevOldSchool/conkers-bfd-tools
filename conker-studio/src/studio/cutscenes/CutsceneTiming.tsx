@@ -3,11 +3,22 @@ import { ExpandableList } from "../../components/ExpandableList/ExpandableList.t
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { eventLabel, trackLabel } from "../scenes/cutsceneEvents.ts";
 import { clock, shots, toSeconds } from "../scenes/cutscene.ts";
-import { lengthRange, type CutsceneTimes } from "../scenes/cutsceneTimes.ts";
+import {
+  lengthRange,
+  newCutProblem,
+  type CutsceneTimes,
+} from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import { changeCut, changeLength, cutOf } from "./editTimes.ts";
+import {
+  changeCut,
+  changeLength,
+  cutOf,
+  newCut,
+  takeCut,
+} from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
+import { ShotEditor } from "./ShotEditor.tsx";
 import { TimeField } from "./TimeField.tsx";
 
 /** Sets how long a cutscene is and when each shot starts. */
@@ -39,6 +50,7 @@ export function CutsceneTiming({
       <Missed times={times} texts={opened.texts} />
       <details open>
         <summary>Shots · {list.length}</summary>
+        <ShotEditor script={script} opened={opened} />
         <small>Seconds at which each one starts</small>
         <ExpandableList
           rows={list}
@@ -78,7 +90,87 @@ export function CutsceneTiming({
             );
           }}
         />
+        <LateCuts script={script} opened={opened} />
+        <RemovedCuts script={script} opened={opened} />
       </details>
+    </section>
+  );
+}
+
+/** Keeps the focus near when the row of a pressed button goes away. */
+const focusSummary = (button: HTMLElement) =>
+  button
+    .closest("details")
+    ?.querySelector("summary")
+    ?.focus({ preventScroll: true });
+
+/** New cuts that a shorter cutscene no longer reaches. */
+function LateCuts({ script, opened }: { script: Asset; opened: OpenCutscene }) {
+  const studio = useStudio(),
+    { times } = opened,
+    late = times.cuts.filter(
+      ({ time, originalCamera }) =>
+        originalCamera === null && time >= times.length,
+    );
+  if (!late.length) return null;
+  return (
+    <section aria-label="New cuts after the end">
+      <small>New cuts after the end</small>
+      {late.map((cut) => (
+        <PropertyRow
+          key={cut.id}
+          label={`${toSeconds(cut.time)} s · Camera ${cut.camera}`}
+        >
+          <Button
+            icon="Trash2"
+            aria-label={`Remove the cut to camera ${cut.camera} at ${toSeconds(cut.time)} seconds`}
+            title="Remove this cut"
+            disabled={studio.busy || studio.readOnly}
+            onClick={({ currentTarget }) => {
+              focusSummary(currentTarget);
+              return takeCut(studio, script, opened, cut);
+            }}
+          />
+        </PropertyRow>
+      ))}
+    </section>
+  );
+}
+
+/** The cuts that the project took away, with a way back for each. */
+function RemovedCuts({
+  script,
+  opened,
+}: {
+  script: Asset;
+  opened: OpenCutscene;
+}) {
+  const studio = useStudio(),
+    { times } = opened;
+  if (!times.removed.length) return null;
+  return (
+    <section aria-label="Removed cuts">
+      <small>Removed cuts</small>
+      {times.removed.map(({ time, camera }) => {
+        const problem = newCutProblem(times, time);
+        return (
+          <PropertyRow
+            key={time}
+            label={`${toSeconds(time)} s · Camera ${camera}`}
+          >
+            <Button
+              icon="RotateCcw"
+              aria-label={`Put back the cut to camera ${camera} at ${toSeconds(time)} seconds`}
+              title={problem ?? "Put this cut back"}
+              disabled={studio.busy || studio.readOnly || !!problem}
+              onClick={({ currentTarget }) => {
+                focusSummary(currentTarget);
+                return newCut(studio, script, opened, time, camera);
+              }}
+            />
+          </PropertyRow>
+        );
+      })}
     </section>
   );
 }

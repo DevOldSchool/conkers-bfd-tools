@@ -4,7 +4,7 @@ import {
   fieldOfView,
   lookMode,
   readTrack,
-  shots,
+  shotsOf,
   trackKind,
   valueAt,
   zoom,
@@ -13,12 +13,9 @@ import {
   type CutsceneTrack,
   type StoredKey,
 } from "./cutscene.ts";
-import { isTurnedByKeys, ownAim } from "./cutsceneCameras.ts";
+import { cutsceneOf, isTurnedByKeys, knownAim } from "./cutsceneCameras.ts";
 import {
   cutsceneEditOf,
-  cutsceneLength,
-  cutsceneStart,
-  editedCutscene,
   withCutsceneEdit,
   type CutsceneLists,
 } from "./cutsceneEdit.ts";
@@ -85,8 +82,7 @@ export function cameraValue(
 const MOST_TURNS = 3600;
 const STRAIGHT_UP = 90;
 
-const stretchesOf = (cutscene: Cutscene, track: number): Stretch[] =>
-  shots(cutscene).filter((shot) => shot.track === track);
+const stretchesOf: (cutscene: Cutscene, track: number) => Stretch[] = shotsOf;
 const isIn = ({ from, to }: Stretch, time: number) => time >= from && time < to;
 /** The shot of a camera at a time. The last one includes the end. */
 export const shotAt = (cutscene: Cutscene, track: number, time: number) =>
@@ -139,7 +135,7 @@ const aimedKeys = (
   name: CameraValue,
 ) =>
   isDirection(name) && lists.bindings[track]?.[1] === lookMode.angles
-    ? keysOf(ownAim(stored, lists, track), cameraValues[name])
+    ? keysOf(knownAim(stored, lists, track), cameraValues[name])
     : romKeys(stored, track, name);
 /**
  * The keys to go back to. An edit does not say whether the camera turned with
@@ -175,11 +171,6 @@ function originalKeys(
   return aimed <= rom ? own.aimed : own.rom;
 }
 
-const cutsceneOf = (lists: CutsceneLists) =>
-  editedCutscene(
-    { length: cutsceneLength(lists), start: cutsceneStart(lists) },
-    lists,
-  );
 function open(
   stored: CutsceneLists,
   edit: CutsceneEdit | undefined,

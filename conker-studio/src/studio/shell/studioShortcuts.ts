@@ -83,16 +83,19 @@ export function handleStudioKey(
   studio: StudioController,
   event: KeyboardEvent,
 ) {
+  const key = event.key.toLowerCase(),
+    hasCommandKey = event.metaKey || event.ctrlKey,
+    // A menu needs the plain keys, but has no Undo of its own.
+    fields =
+      "input,textarea,[contenteditable=true]" +
+      (hasCommandKey ? "" : ",select");
   if (
     studio.modal ||
     studio.prompt ||
     document.querySelector("#dialog[open],.sourceShade") ||
-    (event.target instanceof Element &&
-      event.target.closest("input,textarea,select,[contenteditable=true]"))
+    (event.target instanceof Element && event.target.closest(fields))
   )
     return;
-  const key = event.key.toLowerCase(),
-    hasCommandKey = event.metaKey || event.ctrlKey;
   let action;
   if (
     event.altKey &&
