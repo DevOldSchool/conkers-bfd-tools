@@ -2,11 +2,11 @@ import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { eventLabel, trackLabel } from "../scenes/cutsceneEvents.ts";
-import { clock, shots } from "../scenes/cutscene.ts";
+import { clock, shots, toSeconds } from "../scenes/cutscene.ts";
 import { lengthRange, type CutsceneTimes } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import { changeCut, changeLength, cutOf, toSeconds } from "./editTimes.ts";
+import { changeCut, changeLength, cutOf } from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
 import { TimeField } from "./TimeField.tsx";
 

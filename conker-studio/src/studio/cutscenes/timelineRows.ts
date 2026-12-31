@@ -27,12 +27,16 @@ import {
   type ClipEdit,
   type CutsceneSound,
 } from "../scenes/cutsceneSounds.ts";
-import { spokenParts } from "../scenes/cutsceneSpeech.ts";
+import {
+  spokenParts,
+  spokenSeconds,
+  trimmedSeconds,
+} from "../scenes/cutsceneSpeech.ts";
 import type { Bubble } from "../scenes/cutsceneSubtitles.ts";
 import type {
   CutsceneTimes,
   EventGroup,
-  EventTime,
+  Moving,
 } from "../scenes/cutsceneTimes.ts";
 import type { Asset, Catalog } from "../types.ts";
 
@@ -49,8 +53,6 @@ export interface TimelineMark extends TimelineEntry {
   /** What dragging it moves. */
   moves?: Moving;
 }
-/** A subtitle, recording or sound, or a single event of it. */
-export type Moving = EventGroup | EventTime;
 export interface TimelineBar {
   from: number;
   to: number;
@@ -468,19 +470,6 @@ export function timelineRows(
     },
   ].filter(({ rows }) => rows.length);
 }
-
-/** The recording as the project has it, without the parts that it cuts. */
-export const spokenSeconds =
-  (records: Catalog["records"], edited: Record<string, ClipEdit>) =>
-  (stream: number) => {
-    const record = records.get("stream:" + stream);
-    return record?.frames ? trimmedSeconds(record, edited[record.id]?.trim) : 0;
-  };
-/** An edit counts the frames of its own recording, which can be longer. */
-const trimmedSeconds = (
-  { frames, rate }: Asset,
-  [first, last]: number[] = [0, frames],
-) => (last - first) / rate;
 
 /** When a sound effect has faded or its wave ends, whichever is first. */
 function soundEnd(

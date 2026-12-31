@@ -1,9 +1,8 @@
 import { Button } from "../../components/Button/Button.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
 import { cutsceneSpace, isCutscene } from "../catalog.ts";
-import { toSeconds } from "../cutscenes/editTimes.ts";
 import { displayText } from "../audio/dialogue.ts";
-import { eventKind } from "../scenes/cutscene.ts";
+import { eventKind, toSeconds } from "../scenes/cutscene.ts";
 import { changedLists, withCutsceneEdit } from "../scenes/cutsceneEdit.ts";
 import { eventLabel } from "../scenes/cutsceneEvents.ts";
 import { cutsceneNames } from "../scenes/cutsceneLinks.ts";

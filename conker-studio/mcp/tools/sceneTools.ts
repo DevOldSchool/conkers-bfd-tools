@@ -6,6 +6,12 @@ import { sceneFields } from "../../src/studio/project.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
 import { asset, text, index, paged } from "../toolSchemas.ts";
 import { summarizeAsset } from "../assetDetails.ts";
+import { describeCutscene, openCutscene } from "../cutsceneChanges.ts";
+import {
+  editedCutscene,
+  withCutsceneEdit,
+} from "../../src/studio/scenes/cutsceneEdit.ts";
+import type { CutsceneEdit } from "../../src/studio/types.ts";
 import {
   cameraAt,
   channel,
@@ -13,7 +19,6 @@ import {
   liveCamera,
   lookMode,
   objectSwitches,
-  readCutscene,
   shots,
   ticksPerSecond,
   trackKind,
@@ -133,22 +138,25 @@ export function registerSceneTools({
     ),
     registerTool(
       "cutscene_tracks",
-      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, the same for each music sequence, and the text of each subtitle. The seconds of music count from its start or its last jump. The game does not store what already plays when a cutscene starts, so that music is a guess. Edits to the cutscene, audio and sound effects are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second), its face and the actor and joint that hold it, which replace its own position. A face has the mouth shapes it changes between and how far from 0 to 1, the numbers of its two eye pictures and two others, and the degrees that a command opens its jaw. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
+      "Read the tracks of a scene script, which is how the game stores a cutscene. Times are in 1/60 s. Without a track it lists every track, the shots between cuts and the length. With a track it pages the stored path points and values. Pass times to get where the live camera is, the direction it looks in, its roll and its field of view, in degrees, and to get what is heard: the stream that speaks, how many seconds into it and how loud from 0 to 1, the same for each music sequence, and the text of each subtitle. The seconds of music count from its start or its last jump. The game does not store what already plays when a cutscene starts, so that music is a guess. Pass a project revision to include the project's edits of the cutscene. Edits to audio, and sound effects, are not included. Pass times with an actor or prop track to get where it is, whether it is shown, its rotation in degrees (applied Y, Z, X), its scale and, for an actor, its opacity, its animation and frame (30 a second), its face and the actor and joint that hold it, which replace its own position. A face has the mouth shapes it changes between and how far from 0 to 1, the numbers of its two eye pictures and two others, and the degrees that a command opens its jaw. Positions are world XYZ, Y up. A camera or placement is null when there is none, such as after an actor is removed.",
       {
         ...asset,
         track: index.optional(),
         times: z.array(index.max(32767)).min(1).max(100).optional(),
+        project: text.optional(),
+        revision: index.optional(),
         ...paged,
       },
       "read",
       async (input, catalog) => {
         const record = catalog.get(input.id);
         requireThat(record.kind === "script", "Choose a scene script");
-        const stored = JSON.parse(
-          new TextDecoder().decode(await library.read(record.file)),
-        );
+        const project = input.project ? projects.requireRevision(input) : null,
+          edit = project?.edits[record.id] as CutsceneEdit | undefined,
+          stored = await catalog.cutscene(record.id),
+          { keys, texts } = edit ? withCutsceneEdit(stored, edit) : stored;
         const { cutscene, scores } = await loadMusic(
-          readCutscene(record, stored),
+          editedCutscene(record, stored, edit),
           record,
           catalog.records,
           (key) => library.read(key),
@@ -181,7 +189,7 @@ export function registerSceneTools({
                   ]
                 : [];
             });
-        const bubbles = readBubbles(cutscene, record.texts),
+        const bubbles = readBubbles(cutscene, texts),
           speech = (time: number) => {
             const voice = voiceAt(cutscene, lengthOf, time);
             return (
@@ -209,11 +217,12 @@ export function registerSceneTools({
                 : undefined,
             used: isPlaced(track),
             points: track.points.length,
-            values: (stored[3][index] ?? []).length,
+            values: (keys[index] ?? []).length,
           };
         };
         const summary = {
           asset: record.id,
+          revision: project?.revision,
           start: cutscene.start,
           length: cutscene.length,
           cameras: input.times?.map((time) => {
@@ -322,17 +331,41 @@ export function registerSceneTools({
             curved: straight === 0,
           })),
           ...page(
-            (stored[3][track.index] ?? []).map(
-              ([time, channel, value, even]: number[]) => ({
-                time,
-                channel: channels[channel] ?? channel,
-                value,
-                curved: even === 0,
-              }),
-            ),
+            (keys[track.index] ?? []).map(([time, channel, value, even]) => ({
+              time,
+              channel: channels[channel] ?? channel,
+              value,
+              curved: even === 0,
+            })),
             input.offset,
             input.limit,
           ),
+        };
+      },
+    ),
+    registerTool(
+      "cutscene_times",
+      "Read what can change in a cutscene: its length, cuts, subtitles, speech and sounds. Times are in 1/60 s, and length is the time of the end. Each cut and part has an id for the move steps of changes_preview, its time, its original time and the first and last time it can move to. The id stays the same when it moves, but two identical sounds of a track that move past each other swap theirs, so read this again then. A part has one or more events, which can also move by themselves. A subtitle has its text by index, with codes for colors and buttons in braces, such as {red}. Speech takes its subtitles along, listed in takesAlong, and the mouth movements that the script stores, unless it moves alone, which has a range of its own. Events in lost are after the end now, and those in gained were after it in the original. Only parts are paged. Pass a project revision to include pending edits.",
+      {
+        ...asset,
+        project: text.optional(),
+        revision: index.optional(),
+        ...paged,
+      },
+      "read",
+      async (input, catalog) => {
+        const project = input.project ? projects.requireRevision(input) : null,
+          edits = project?.edits ?? {},
+          { parts, ...times } = describeCutscene(
+            await openCutscene(catalog, input.id, edits),
+            edits[input.id] as CutsceneEdit | undefined,
+          );
+        return {
+          asset: input.id,
+          revision: project?.revision,
+          ...times,
+          ...page(parts, input.offset, input.limit),
+          coverage,
         };
       },
     ),

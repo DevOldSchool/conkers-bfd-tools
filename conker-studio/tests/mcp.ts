@@ -957,6 +957,92 @@ try {
   ctx.revision++;
   await call("project_history", { ...ctx, direction: "undo" });
   ctx.revision++;
+  // Cutscene steps name what moves by an ID that stays the same.
+  const script = { ...ctx, id: "script:2:3", limit: 100 };
+  const inRom = await call("cutscene_times", script);
+  assert.equal(inRom.length, inRom.originalLength);
+  assert(!inRom.more && !inRom.lost.length);
+  const speaking = inRom.results.find(
+      (part) => "takesAlong" in part && part.takesAlong?.length,
+    )!,
+    shown = inRom.results.find((part) => "text" in part)!;
+  assert("takesAlong" in speaking && "text" in shown);
+  const shouted = shown.text.pages.map((_, i) => `{red}HI ${i}`);
+  const [cut] = inRom.cuts,
+    cutTo = cut.time < cut.max ? cut.time + 1 : cut.time - 1,
+    spokenTo =
+      speaking.time < speaking.max ? speaking.time + 1 : speaking.time - 1;
+  const stepsOf = (...steps: object[]) => ({
+    op: "cutscene",
+    target: script.id,
+    steps,
+  });
+  for (const [steps, code] of [
+    [[{ move: cut.id, to: cut.max + 1 }], "OUT_OF_RANGE"],
+    [[{ move: "0:9999", to: 1 }], "NOT_FOUND"],
+    [[{ length: 40000 }], "OUT_OF_RANGE"],
+    [[{ text: shown.text.index, pages: ["{pink}"] }], "INVALID_INPUT"],
+    [[{ text: 9999, pages: ["No"] }], "NOT_FOUND"],
+    [
+      [{ text: shown.text.index, pages: ["Nine", ..."pages"] }],
+      "INVALID_INPUT",
+    ],
+  ] as const)
+    await call(
+      "changes_preview",
+      { ...ctx, changes: [stepsOf(...steps)] },
+      code,
+    );
+  const staged = await preview(
+    stepsOf(
+      { length: inRom.length + 60 },
+      { move: cut.id, to: cutTo },
+      { move: speaking.id, to: spokenTo },
+      { text: shown.text.index, shape: "shout", pages: shouted },
+    ),
+  );
+  const said = staged.changes[0].value as { length: number; cuts: object[] };
+  assert.equal(said.length, inRom.length + 60);
+  assert.equal(said.cuts.length, 1);
+  await finish(staged.token, "commit");
+  ctx.revision++;
+  const now = await call("cutscene_times", { ...script, ...ctx }),
+    partOf = (id: string) => now.results.find((part) => part.id === id)!;
+  assert.equal(now.cuts.find(({ id }) => id === cut.id)?.time, cutTo);
+  const by = spokenTo - speaking.time;
+  for (const id of [speaking.id, ...speaking.takesAlong!]) {
+    const part = partOf(id);
+    assert.equal(part.time - part.original, by, id);
+  }
+  assert.partialDeepStrictEqual(partOf(shown.id), {
+    text: { shape: "shout", pages: shouted },
+  });
+  const tracks = { source, id: script.id, times: [0] };
+  assert.equal((await call("cutscene_tracks", tracks)).length, inRom.length);
+  assert.equal(
+    (await call("cutscene_tracks", { ...tracks, ...ctx })).length,
+    now.length,
+  );
+  // The same steps back leave no edit.
+  const undone = await preview(
+    stepsOf(
+      { move: speaking.id, to: speaking.time },
+      { move: cut.id, to: cut.time },
+      {
+        text: shown.text.index,
+        shape: shown.text.shape,
+        pages: shown.text.pages,
+      },
+      { length: inRom.length },
+    ),
+  );
+  assert.equal(undone.changes[0].value, null);
+  await finish(undone.token, "rollback");
+  const built = { ...scripts, ...ctx, file: "cutscene.nrm" };
+  await call("build_package", built);
+  await call("build_verify", built);
+  await call("project_history", { ...ctx, direction: "undo" });
+  ctx.revision++;
   const audioChanges = await preview(wav, soundEdit);
   await finish(audioChanges.token, "commit");
   ctx.revision++;

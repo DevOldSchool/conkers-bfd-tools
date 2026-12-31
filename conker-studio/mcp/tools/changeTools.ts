@@ -4,7 +4,12 @@ import {
 } from "../../src/studio/audio/subtitles.ts";
 import { compareGlb } from "../../src/studio/models/mesh.ts";
 import { editValue, maxValues } from "../../src/studio/scripts/eventProgram.ts";
-import type { Asset, Change, ScriptEdit } from "../../src/studio/types.ts";
+import type {
+  Asset,
+  Change,
+  CutsceneEdit,
+  ScriptEdit,
+} from "../../src/studio/types.ts";
 
 import { z } from "zod";
 import { request } from "../attach.ts";
@@ -21,6 +26,12 @@ import { audioEdit } from "../../src/studio/audio/audio-edits.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
 import { text, index, revision, layer, orientation } from "../toolSchemas.ts";
 import { describeRecord } from "../assetDetails.ts";
+import {
+  changeCutscene,
+  cutsceneSteps,
+  describeCutsceneEdit,
+  openCutscene,
+} from "../cutsceneChanges.ts";
 
 const percentage = z.number().min(-100).max(100).default(0),
   channel = z.number().int().min(0).max(255),
@@ -95,6 +106,7 @@ const change = z.discriminatedUnion("op", [
       .min(1)
       .max(maxValues),
   }),
+  z.object({ op: z.literal("cutscene"), target: text, steps: cutsceneSteps }),
   z.object({ op: z.literal("remove"), target: text }),
   z.object({
     op: z.literal("profile"),
@@ -121,7 +133,9 @@ export function registerChangeTools({
       async (input, catalog, signal) => {
         const project = projects.requireRevision(input);
         await projects.assertFileUnchanged();
-        const changes: Change[] = [];
+        const changes: Change[] = [],
+          /** What to say of a change in place of what it stores. */
+          described = new Map<string, object>();
         // Duplicate textures share keys, and each key can have one replacement.
         const taken = new Set<string>();
         function chooseKeys(
@@ -231,6 +245,15 @@ export function registerChangeTools({
             for (const { value, ...place } of item.values)
               edit = editValue(rows, edit ?? undefined, place, value);
             value = edit;
+          } else if (operation === "cutscene") {
+            const cutscene = await openCutscene(catalog, id, project.edits),
+              edit = changeCutscene(
+                cutscene,
+                project.edits[id] as CutsceneEdit | undefined,
+                item.steps,
+              );
+            if (edit) described.set(id, describeCutsceneEdit(cutscene, edit));
+            value = edit;
           } else if (operation === "transform") {
             requireThat(
               ["placement", "trigger", "scenery"].includes(
@@ -264,7 +287,7 @@ export function registerChangeTools({
           expected: project.revision,
           changes: changes.map((change) => ({
             target: change.target,
-            value: describeRecord(change.value),
+            value: described.get(change.target) ?? describeRecord(change.value),
             affected: catalog.refs(change.target).incoming.length,
             removedFrom:
               change.value === null

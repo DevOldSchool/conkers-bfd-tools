@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { clock } from "../scenes/cutscene.ts";
+import type { Moving } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
 import { movementFor, moveTo } from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
 import { TimeField } from "./TimeField.tsx";
-import type { Moving } from "./timelineRows.ts";
 
 /** A field for when something happens, beside a button that goes there. */
 export function MovableTime({

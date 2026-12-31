@@ -1,24 +1,26 @@
 import type { StudioController } from "../controller/StudioController.ts";
-import { clock, eventKind, ticksPerSecond } from "../scenes/cutscene.ts";
+import {
+  clock,
+  eventKind,
+  ticksPerSecond,
+  toSeconds,
+} from "../scenes/cutscene.ts";
 import { setText } from "../scenes/cutsceneEdit.ts";
-import { spokenParts } from "../scenes/cutsceneSpeech.ts";
+import { spokenParts, spokenSeconds } from "../scenes/cutsceneSpeech.ts";
 import {
   moveCut,
   moveEvents,
+  movableCuts,
   movementOf,
   setLength,
-  withSpeech,
   type CutTime,
   type CutsceneTimes,
   type Movement,
+  type Moving,
 } from "../scenes/cutsceneTimes.ts";
 import type { Asset, CutsceneEdit } from "../types.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
-import { spokenSeconds, type Moving } from "./timelineRows.ts";
 
-/** Two decimals are enough to tell one tick from the next. */
-export const toSeconds = (ticks: number) =>
-  Math.round((ticks * 100) / ticksPerSecond) / 100;
 export const toTicks = (seconds: number) =>
   Math.round(seconds * ticksPerSecond);
 
@@ -36,12 +38,11 @@ export function timeProblem(
 
 /** The cut that a shot starts with. The first shot has none to move. */
 export const cutOf = (
-  { cuts, start }: CutsceneTimes,
+  times: CutsceneTimes,
   shot: { track: number; from: number },
 ) =>
-  cuts.find(
-    ({ time, camera, min, max }) =>
-      time === shot.from && camera === shot.track && time > start && min <= max,
+  movableCuts(times).find(
+    ({ time, camera }) => time === shot.from && camera === shot.track,
   );
 
 function change(
@@ -91,19 +92,13 @@ export function movementFor(
   { original, times }: OpenCutscene,
   moving: Moving,
 ): Movement {
-  if (!("events" in moving))
-    return {
-      places: [moving],
-      back: moving.min - moving.time,
-      forth: moving.max - moving.time,
-    };
-  return moving.events[0].record[0] === eventKind.speech && !tab.isSpeechAlone
-    ? withSpeech(
-        times,
-        spokenParts(original, spokenSeconds(catalog.records, edited)),
-        moving,
-      )
-    : movementOf(times, [moving]);
+  return movementOf(
+    times,
+    moving,
+    tab.isSpeechAlone
+      ? null
+      : spokenParts(original, spokenSeconds(catalog.records, edited)),
+  );
 }
 /** What a change is called in the history. */
 function movedName(moving: Moving) {

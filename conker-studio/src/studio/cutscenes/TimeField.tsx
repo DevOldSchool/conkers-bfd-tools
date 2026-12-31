@@ -1,7 +1,8 @@
 import { Button } from "../../components/Button/Button.tsx";
 import { NumberField } from "../../components/NumberField/NumberField.tsx";
 import { useStudio } from "../StudioContext.ts";
-import { timeProblem, toSeconds, toTicks } from "./editTimes.ts";
+import { toSeconds } from "../scenes/cutscene.ts";
+import { timeProblem, toTicks } from "./editTimes.ts";
 
 /** A time in seconds, with a way back to the one in the ROM. */
 export function TimeField({

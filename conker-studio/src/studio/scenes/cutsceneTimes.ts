@@ -44,10 +44,16 @@ interface OwnEvent extends TimedRecord {
   stored?: StoredEvent;
 }
 /** Where an event is in the edited script. */
-export interface EventPlace {
+interface EventPlace {
   track: number;
   position: number;
 }
+/**
+ * Its track and which event of that the ROM has it as. Moves keep it, but two
+ * identical ones that pass each other swap theirs.
+ */
+const idOf = (track: number, { stored, position }: OwnEvent) =>
+  stored ? `${track}:${stored.order}` : `${track}:+${position}`;
 interface Movable {
   time: number;
   /** Its time in the ROM. */
@@ -57,10 +63,12 @@ interface Movable {
   max: number;
 }
 export interface CutTime extends EventPlace, Movable {
+  id: string;
   /** The track it cuts to. */
   camera: number;
 }
 export interface EventTime extends EventPlace, Movable {
+  id: string;
   record: CutsceneRecord;
 }
 /**
@@ -76,6 +84,8 @@ export interface EventGroup extends Movable {
   before?: EventGroup;
   after?: EventGroup;
 }
+/** Something that a user moves: all of a group, or one event. */
+export type Moving = EventGroup | EventTime;
 interface MouthTime extends EventPlace, Pick<Movable, "time" | "original"> {
   record: CutsceneRecord;
 }
@@ -388,6 +398,9 @@ function findGroups(
       /** The end of a sound that is cut short by the end of the cutscene. */
       isHeld = ({ stored, time }: OwnEvent) =>
         time === end && stored?.at(end) === end && stored.time > end,
+      /** The end holds none back that the ROM has after it. */
+      isPastEnd = (event: OwnEvent) =>
+        event.time > end || original(event) > end,
       /** The first and last time for each, if nothing beside it moves. */
       earliest = row.map((event, i) => {
         const before = row[i - 1],
@@ -428,13 +441,14 @@ function findGroups(
         .filter((i) => i + 1 === next || isHeld(row[i + 1]))
         // What is after the end stays before the next one too.
         .map(
-          (i) => (row[i].time > end ? beforeNext[i] : latest[i]) - row[i].time,
+          (i) => (isPastEnd(row[i]) ? beforeNext[i] : latest[i]) - row[i].time,
         );
-      const last = moving.findLast((i) => row[i].time <= end) ?? first;
+      const last = moving.findLast((i) => !isPastEnd(row[i])) ?? first;
       return [
         {
           events: shown.map((i) => ({
             track,
+            id: idOf(track, row[i]),
             position: row[i].position,
             record: row[i].record,
             time: row[i].time,
@@ -466,8 +480,26 @@ export interface Movement {
   forth: number;
 }
 
-/** How far some subtitles, recordings and sounds can move together. */
+/** What moves when a user moves something, and how far it can go. */
 export function movementOf(
+  times: CutsceneTimes,
+  moving: Moving,
+  /** When the ROM has recordings, to take along what belongs to one. */
+  spoken: SpokenPart[] | null,
+): Movement {
+  if (!("events" in moving))
+    return {
+      places: [moving],
+      back: moving.min - moving.time,
+      forth: moving.max - moving.time,
+    };
+  return spoken && moving.events[0].record[0] === SPEECH
+    ? withSpeech(times, spoken, moving)
+    : movementTogether(times, [moving]);
+}
+
+/** How far some subtitles, recordings and sounds can move together. */
+function movementTogether(
   { start, length }: Pick<CutsceneTimes, "start" | "length">,
   groups: EventGroup[],
 ): Movement {
@@ -496,7 +528,7 @@ const LEAD_IN = 60;
  * who speaks. The game links none of them, so this goes by their times in the
  * ROM. The same ones then go back with it.
  */
-export function withSpeech(
+function withSpeech(
   times: CutsceneTimes,
   /** When the ROM has them. */
   spoken: SpokenPart[],
@@ -539,7 +571,7 @@ export function withSpeech(
           ? original >= speech.original && original < end
           : isNear(original)),
     ),
-    { places, back, forth } = movementOf(times, [speech, ...subtitles]);
+    { places, back, forth } = movementTogether(times, [speech, ...subtitles]);
   return {
     places: [
       ...places,
@@ -558,6 +590,12 @@ export function withSpeech(
   };
 }
 
+/** Not the one that the cutscene starts with, or one after the end. */
+export const movableCuts = ({ cuts, start, length }: CutsceneTimes) =>
+  cuts.filter(
+    ({ time, min, max }) => time > start && time < length && min <= max,
+  );
+
 function findCuts({ events, start, end }: Opened) {
   const all = events
     .flatMap((own, track) =>
@@ -569,6 +607,7 @@ function findCuts({ events, start, end }: Opened) {
   return all.map(({ track, event }, i): CutTime => {
     const { time, position, record, stored } = event;
     return {
+      id: idOf(track, event),
       track,
       position,
       time,

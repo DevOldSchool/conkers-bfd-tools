@@ -60,6 +60,21 @@ export function streamLength(records: Map<string, Asset>, stream: number) {
   const row = records.get("stream:" + stream);
   return row?.frames ? row.frames / row.rate : 0;
 }
+/** The same for a recording as the project has it, without what it cuts. */
+export const spokenSeconds =
+  (
+    records: Map<string, Asset>,
+    edited: Record<string, Partial<Pick<AudioEdit, "trim">>>,
+  ) =>
+  (stream: number) => {
+    const record = records.get("stream:" + stream);
+    return record?.frames ? trimmedSeconds(record, edited[record.id]?.trim) : 0;
+  };
+/** An edit counts the frames of its own recording, which can be longer. */
+export const trimmedSeconds = (
+  { frames, rate }: Pick<Asset, "frames" | "rate">,
+  [first, last]: number[] = [0, frames],
+) => (last - first) / rate;
 const speechEvents = (cutscene: Cutscene) =>
   cutscene.events
     .filter(

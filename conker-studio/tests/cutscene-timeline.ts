@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import {
   rulerStep,
-  spokenSeconds,
   timelineRows,
 } from "../src/studio/cutscenes/timelineRows.ts";
 import {
@@ -20,6 +19,7 @@ import {
   waveTime,
   type CutsceneSound,
 } from "../src/studio/scenes/cutsceneSounds.ts";
+import { spokenSeconds } from "../src/studio/scenes/cutsceneSpeech.ts";
 import { readBubbles } from "../src/studio/scenes/cutsceneSubtitles.ts";
 import type { Asset, Catalog } from "../src/studio/types.ts";
 

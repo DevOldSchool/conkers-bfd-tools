@@ -119,6 +119,9 @@ export const contentKey = (
 /** The game's single-player view, in degrees (view_layout, 1501A8A0). */
 const fieldOfView = { x: 60.6, y: 50 };
 export const ticksPerSecond = 60;
+/** Two decimals are enough to tell one tick from the next. */
+export const toSeconds = (ticks: number) =>
+  Math.round((ticks * 100) / ticksPerSecond) / 100;
 
 export interface CutsceneEvent {
   track: number;

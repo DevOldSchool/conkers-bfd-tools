@@ -22,7 +22,6 @@ import {
   movementOf,
   readEvents,
   setLength,
-  withSpeech,
   type EventGroup,
 } from "../src/studio/scenes/cutsceneTimes.ts";
 import {
@@ -166,7 +165,7 @@ const cutscene = editedCutscene(row, stored, undefined),
   spoken = spokenParts(cutscene, () => 5),
   times = timesOf(),
   speech = times.groups.find(({ events }) => events[0].record[0] === SPEECH)!,
-  together = withSpeech(times, spoken, speech);
+  together = movementOf(times, speech, spoken);
 assert.deepEqual(
   [speech.time, together.back, together.forth],
   [200, -190, 198],
@@ -180,7 +179,7 @@ const mouthAt = (edit: CutsceneEdit) =>
     ({ record }) => record[0] === MOUTH,
   )!.time;
 assert.equal(mouthAt(moved), 270);
-const alone = movementOf(times, [speech]);
+const alone = movementOf(times, speech, null);
 assert.deepEqual(alone.places, speech.places);
 assert.equal(mouthAt(move(speech, 30)!), 240);
 
@@ -243,10 +242,10 @@ assert.deepEqual([closesFrom(0, 2), closesFrom(1, 0)], [342, 304]);
 const wordsAlone = moveEvents(stored, undefined, first.places, 180)!,
   company = (edit?: CutsceneEdit) => {
     const now = timesOf(edit);
-    return withSpeech(
+    return movementOf(
       now,
-      spoken,
       now.groups.find(({ events }) => events[0].record[0] === SPEECH)!,
+      spoken,
     ).places.length;
   };
 assert.equal(company(wordsAlone), company());
@@ -267,6 +266,19 @@ const close: CutsceneLists = {
   )!;
 // Its last event is at 400, and the next one opens at 420.
 assert.deepEqual([at(visible), visible.max], [[190, 300], 190 + 18]);
+
+// One that the ROM closes after the end can go back once it is before it.
+const cutOff: CutsceneLists = {
+    ...stored,
+    events: [actor, words.toSpliced(-1, 0, [0, 0, 1100, 0, 0, 0])],
+  },
+  lastOf = (edit?: CutsceneEdit) =>
+    cutsceneTimes(cutOff, edit)
+      .groups.filter(({ events }) => events[0].record[0] === SUBTITLE)
+      .at(-1)!,
+  sooner = moveEvents(cutOff, undefined, lastOf().places, -150)!;
+assert.deepEqual([at(lastOf()), at(lastOf(sooner))], [[600], [450, 950]]);
+assert(lastOf(sooner).max >= 600);
 
 // The last place of a bubble stays within what a time can hold.
 check(setLength(stored, undefined, 32767)!);

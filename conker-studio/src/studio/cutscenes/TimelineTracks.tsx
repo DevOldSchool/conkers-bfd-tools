@@ -18,11 +18,10 @@ import {
   type shots,
 } from "../scenes/cutscene.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
-import type { CutTime } from "../scenes/cutsceneTimes.ts";
+import type { CutTime, Moving } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
 import {
   rulerStep,
-  type Moving,
   type TimelineGroup,
   type TimelineMark,
   type TimelineRow,
