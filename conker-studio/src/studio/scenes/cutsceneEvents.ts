@@ -9,6 +9,7 @@ import {
   type CutsceneEvent,
   type CutsceneTrack,
 } from "./cutscene.ts";
+import { fadeLabel } from "./cutsceneFades.ts";
 
 type Described = Pick<CutsceneEvent, "kind" | "value" | "arguments">;
 type Label = (event: Described, texts: string[]) => string | undefined;
@@ -65,7 +66,7 @@ const kinds: Record<number, Label> = {
     ][value],
 };
 const commands: Record<number, Label> = {
-  [command.fade]: ({ arguments: [end] }) => (end ? "End of fade" : "Fade"),
+  [command.fade]: ({ arguments: numbers }) => fadeLabel(numbers),
   [command.showEveryone]: ({ arguments: [end] }) =>
     end ? "Hide other characters" : "Show other characters",
   [command.animationEvents]: ({ arguments: [off] }) =>
@@ -149,6 +150,7 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
     if (kind === eventKind.command) {
       if (
         value === command.start ||
+        value === command.fade ||
         value === command.showEveryone ||
         value === command.effectsVolume ||
         value === command.plainSky ||

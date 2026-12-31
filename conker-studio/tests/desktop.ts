@@ -752,7 +752,7 @@ try {
   await timeline.getByRole("button", { name: "Pause" }).click();
   const played = +(await slider.inputValue());
   assert(played > paused && played < paused + 200, `${paused} to ${played}`);
-  await inspector.getByText("Events not shown · 31").click();
+  await inspector.getByText("Events not shown · 27").click();
   // Its speech plays along, from the right place and until it is paused.
   await page.evaluate(() => {
     Object.assign(globalThis, { heard: [] });
@@ -959,6 +959,23 @@ try {
   await acting(60);
   const beachSky = await skyColor(0.5, 0.2);
   assert(beachSky[2] > 100 && beachSky[0] < 40, `Not blue: ${beachSky}`);
+  // It fades in from black, but not where someone works on it from outside.
+  const isBlack = timeline.getByText("faded to black");
+  assert.equal(await isBlack.count(), 0);
+  await acting(12);
+  const halfway = await skyColor(0.5, 0.2);
+  assert(
+    Math.abs(halfway[2] - (beachSky[2] * 12) / 25) < 12,
+    `Not half faded: ${halfway} of ${beachSky}`,
+  );
+  await acting(0);
+  assert.deepEqual(await skyColor(0.5, 0.2), [0, 0, 0]);
+  assert.deepEqual(await skyColor(0.5, 0.9), [0, 0, 0]);
+  await isBlack.waitFor();
+  await click("Outside");
+  await page.waitForTimeout(200);
+  assert.notDeepEqual(await skyColor(0.5, 0.9), [0, 0, 0]);
+  await click("Camera");
   await openCutscene("script:4:1");
   await acting(0);
   let clouds: number[] = [];

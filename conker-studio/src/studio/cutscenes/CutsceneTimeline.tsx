@@ -18,6 +18,7 @@ import {
 } from "../scenes/cutscene.ts";
 import { editedCutscene } from "../scenes/cutsceneEdit.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
+import { fadeAt } from "../scenes/cutsceneFades.ts";
 import type { PointDrag } from "../scenes/cutsceneOverlay.ts";
 import { cutAt, isCutChanged, type CutTime } from "../scenes/cutsceneTimes.ts";
 import { bubbleAt, timeToRead } from "../scenes/cutsceneSubtitles.ts";
@@ -218,7 +219,11 @@ export function CutsceneTimeline({
   const list = shots(shown),
     shot = list.findLastIndex(({ from }) => from <= tick),
     camera = list[shot]?.track,
-    shotName = `Shot ${shot + 1} of ${list.length} · ${trackLabel(tracks[camera], camera)}`;
+    fade = fadeAt(cutscene, tick),
+    // Or a picture of one color could be taken for a mistake.
+    shotName =
+      `Shot ${shot + 1} of ${list.length} · ${trackLabel(tracks[camera], camera)}` +
+      (fade?.opacity === 1 ? ` · faded to ${fade.name}` : "");
   const { timeline: height } = studio.layout,
     { times } = opened;
   return (

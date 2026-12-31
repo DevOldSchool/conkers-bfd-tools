@@ -75,6 +75,7 @@ import {
   skyRows,
   type SkyChanges,
 } from "./cutsceneSky.ts";
+import { createFadeOverlay } from "./fadeOverlay.ts";
 import { createSkyOverlay } from "./skyOverlay.ts";
 import { createSubtitleOverlay } from "./subtitleOverlay.ts";
 import {
@@ -92,6 +93,7 @@ import {
   type TrackPick,
 } from "./cutsceneOverlay.ts";
 import { FARTHEST } from "./cutsceneCameras.ts";
+import { fadeAt } from "./cutsceneFades.ts";
 
 /** Leaves some of the scene around a framed node. */
 const NODE_MARGIN = 100;
@@ -140,7 +142,8 @@ export function createSceneRenderer(
     camera = new THREE.PerspectiveCamera(45, 1, 1, 120000),
     lens = camera.clone(),
     cameras = createCutsceneOverlay();
-  const subtitles = createSubtitleOverlay(studio, () => draw());
+  const subtitles = createSubtitleOverlay(studio, () => draw()),
+    fades = createFadeOverlay();
   let cutsceneFrame: CutsceneFrame | null = null,
     skyBefore: SkyChanges | undefined;
   // The original viewer works in 8-bit display values. Preserve that color
@@ -753,6 +756,7 @@ export function createSceneRenderer(
     renderer.setClearColor(background);
     if (!renderPicture(cutsceneFrame, live, area)) return false;
     subtitles.draw(renderer, bubbles, chosenSubtitle, time, area);
+    fades.draw(renderer, fadeAt(cutsceneFrame.cutscene, time));
     useWholeCanvas(width, height);
     return true;
   }
@@ -1277,6 +1281,7 @@ export function createSceneRenderer(
       studio.stagedCutscene = null;
       stage.close();
       subtitles.close();
+      fades.close();
       sky.close();
       controls.dispose();
       clearTimeout(timer);
