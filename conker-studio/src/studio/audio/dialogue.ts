@@ -7,10 +7,15 @@ export const displayText = (text: string) =>
       /[\xb2-\xb5]/g,
       (character) => "@#!%"[character.charCodeAt(0) - 178],
     )
+    // The pictures of two buttons.
+    .replaceAll("\xa9", " B ")
+    .replaceAll("\xaf", " L ")
     .replace(/[\xa1-\xaf\xbe\xbf]/g, "")
     .replaceAll("\xbd", " / ")
     .replace(/\s+/g, " ")
     .trim();
+/** Sounds are numbered from 1 and the records of the bank from 0. */
+export const effectRecord = (sound: number) => `bank:0:${sound - 1}`;
 export function indexDialogue(
   script: Asset,
   records: Map<string, Asset>,
@@ -25,6 +30,20 @@ export function indexDialogue(
   const events = [...(script.eventsAudio || [])].sort(
     (a, b) => a.tick - b.tick,
   );
+  for (const [target, sounds] of Map.groupBy(
+    events.filter(({ op }) => op === 6 || op === 10),
+    (event) => event.target,
+  )) {
+    const id = effectRecord(target);
+    if (records.has(id))
+      link(
+        script.id,
+        id,
+        `Sound effect ${target} @ ${sounds.map(({ tick }) => tick).join(", ")}`,
+        "decoded",
+        { tick: sounds[0].tick },
+      );
+  }
   type Play = { play: Playback; audio: Asset; bubbles: Bubble[] };
   type Bubble = Play & {
     index: number;

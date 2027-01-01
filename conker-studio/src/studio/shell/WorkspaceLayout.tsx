@@ -7,10 +7,17 @@ import { AudioWorkspace } from "../audio/AudioWorkspace.tsx";
 import { Textures } from "../textures/Textures.tsx";
 import { SceneWorkspace } from "../scenes/SceneWorkspace.tsx";
 import { SceneObjectTree } from "../scenes/SceneObjectTree.tsx";
+import { CutsceneLibrary } from "../cutscenes/CutsceneLibrary.tsx";
+import { CutsceneWorkspace } from "../cutscenes/CutsceneWorkspace.tsx";
 import { Builder } from "../pack/Builder.tsx";
 import { ScriptLibrary } from "../scripts/ScriptLibrary.tsx";
 import { ScriptWorkspace } from "../scripts/ScriptWorkspace.tsx";
-import { builderSpace, scriptSpace } from "../catalog.ts";
+import {
+  builderSpace,
+  cutsceneSpace,
+  sceneSpace,
+  scriptSpace,
+} from "../catalog.ts";
 import { BuilderLeft } from "../pack/BuilderLeft.tsx";
 import { AssetLibrary } from "./AssetLibrary.tsx";
 import { crampedWidth, isPanelHidden } from "./sidePanels.ts";
@@ -26,12 +33,13 @@ export function WorkspaceLayout() {
     Textures,
     AudioWorkspace,
     SceneWorkspace,
+    CutsceneWorkspace,
     ScriptWorkspace,
     Builder,
   ][studio.space];
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = tab.scroll;
-    if ([1, 2, 3, scriptSpace].includes(studio.space)) {
+    if (studio.space !== builderSpace) {
       list.current
         ?.querySelector('.asset-row[aria-pressed="true"]')
         ?.scrollIntoView({ block: "nearest" });
@@ -71,8 +79,10 @@ export function WorkspaceLayout() {
         <Button className="skip-link" onClick={skipLibrary}>
           Skip the list
         </Button>
-        {studio.space === 3 ? (
+        {studio.space === sceneSpace ? (
           <SceneObjectTree />
+        ) : studio.space === cutsceneSpace ? (
+          <CutsceneLibrary />
         ) : studio.space === builderSpace ? (
           <BuilderLeft />
         ) : studio.space === scriptSpace ? (

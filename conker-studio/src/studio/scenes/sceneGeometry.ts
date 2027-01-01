@@ -10,7 +10,7 @@ const wrap = (mode: number) =>
       : THREE.ClampToEdgeWrapping;
 export const radians = (degrees: number) => (degrees * Math.PI) / 180;
 export function createSceneTexture(
-  part: Pick<Part, "wrap">,
+  part: Pick<Part, "wrap"> & { isSmooth?: boolean },
   image: Part["original"],
 ) {
   if (!image) return null;
@@ -25,6 +25,7 @@ export function createSceneTexture(
   );
   map.wrapS = wrap(part.wrap[0]);
   map.wrapT = wrap(part.wrap[1]);
+  if (part.isSmooth) map.magFilter = map.minFilter = THREE.LinearFilter;
   map.needsUpdate = true;
   return map;
 }
@@ -88,8 +89,9 @@ export function createSceneMarker(row: Asset) {
     : sphere
       ? new THREE.SphereGeometry(1, 16, 10)
       : new THREE.ConeGeometry(24, 80, 8);
-  // Spawn positions are at a character's feet, so stand the cone on them.
-  if (row.kind === "spawn") geometry.translate(0, 40, 0);
+  // These positions are at a character's feet, so stand the cone on them.
+  if (row.kind === "spawn" || row.kind === "character")
+    geometry.translate(0, 40, 0);
   const color = trigger ? 0x56bcfb : sphere ? 0xc997ff : 0xf6da7c;
   const mesh = new THREE.Mesh(
     geometry,
@@ -145,6 +147,12 @@ export function outlineDistance(
 export function disposeSceneResources(scene: THREE.Object3D) {
   const disposed = new Set<{ dispose(): void }>();
   scene.traverse((object) => {
+    if (object instanceof THREE.Sprite) {
+      // Every sprite shares one geometry, so only its picture is its own.
+      object.material.map?.dispose();
+      object.material.dispose();
+      return;
+    }
     if (!(object instanceof THREE.Mesh || object instanceof THREE.Line)) return;
     const materials: THREE.Material[] = Array.isArray(object.material)
       ? object.material

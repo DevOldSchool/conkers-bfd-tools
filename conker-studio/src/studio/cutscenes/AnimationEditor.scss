@@ -1,0 +1,54 @@
+.animation-playing {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 12px;
+
+  // A narrow panel puts the button below its field.
+  .control-row {
+    flex-wrap: wrap;
+
+    > select {
+      flex: 1 1 110px;
+      min-width: 0;
+    }
+  }
+
+  > .studio-button {
+    align-self: flex-start;
+  }
+
+  // A long name is cut off, so that the button stays beside it.
+  .property-row b:has(> select) {
+    flex: 1 1 60%;
+    flex-wrap: nowrap;
+    min-width: 0;
+
+    > select {
+      flex: 1 1 0;
+      width: 0;
+      min-width: 0;
+    }
+  }
+}
+
+// The name of an animation wraps between words, so that the button stays
+// beside its time while there is room.
+.animation-editor details .property-row:not(:has(.field-error:not(:empty))) {
+  overflow-wrap: normal;
+
+  b {
+    flex: 0 1 auto;
+    max-width: none;
+  }
+
+  > span {
+    flex: 1 1 0;
+    min-width: min-content;
+
+    .studio-button {
+      white-space: normal;
+    }
+  }
+}

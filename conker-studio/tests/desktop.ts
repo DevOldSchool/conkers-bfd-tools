@@ -3,6 +3,16 @@ import { pickupRadius } from "../src/studio/scenes/collision.ts";
 import { triggerOrientation } from "../src/studio/scenes/volumes.ts";
 import { PerspectiveCamera, Vector3 } from "three";
 declare const studio: import("../src/studio/controller/StudioController.ts").StudioController;
+/** Each sound that started, once a test listens for them. */
+declare const heard: {
+  offset: number;
+  frames: number;
+  rate: number;
+  loop: boolean;
+  stops: number;
+}[];
+declare const usualFace: import("../src/studio/types.ts").FaceModel;
+declare const usualEyes: import("../src/studio/types.ts").AttachedPart[];
 import { displayText } from "../src/studio/audio/dialogue.ts";
 // Release-webview integration test. Chromium intercepts all requests locally.
 // Use the actual native reader and application, with memory-only file dialogs.
@@ -19,8 +29,9 @@ import {
 } from "../src/studio/pack/pack.ts";
 
 import type { TextureEdit } from "../src/studio/types.ts";
+import { behaviorTable } from "../src/studio/scripts/behaviorNames.ts";
 import { overrideKeys } from "../src/studio/textures/textureKeys.ts";
-import { chromium } from "playwright";
+import { chromium, type Locator } from "playwright";
 import { closeStudio, createStudioPage, origin } from "./studioPage.ts";
 const library = new Library({
   rom: process.env.TEST_ROM,
@@ -64,6 +75,14 @@ try {
     assert(center && distance != null, "Missing scene camera");
     return { ...frame, center, distance };
   };
+  // The behaviors an actor accepts come from the same table as its motions.
+  const routes = catalog.list.filter(
+    (row) =>
+      row.kind === "route" && row.model.startsWith("01-") && row.table != null,
+  );
+  assert(routes.length > 1000);
+  for (const { id, model, table } of routes)
+    assert.equal(behaviorTable(Number(model.slice(3, 7))), table, id);
   await page.goto(origin);
   await page.locator(".workspace-rail").waitFor();
   assert.equal(
@@ -225,7 +244,7 @@ try {
   assert(
     await related.evaluate((element) => element === document.activeElement),
   );
-  for (const workspace of ["Textures", "Audio"]) {
+  for (const workspace of ["Textures", "Audio", "Cutscenes"]) {
     await click(workspace);
     const selected = page.locator(
       '.asset-library .asset-row[aria-pressed="true"]',
@@ -614,6 +633,737 @@ try {
     Number(await angle.getAttribute("title")),
     await page.evaluate(() => studio.row?.angles[1]),
   );
+  // Characters that the game adds later show until they are hidden, and a
+  // selected one always shows.
+  await page.evaluate(() => studio.go("character:1:5"));
+  await click("Fit all");
+  await sceneFrame();
+  const everyone = await scenePixels();
+  const later = page.getByLabel("Characters added later", { exact: true });
+  assert(await later.isChecked());
+  await click("Hide characters added later · 21");
+  await sceneFrame();
+  assert(!(await later.isChecked()));
+  const selectedOnly = await scenePixels();
+  assert.notEqual(selectedOnly, everyone);
+  await click("Show characters added later · 21");
+  await sceneFrame();
+  assert.equal(await scenePixels(), everyone);
+  await later.uncheck();
+  await sceneFrame();
+  const sceneLayers = await page.evaluate(() => studio.tab.layers);
+  // Choosing one from the list moves the camera to it.
+  const wholeScene = await sceneFrame();
+  await page.getByRole("button", { name: /character:1:6/ }).click();
+  const near = await sceneFrame();
+  assert.equal(near.id, "character:1:6");
+  assert(near.distance < wholeScene.distance / 2);
+  await page.evaluate(() => studio.go("character:1:5"));
+  await click("Fit all");
+  await sceneFrame();
+  // Its path shows with it, and everyone's with the layer.
+  await sceneFrame();
+  await page.evaluate(() =>
+    studio.set({ layers: { character: true, laterCharacters: true } }),
+  );
+  await sceneFrame();
+  const paths = page.locator(".workspace-inspector");
+  await paths.getByText("Path · 4", { exact: true }).waitFor();
+  assert.equal(
+    await paths.locator(".path-points tbody tr").first().innerText(),
+    "0\t-1114, 0, -1425\t80",
+  );
+  const withPath = await scenePixels();
+  const allPaths = page.getByLabel("Character paths", { exact: true });
+  await allPaths.check();
+  await sceneFrame();
+  assert.notEqual(await scenePixels(), withPath);
+  await allPaths.uncheck();
+  const unframed = await sceneFrame();
+  await page.getByRole("button", { name: "Frame path" }).click();
+  assert((await sceneFrame()).distance < unframed.distance / 2);
+  // With every layer off, all that a selection can add is its path.
+  const bare = async (id: string) => {
+    await page.evaluate((id) => {
+      studio.go(id);
+      studio.set({ layers: {} });
+    }, id);
+    await sceneFrame();
+    return scenePixels();
+  };
+  assert.notEqual(await bare("character:1:5"), await bare("scene:1"));
+  // A node turns its layer on, and its links lead to its neighbors.
+  await page.evaluate(() => studio.go("node:26:0"));
+  await sceneFrame();
+  const graph = page.getByLabel("Navigation graph", { exact: true });
+  assert(await graph.isChecked());
+  const withGraph = await scenePixels();
+  const inspector = page.locator(".workspace-inspector");
+  await inspector.getByText("Computer player route · 0").waitFor();
+  const neighbor = await page.evaluate(() => {
+    const { neighbors } = studio.catalog.get("node:26:0").node!;
+    return studio.catalog.get("node:26:" + neighbors.find((i) => i !== 255));
+  });
+  await inspector
+    .getByRole("button", { name: neighbor.label, exact: true })
+    .click();
+  assert.equal(await page.evaluate(() => studio.tab.id), neighbor.id);
+  await sceneFrame();
+  assert.notEqual(await scenePixels(), withGraph);
+  await page.evaluate(() => studio.go("node:38:0"));
+  await inspector.getByText(/5 stored links to point 253/).waitFor();
+  await page.evaluate(() => studio.go("scene:5"));
+  await page
+    .getByText("This scene has no character paths and no navigation graph.")
+    .waitFor();
+  // A cutscene plays through its own camera until the view leaves it.
+  await page.evaluate((layers) => {
+    studio.go("scene:33");
+    studio.set({ layers });
+  }, sceneLayers);
+  await sceneFrame();
+  await page.locator("summary", { hasText: "Cutscenes · 1" }).click();
+  const cutsceneRow = page.locator(".cutscene-row");
+  await cutsceneRow.click();
+  assert.equal(await page.evaluate(() => studio.tab.id), "script:33:1");
+  const cutscenes = page.locator(".asset-library"),
+    slider = page.getByLabel("Cutscene time"),
+    timeline = page.locator(".cutscene-timeline");
+  await slider.waitFor();
+  const editorView = await sceneFrame();
+  await page.waitForTimeout(200);
+  const firstShot = await scenePixels();
+  await timeline.getByRole("button", { name: "Shot 4", exact: true }).click();
+  await timeline.getByText("Shot 4 of 6").waitFor();
+  await page.waitForTimeout(200);
+  assert.notEqual(await scenePixels(), firstShot);
+  await page.getByLabel("Scene viewport").hover();
+  await page.mouse.wheel(0, 400);
+  assert.deepEqual(await sceneFrame(), editorView);
+  const paused = +(await slider.inputValue());
+  await slider.press("Home");
+  assert.equal(await slider.inputValue(), "0");
+  await timeline.getByRole("button", { name: "Next shot" }).click();
+  await timeline.getByText("Shot 2 of 6").waitFor();
+  await page.evaluate((time) => studio.set({ cutsceneTime: time }), paused);
+  await timeline.getByText("Shot 4 of 6").waitFor();
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForTimeout(400);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  const played = +(await slider.inputValue());
+  assert(played > paused && played < paused + 200, `${paused} to ${played}`);
+  await inspector.getByText("Events not shown · 27").click();
+  // Its speech plays along, from the right place and until it is paused.
+  await page.evaluate(() => {
+    Object.assign(globalThis, { heard: [] });
+    const { start, stop } = AudioBufferSourceNode.prototype,
+      sounds = new Map<AudioBufferSourceNode, (typeof heard)[number]>();
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sound = {
+        offset: args[1]!,
+        frames: this.buffer!.length,
+        rate: this.playbackRate.value,
+        loop: this.loop,
+        stops: 0,
+      };
+      sounds.set(this, sound);
+      heard.push(sound);
+      start.apply(this, args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      // The others are the ends that a sound effect has by itself.
+      if (!args[0]) sounds.get(this)!.stops++;
+      stop.apply(this, args);
+    };
+    studio.set({ cutsceneTime: 122.5 });
+  });
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
+  const speechFrames = await page.evaluate(
+      () => studio.catalog.get("stream:116").frames,
+    ),
+    hears = (frames: number) =>
+      page
+        .waitForFunction(
+          (frames) => heard.find((sound) => sound.frames === frames),
+          frames,
+        )
+        .then((sound) => sound.jsonValue());
+  const spoken = (await hears(speechFrames))!;
+  assert(spoken.offset >= 1 && spoken.offset < 1.3);
+  // Its music is over at 1662 of 1700, and has a second more to fade.
+  const music = (await hears(Math.ceil((1723 / 60) * 22050)))!;
+  assert(music.offset >= 2 && music.offset < 2.4, `Music ${music.offset}`);
+  await page.waitForTimeout(400);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  const sounds = await page.evaluate(() => heard);
+  // A slow frame can restart the sound, but nothing may play on.
+  assert(sounds.every(({ stops }) => stops === 1));
+  // Slow speakers get the sound early, without losing the start of a word.
+  await page.evaluate(() => {
+    Object.defineProperty(AudioContext.prototype, "outputLatency", {
+      configurable: true,
+      get: () => 0.2,
+    });
+    heard.length = 0;
+    studio.set({ cutsceneTime: 62 });
+  });
+  await timeline.getByRole("button", { name: "Play", exact: true }).click();
+  const early = {
+    offset: (await hears(speechFrames))!.offset,
+    time: await page.evaluate(() => studio.tab.cutsceneTime!),
+  };
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  assert(early.offset < 0.1, `Starts ${early.offset} s into the speech`);
+  assert(early.time < 70, `The picture is at ${early.time}`);
+  await page.evaluate(
+    () =>
+      delete (AudioContext.prototype as { outputLatency?: number })
+        .outputLatency,
+  );
+  await click("Outside");
+  assert.notDeepEqual(await sceneFrame(), editorView);
+  const outside = await scenePixels();
+  await timeline.getByRole("button", { name: "Previous shot" }).click();
+  await timeline.getByRole("button", { name: "Previous shot" }).click();
+  await page.waitForTimeout(200);
+  assert.notEqual(await scenePixels(), outside);
+  // Its characters move, and leave with the character layer.
+  await click("Camera");
+  const characterLayer = (character: boolean) =>
+    page.evaluate(
+      (character) =>
+        studio.set({ layers: { ...studio.tab.layers, character } }),
+      character,
+    );
+  const acting = async (cutsceneTime: number) => {
+    await page.evaluate(
+      (time) => studio.set({ cutsceneTime: time }),
+      cutsceneTime,
+    );
+    await page.waitForTimeout(200);
+    return scenePixels();
+  };
+  // The camera of the last shot stands still.
+  const cutscenePose = await acting(1500);
+  await characterLayer(false);
+  const empty = await acting(1500);
+  assert.notEqual(empty, cutscenePose);
+  await characterLayer(true);
+  assert.equal(await acting(1500), cutscenePose);
+  // Framing something leaves the camera. Back leaves the cutscene for its
+  // scene, and Forward returns to the same place.
+  await page.getByLabel("Scene viewport").press("f");
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
+  await click("Back");
+  await timeline.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => studio.tab.id), "scene:33");
+  assert(await cutsceneRow.isVisible());
+  await click("Forward");
+  await slider.waitFor();
+  assert.equal(await slider.inputValue(), "1500");
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
+  const openCutscene = async (script: string) => {
+    await page.evaluate((id) => studio.go(id), script);
+    await page.getByRole("button", { name: "Open in Cutscenes" }).click();
+    await slider.waitFor();
+    await page.waitForFunction((id) => studio.stagedCutscene === id, script);
+  };
+  // A mouth, eyes and a jaw move. Without each one the picture is different.
+  const looks = await page.evaluate(() => {
+    const { faces } = studio.catalog,
+      [eye1, eyes] = faces[0].slots[34],
+      [eye2] = faces[0].slots[35];
+    return [eye1, eye2, eyes[26], faces[58].jaw];
+  });
+  assert.deepEqual(looks, [0, 1, "flat-1939-0.png", 10]);
+  for (const [script, time, body, without] of [
+    ["script:6:2", 786, 0, { shapes: undefined }],
+    ["script:10:9", 535, 0, { slots: {} }],
+    ["script:2:2", 790, 22, { jaw: undefined }],
+  ] as const) {
+    const watch = async () => {
+      await openCutscene(script);
+      return acting(time);
+    };
+    const complete = await watch();
+    assert((await watch()) === complete, `${script} varies`);
+    await page.evaluate(
+      ([body, without]) => {
+        const { faces } = studio.catalog;
+        Object.assign(globalThis, { usualFace: faces[body] });
+        faces[body] = { ...faces[body], ...without };
+      },
+      [body, without] as const,
+    );
+    assert((await watch()) !== complete, `${script} stays the same`);
+    await page.evaluate((body) => {
+      studio.catalog.faces[body] = usualFace;
+    }, body);
+  }
+  // An expression makes eyes pop out here, and an earlier event broke the wall.
+  const watchTunnel = async (time: number) => {
+    await openCutscene("script:2:3");
+    return acting(time);
+  };
+  const eyesOut = await watchTunnel(270);
+  const openTunnel = await watchTunnel(120);
+  await page.evaluate(() => {
+    const { attachments, records } = studio.catalog;
+    Object.assign(globalThis, { usualEyes: attachments[5] });
+    attachments[5] = [];
+    records.get("program:88")!.needs = [];
+  });
+  assert.notEqual(await watchTunnel(270), eyesOut);
+  assert.notEqual(await watchTunnel(120), openTunnel);
+  await page.evaluate(() => {
+    const { attachments, records } = studio.catalog;
+    attachments[5] = usualEyes;
+    records.get("program:88")!.needs = [87];
+  });
+  // A row and the picture pick out the same thing.
+  const sceneView = page.getByLabel("Scene viewport"),
+    rowNamed = (name: RegExp) => timeline.getByRole("button", { name }),
+    chosenRow = () => page.evaluate(() => studio.tab.timelineRow),
+    conker = rowNamed(/^Player/);
+  const clickPicture = async (across: number, down: number) => {
+    const { width, height } = (await sceneView.boundingBox())!,
+      picture = Math.min(width, (height * 4) / 3);
+    await sceneView.click({
+      position: {
+        x: (width - picture) / 2 + picture * across,
+        y: height * down,
+      },
+    });
+  };
+  // The sky is behind the camera's picture, until the cutscene hides it. Each
+  // place is a part of the picture that has nothing in front of the sky.
+  const skyColor = (across: number, down: number) =>
+    sceneView.evaluate(
+      (canvas, [across, down]) => {
+        const { width, height } = canvas as HTMLCanvasElement,
+          copy = new OffscreenCanvas(width, height).getContext("2d")!,
+          picture = Math.min(width, (height * 4) / 3);
+        copy.drawImage(canvas as HTMLCanvasElement, 0, 0);
+        return [
+          ...copy.getImageData(
+            (width - picture) / 2 + picture * across,
+            height * down,
+            1,
+            1,
+          ).data,
+        ].slice(0, 3);
+      },
+      [across, down],
+    );
+  await openCutscene("script:43:1");
+  await acting(60);
+  const beachSky = await skyColor(0.5, 0.2);
+  assert(beachSky[2] > 100 && beachSky[0] < 40, `Not blue: ${beachSky}`);
+  // It fades in from black, but not where someone works on it from outside.
+  const isBlack = timeline.getByText("faded to black");
+  assert.equal(await isBlack.count(), 0);
+  await acting(12);
+  const halfway = await skyColor(0.5, 0.2);
+  assert(
+    Math.abs(halfway[2] - (beachSky[2] * 12) / 25) < 12,
+    `Not half faded: ${halfway} of ${beachSky}`,
+  );
+  await acting(0);
+  assert.deepEqual(await skyColor(0.5, 0.2), [0, 0, 0]);
+  assert.deepEqual(await skyColor(0.5, 0.9), [0, 0, 0]);
+  await isBlack.waitFor();
+  await click("Outside");
+  await page.waitForTimeout(200);
+  assert.notDeepEqual(await skyColor(0.5, 0.9), [0, 0, 0]);
+  await click("Camera");
+  await openCutscene("script:4:1");
+  await acting(0);
+  let clouds: number[] = [];
+  for (let tries = 0; tries < 20 && !(clouds[2] > 20); tries++) {
+    await page.waitForTimeout(100);
+    clouds = await skyColor(0.4, 0.45);
+  }
+  assert(clouds[2] > 20, `No clouds: ${clouds}`);
+  assert.notDeepEqual(clouds, [0x22, 0x28, 0x31]);
+  await openCutscene("script:2:3");
+  const unmarked = await acting(270);
+  await clickPicture(0.35, 0.65);
+  assert.equal(await chosenRow(), "track:1");
+  assert.equal(await conker.getAttribute("aria-pressed"), "true");
+  assert.notEqual(await acting(270), unmarked);
+  await inspector.getByText("Keys and events · 69").waitFor();
+  await clickPicture(0.6, 0.95);
+  assert.equal(await chosenRow(), null);
+  assert.equal(await acting(270), unmarked);
+  await conker.click();
+  assert.notEqual(await acting(270), unmarked);
+  // From outside it can be framed, and then clicked in the middle.
+  await click("Outside");
+  await click("Frame");
+  await conker.click();
+  assert.equal(await chosenRow(), null);
+  const { width, height } = (await sceneView.boundingBox())!;
+  await sceneFrame();
+  await sceneView.click({ position: { x: width / 2, y: height / 2 } });
+  assert.equal(await chosenRow(), "track:1");
+  // The keyboard reaches every row, and the keys and events on it.
+  await click("Camera");
+  await acting(270);
+  await rowNamed(/^Camera 0/).press("ArrowRight");
+  assert.equal(await slider.inputValue(), "350");
+  await timeline.getByText("Key: yaw, place on its path").waitFor();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await chosenRow(), "track:2");
+  await page.keyboard.press("Escape");
+  assert.equal(await chosenRow(), null);
+  // The place in the list stays.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await chosenRow(), "track:3");
+  // A row chosen from elsewhere comes into view, below the shots.
+  const rowsBox = timeline.locator(".timeline-tracks"),
+    isRowInView = async (row: Locator) => {
+      const box = (await rowsBox.boundingBox())!,
+        head = (await timeline.locator(".timeline-head").boundingBox())!,
+        { y, height } = (await row.boundingBox())!;
+      return (
+        y >= head.y + head.height - 1 && y + height <= box.y + box.height + 1
+      );
+    };
+  await page.keyboard.press("End");
+  assert(!(await isRowInView(rowNamed(/^Camera 0/))));
+  await page.evaluate(() => studio.set({ timelineRow: "track:0" }));
+  assert(await isRowInView(rowNamed(/^Camera 0/)));
+  // Closing another group leaves the list where it is.
+  const effects = timeline.locator('[data-row="group:Sound effects"]');
+  await effects.press("Enter");
+  assert(await isRowInView(effects));
+  await effects.press("Enter");
+  assert(await isRowInView(effects));
+  // So does going to the slider, and opening the group of the chosen row.
+  const scrolled = () => rowsBox.evaluate((box) => box.scrollTop);
+  await page.keyboard.press("End");
+  const atEnd = await scrolled();
+  await slider.focus();
+  assert.equal(await scrolled(), atEnd);
+  await page.evaluate(() => studio.set({ timelineRow: "sound:231" }));
+  await effects.press("Enter");
+  await effects.press("Enter");
+  assert(await isRowInView(effects));
+  // A mark takes the arrow keys to its own row.
+  const cameraMark = timeline
+    .locator(".timeline-row")
+    .filter({ has: page.locator('[data-row="track:0"]') })
+    .locator(".timeline-mark")
+    .last();
+  await cameraMark.click();
+  await conker.focus();
+  await cameraMark.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await chosenRow(), "track:2");
+  await inspector
+    .getByRole("button", { name: "Choose nothing" })
+    .press("Enter");
+  assert.equal(await chosenRow(), null);
+  assert(
+    await page.evaluate(() =>
+      document.activeElement!.textContent.startsWith("Choose a row"),
+    ),
+  );
+  await rowNamed(/^Camera 0/).focus();
+  // A closed group opens for the row that is chosen in it.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await rowNamed(/^Camera 0/).waitFor({ state: "detached" });
+  await page.evaluate(() => studio.set({ timelineRow: "track:0" }));
+  await rowNamed(/^Camera 0/).waitFor();
+  // Zooming keeps the time in view, and playing scrolls along with it.
+  const zoomIn = timeline.getByRole("button", { name: "Zoom in on timeline" }),
+    playheadInView = async () => {
+      const box = (await rowsBox.boundingBox())!,
+        { x } = (await timeline
+          .locator(".timeline-playhead > div")
+          .boundingBox())!;
+      return x > box.x && x <= box.x + box.width;
+    };
+  await acting(800);
+  for (let i = 0; i < 6; i++) await zoomIn.click();
+  assert(
+    await rowsBox.evaluate((box) => box.scrollWidth > 5 * box.clientWidth),
+  );
+  assert(await playheadInView());
+  await rowsBox.evaluate((box) => (box.scrollLeft = 0));
+  assert(!(await playheadInView()));
+  await timeline.getByRole("button", { name: "Next shot" }).click();
+  assert(await playheadInView());
+  await click("Fit");
+  assert(await rowsBox.evaluate((box) => box.scrollWidth <= box.clientWidth));
+  // It all works in a narrow window, without scrolling the page sideways.
+  const size = page.viewportSize()!;
+  // This is the smallest window that Studio allows.
+  await page.setViewportSize({ width: 760, height: 540 });
+  await click("Camera");
+  await page.evaluate(() => studio.set({ timelineRow: null }));
+  await page.evaluate(() => studio.set({ timelineRow: "sound:231" }));
+  const chosenBox = (await timeline
+      .locator('[data-row="sound:231"]')
+      .boundingBox())!,
+    shown = (await page.locator(".cutscene-workspace").boundingBox())!;
+  assert(chosenBox.y + chosenBox.height <= shown.y + shown.height + 1);
+  await click("Outside");
+  for (const control of [zoomIn, slider, conker]) await control.click();
+  assert(await isRowInView(conker));
+  assert(
+    await page
+      .locator(".cutscene-workspace")
+      .evaluate((box) => box.scrollWidth <= box.clientWidth),
+  );
+  await page.setViewportSize(size);
+  // Its links go to a time, to what starts it and back.
+  await inspector
+    .getByRole("button", { name: "Go to 0:04.1, Sound effect 88" })
+    .click();
+  assert.equal(await slider.inputValue(), "250");
+  await inspector.getByRole("button", { name: /Enter Bronto cavern/ }).click();
+  await page
+    .getByText("Cutscenes it can play in the original game · 1")
+    .waitFor();
+  assert.equal(await page.evaluate(() => studio.tab.id), "program:88");
+  await page.getByRole("button", { name: /Script 3 · "hey, maestro/ }).click();
+  await slider.waitFor();
+  assert.deepEqual(await page.evaluate(() => [studio.space, studio.tab.id]), [
+    4,
+    "script:2:3",
+  ]);
+  // A subtitle has its bubble in the picture, or else its text below it.
+  await openCutscene("script:6:8");
+  await click("Outside");
+  const subtitle = timeline.getByLabel("Subtitle", { exact: true });
+  await acting(1259);
+  assert.equal(await subtitle.innerText(), "");
+  await acting(1300);
+  assert.equal(await subtitle.innerText(), "EAT LEAD, MUTHER BUZZER!");
+  await click("Camera");
+  await page.waitForTimeout(500);
+  // Its white box is in the top left corner, over the grass.
+  const bubbleColor = await page
+    .getByLabel("Scene viewport")
+    .evaluate((canvas) => {
+      const { width, height } = canvas as HTMLCanvasElement,
+        picture = document.createElement("canvas"),
+        ctx = picture.getContext("2d")!;
+      Object.assign(picture, { width, height });
+      ctx.drawImage(canvas as HTMLCanvasElement, 0, 0);
+      const left = (width - (height * 4) / 3) / 2;
+      return [
+        ...ctx.getImageData(left + height * 0.36, height * 0.05, 1, 1).data,
+      ];
+    });
+  assert(
+    bubbleColor.every((value) => value > 200),
+    `${bubbleColor}`,
+  );
+  // The bees in this one talk in sound effects, which play slower than stored.
+  await openCutscene("script:1:13");
+  const [firstWord, buzz] = await page.evaluate(() =>
+    ["bank:0:115", "bank:0:571"].map((id) => studio.catalog.get(id).frames),
+  );
+  const talk = async () => {
+    await page.evaluate(() => {
+      heard.length = 0;
+      studio.set({ cutsceneTime: 26 });
+    });
+    await timeline.getByRole("button", { name: "Play", exact: true }).click();
+  };
+  // The first time, the sounds may still be loading.
+  await talk();
+  await hears(firstWord);
+  await hears(buzz);
+  await timeline.getByRole("button", { name: "Pause" }).click();
+  await talk();
+  const word = (await hears(firstWord))!;
+  assert(word.offset < 0.05 && Math.abs(word.rate - 0.7236) < 1e-3);
+  const { rate, loop } = (await hears(buzz))!;
+  assert.deepEqual([rate, loop], [1, true]);
+  // Another window can take the sound over, at any time in a frame.
+  await page.evaluate(
+    () =>
+      new Promise((done) => setTimeout(() => done(studio.stopAudio!()), 30)),
+  );
+  await page.waitForTimeout(200);
+  assert(await page.evaluate(() => heard.every(({ stops }) => stops === 1)));
+  await timeline.getByRole("button", { name: "Play", exact: true }).waitFor();
+  await page.evaluate(() => studio.go("scene:5"));
+  await timeline.waitFor({ state: "detached" });
+  // Going back to one that was left Outside keeps the view as it was.
+  await openCutscene("script:2:3");
+  await click("Outside");
+  await page.getByLabel("Scene viewport").hover();
+  await page.mouse.wheel(0, -400);
+  await page.getByLabel("Find a cutscene").fill("2:2");
+  const left = await sceneFrame();
+  await cutscenes
+    .getByRole("button", { name: /Cutscene 2 / })
+    .first()
+    .click();
+  await wait(() => studio.stagedCutscene === "script:2:2");
+  await click("Back");
+  await wait(() => studio.stagedCutscene === "script:2:3");
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneView), "Outside");
+  assert.deepEqual(await sceneFrame(), left);
+  // Enter asks for a project, and does not also answer the question.
+  const cutsceneLength = page.getByLabel("Length in seconds", { exact: true });
+  await cutsceneLength.fill("30");
+  await cutsceneLength.press("Enter");
+  await page.getByRole("button", { name: "Create project" }).waitFor();
+  await click("Cancel");
+  assert.equal(await cutsceneLength.inputValue(), "26.75");
+  // Words are more to type again, so they stay until they are saved.
+  await page.evaluate(() => studio.set({ timelineRow: "subtitle:11:0" }));
+  const newWords = page.getByLabel("Text of page 1", { exact: true });
+  await newWords.fill("hello");
+  await newWords.blur();
+  await page.getByRole("button", { name: "Create project" }).waitFor();
+  await click("Cancel");
+  await page.getByText("Not saved. Leave the field again").waitFor();
+  assert.equal(await newWords.inputValue(), "hello");
+  await page.evaluate(() => studio.set({ timelineRow: null }));
+  // The edge of the timeline shares out the room, and always leaves a picture.
+  const timelineEdge = page.getByRole("separator", { name: "Timeline height" }),
+    heights = async () =>
+      Promise.all(
+        [page.locator("canvas.scene-viewport"), timeline].map(
+          async (part) => (await part.boundingBox())!.height,
+        ),
+      ),
+    [pictureRoom, timelineRoom] = await heights();
+  await timelineEdge.press("ArrowDown");
+  const [morePicture, lessTimeline] = await heights();
+  assert(Math.abs(morePicture - pictureRoom - 16) < 1);
+  assert(Math.abs(timelineRoom - lessTimeline - 16) < 1);
+  const grip = (await timelineEdge.boundingBox())!;
+  await page.mouse.move(grip.x + 100, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 100, 0, { steps: 3 });
+  await page.mouse.up();
+  assert.equal((await heights())[0], 140);
+  await timelineEdge.dblclick();
+  assert.deepEqual(await heights(), [pictureRoom, timelineRoom]);
+  // Another cutscene of the scene starts with everything back in its place.
+  await openCutscene("script:2:2");
+  const alone = await acting(790);
+  await openCutscene("script:2:3");
+  await page.getByLabel("Find a cutscene").fill("scene 2 cutscene 2");
+  await cutscenes
+    .getByRole("button", { name: /Cutscene 2 / })
+    .first()
+    .click();
+  await wait(() => studio.stagedCutscene === "script:2:2");
+  assert.equal(await acting(790), alone);
+  // The list has every scene, with the one that is open, and finds words.
+  await openCutscene("script:6:35");
+  const activeRow = cutscenes.locator('[aria-pressed="true"]'),
+    { y } = (await activeRow.boundingBox())!;
+  assert(y > 0 && y < page.viewportSize()!.height, `Row at ${y}`);
+  await page.getByLabel("Find a cutscene").fill("scene 2 maestro");
+  await cutscenes.getByRole("button", { name: /hey, maestro/ }).waitFor();
+  await cutscenes.getByText("1 results").waitFor();
+  await page.evaluate(() => studio.go("scene:6"));
+  const filter = page.getByLabel("Find scene or placement");
+  await filter.fill("mr. squirrel");
+  await cutsceneRow.filter({ hasText: "squirrel" }).first().waitFor();
+  await filter.fill("");
+  await page.evaluate((layers) => {
+    studio.go("character:1:5");
+    studio.set({ layers });
+  }, sceneLayers);
+  await click("Fit all");
+  await sceneFrame();
+  await showLayers();
+  const cast = page.getByLabel("Characters", { exact: true });
+  await cast.uncheck();
+  await sceneFrame();
+  assert.notEqual(await scenePixels(), selectedOnly);
+  await cast.check();
+  await page.evaluate(() => studio.set({ edit: true }));
+  const details = page.locator(".workspace-inspector");
+  await details.getByText("View only", { exact: true }).waitFor();
+  assert.equal(await details.locator("input").count(), 0);
+  await page.evaluate(() =>
+    studio.set({
+      edit: false,
+      selection: ["character:1:5", "character:1:6"],
+    }),
+  );
+  await details.locator(".character-fields thead").waitFor();
+  assert.equal(
+    await details.locator(".character-fields tbody tr").first().innerText(),
+    "Actor number\t5\t6",
+  );
+  await details.getByRole("button", { name: "Clear selection · 2" }).click();
+  await details.getByText(/^Shift-click another character/).waitFor();
+  // Its other fields stay in reach where only raw values are listed.
+  await click("Metadata");
+  await details.getByText("spawn.sightRange", { exact: true }).waitFor();
+  await click("Properties");
+  // The queen's archive holds one animation. Mr. Barrel's start is a still pose.
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const moved = async (key: string, file: string) => {
+        const model = await window.modelDesk.mesh(key);
+        const points = (groups: { points: number[][] }[]) =>
+          JSON.stringify(groups.map((group) => group.points));
+        return (
+          points(await window.modelDesk.startPose(model, file)) !==
+          points(window.modelDesk.bind(model))
+        );
+      };
+      return [
+        await moved("01-0035-00", "pose-35-5.json"),
+        await moved("01-0007-00", "pose-7-0.json"),
+        await moved("01-0127-00", "pose-127-1.json"),
+      ];
+    }),
+    [true, true, true],
+  );
+  // The scene draws that pose, so without it the picture changes. Other layers
+  // are off because the water moves.
+  const layers = await page.evaluate(() => studio.tab.layers);
+  const hive = async () => {
+    // Another scene in between makes the page build this one again.
+    await page.evaluate(() => studio.go("scene:1"));
+    await waitForScene();
+    await page.evaluate(() => studio.go("character:6:11"));
+    await waitForScene();
+    await page.evaluate(async () => {
+      studio.set({ layers: { character: true } });
+      await studio.sceneReady;
+      await studio.frameScene!();
+    });
+    await sceneFrame();
+    return scenePixels();
+  };
+  const posed = await hive();
+  assert.equal(await hive(), posed);
+  await page.evaluate(() => {
+    const desk = window.modelDesk as typeof window.modelDesk & {
+      realPose?: typeof window.modelDesk.startPose;
+    };
+    desk.realPose = desk.startPose;
+    desk.startPose = async (model) => desk.bind(model);
+  });
+  assert.notEqual(await hive(), posed);
+  await page.evaluate(() => {
+    const desk = window.modelDesk as typeof window.modelDesk & {
+      realPose?: typeof window.modelDesk.startPose;
+    };
+    desk.startPose = desk.realPose!;
+  });
+  await page.evaluate((layers) => studio.set({ layers }), layers);
+  await page.evaluate(() => studio.set({ selection: [] }));
   await page.evaluate(() => studio.go("placement:1:0"));
   let stationary = await sceneFrame();
   const viewport = page.getByLabel("Scene viewport");
@@ -1198,7 +1948,7 @@ try {
     .waitFor();
   assert.deepEqual(
     await page.evaluate(() => [studio.space, studio.row?.id, studio.modal]),
-    [4, "script:1:3", null],
+    [5, "script:1:3", null],
   );
   await click("MP3 stream 19");
   await wait(() => studio.row?.id === "stream:19" && !studio.modal);
@@ -2286,7 +3036,7 @@ try {
   await drunkButton.click();
   await amount.fill("1");
   await amount.press("Enter");
-  await page.getByText("The game still has the earlier values.").waitFor();
+  await page.getByText("The game still has the earlier version.").waitFor();
   await amount.fill("3");
   await click("Restart with changes");
   await started(2);
@@ -2305,6 +3055,707 @@ try {
   await page.getByText("The game stopped with an error.").waitFor();
   await click("Restore original script");
   await wait(() => !studio.busy && !studio.edited["program:0"]);
+  // A changed cutscene has the same buttons and opens by itself.
+  await openCutscene("script:2:3");
+  await click("Properties");
+  const undoLabel = () =>
+      page.evaluate(() => studio.session!.undo.at(-1)!.label),
+    thirdShot = page.getByLabel("Start of shot 3 in seconds", { exact: true });
+  // It cannot pass the cuts beside it, and nothing changes until it fits.
+  await thirdShot.fill("13.33");
+  await thirdShot.press("Enter");
+  await page.getByText("Enter 3.85 to 13.32 seconds, between").waitFor();
+  assert(!(await page.evaluate(() => studio.edited["script:2:3"])));
+  await thirdShot.fill("7");
+  await thirdShot.press("Enter");
+  await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut to camera 0 at 0:07.0");
+  // The preview has it at once, on the same stage.
+  await page.evaluate(() => studio.seekCutscene!(400));
+  await timeline.getByText("Shot 2 of 6").waitFor();
+  assert.equal(await page.evaluate(() => studio.stagedCutscene), "script:2:3");
+  // Its handle drags it. Escape puts it back.
+  const cutHandle = timeline.locator(".timeline-cut").nth(1);
+  async function dragCut(by: number) {
+    const box = (await cutHandle.boundingBox())!,
+      x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by / 2, y);
+    await page.mouse.move(x + by, y);
+  }
+  await dragCut(30);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await wait(() => !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut to camera 0 at 0:07.0");
+  await timeline.getByText("0:07.0 /").waitFor();
+  // A click that slips a little goes to the shot, as anywhere else on it.
+  await page.evaluate(() => studio.seekCutscene!(0));
+  await dragCut(2);
+  await page.mouse.up();
+  await timeline.getByText("Shot 3 of 6").waitFor();
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut to camera 0 at 0:07.0");
+  await dragCut(30);
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Start of shot 3 in seconds"]',
+      )!.valueAsNumber > 7.5,
+  );
+  // Going back also clears a number that was refused, and keeps the focus.
+  await thirdShot.fill("99");
+  await thirdShot.press("Enter");
+  await page
+    .getByRole("button", { name: "Start of shot 3 in seconds: back to" })
+    .click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Start of shot 3 in seconds"]',
+      )!.value === "5.83",
+  );
+  assert.equal(
+    await page.evaluate(() => document.activeElement!.ariaLabel),
+    "Start of shot 3 in seconds",
+  );
+  // A cut comes at the time of the picture, changes its camera and goes.
+  const shotTools = page.getByRole("region", { name: "Shot in the picture" }),
+    shotCamera = shotTools.getByLabel("Camera of this shot", { exact: true }),
+    cameraAt = (time: number) =>
+      page.evaluate((time) => studio.seekCutscene!(time), time),
+    focusedName = () => page.evaluate(() => document.activeElement!.ariaLabel);
+  await cameraAt(0);
+  await shotTools.getByText("Shot 1 of 6").waitFor();
+  assert(
+    await shotTools
+      .getByRole("button", { name: "Remove this cut" })
+      .isDisabled(),
+  );
+  await cameraAt(420);
+  await shotTools.getByLabel("Camera after the new cut").selectOption("8");
+  await shotTools.getByRole("button", { name: "Cut at 0:07.0" }).click();
+  await timeline.getByText("Shot 4 of 7 · Camera 8").waitFor();
+  await wait(() => !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · New cut to camera 8 at 0:07.0");
+  assert.equal(await focusedName(), "Camera of this shot");
+  assert(
+    await shotTools.getByRole("button", { name: "Cut at 0:07.0" }).isDisabled(),
+  );
+  await shotTools.getByText("Camera 8 has no keys in this shot").waitFor();
+  await shotCamera.selectOption("9");
+  await timeline.getByText("Shot 4 of 7 · Camera 9").waitFor();
+  await wait(() => !studio.busy);
+  assert.equal(await focusedName(), "Camera of this shot");
+  await cameraAt(820);
+  await shotTools.getByRole("button", { name: "Remove this cut" }).click();
+  await timeline.getByText("Shot 4 of 6 · Camera 9").waitFor();
+  await click("Changes");
+  await page.locator(".script-edits button").first().waitFor();
+  assert.deepEqual(
+    await page.locator(".script-edits button").allTextContents(),
+    ["Cut to camera 9None → 7 s", "Cut to camera 313.33 s → Removed"],
+  );
+  await click("Properties");
+  await page
+    .getByRole("button", { name: "Put back the cut to camera 3" })
+    .click();
+  await timeline.getByText("Shot 5 of 7 · Camera 3").waitFor();
+  await cameraAt(420);
+  await shotTools.getByRole("button", { name: "Remove this cut" }).click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // Another camera has a way back, which leaves nothing.
+  await shotCamera.selectOption("2");
+  await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+  await shotTools
+    .getByRole("button", { name: "Camera of this shot: back to the original" })
+    .click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  assert.equal(await focusedName(), "Camera of this shot");
+  // The button turns off with the second shot, so the focus goes on.
+  await cameraAt(300);
+  await shotTools.getByRole("button", { name: "Remove this cut" }).click();
+  await timeline.getByText("Shot 1 of 5").waitFor();
+  await wait(() => !studio.busy);
+  assert.equal(await focusedName(), "Camera of this shot");
+  await page.keyboard.press("ControlOrMeta+z");
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // Shots of one camera without a cut to another change together.
+  await cameraAt(900);
+  await shotCamera.selectOption("0");
+  await timeline.getByText("Shot 4 of 6 · Camera 0").waitFor();
+  await timeline
+    .getByRole("group", { name: "Cameras", exact: true })
+    .locator(".timeline-row:not(.timeline-group) .timeline-name")
+    .getByText("Camera 0", { exact: true })
+    .click();
+  await page.getByRole("button", { name: "Shots 3 and 4" }).waitFor();
+  await page.keyboard.press("ControlOrMeta+z");
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // In the harbor, the sea and the wind get louder or quieter with the camera.
+  await openCutscene("script:19:4");
+  const seaLevel = async () => {
+    await page.evaluate(() => {
+      const { start } = AudioBufferSourceNode.prototype;
+      Object.assign(globalThis, { sea: undefined });
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const { buffer } = this;
+        // Its music lasts all 501 ticks, and a second more to fade.
+        if (buffer!.length === Math.ceil((561 / 60) * buffer!.sampleRate)) {
+          const total = buffer!
+            .getChannelData(0)
+            .reduce((sum, value) => sum + value ** 2, 0);
+          Object.assign(globalThis, { sea: total });
+          AudioBufferSourceNode.prototype.start = start;
+        }
+        start.apply(this, args);
+      };
+      studio.set({ cutsceneTime: 100 });
+    });
+    await timeline.getByRole("button", { name: "Play", exact: true }).click();
+    const total = await page.waitForFunction(
+      () => (globalThis as { sea?: number }).sea,
+    );
+    await timeline.getByRole("button", { name: "Pause" }).click();
+    return (await total.jsonValue())!;
+  };
+  const storedSea = await seaLevel();
+  await page.evaluate(async () => {
+    const { paths } = await studio.catalog.cutscene("script:19:4");
+    await studio.edit("Cameras", [
+      {
+        target: "script:19:4",
+        value: {
+          kind: "cutscene",
+          // Its only shot is from camera 0.
+          paths: {
+            0: paths[0].map(([x, y, z, w]) => [x, y - 1000, z + 2500, w]),
+          },
+        },
+      },
+    ]);
+  });
+  const lowerSea = await seaLevel();
+  assert(
+    Math.abs(lowerSea / storedSea - 1) > 0.05,
+    `The sea stays at ${storedSea}`,
+  );
+  // A change leads to its camera, at the time of its first shot.
+  assert.notEqual(await slider.inputValue(), "0");
+  await click("Changes");
+  await page.getByRole("button", { name: /^Camera 0 · point 1/ }).click();
+  assert.deepEqual(
+    await page.evaluate(() => [studio.tab.id, studio.tab.timelineRow]),
+    ["script:19:4", "track:0"],
+  );
+  assert.equal(await slider.inputValue(), "0");
+  await click("Properties");
+  await page.keyboard.press("ControlOrMeta+z");
+  await wait(() => !studio.busy && !studio.edited["script:19:4"]);
+  assert.equal(await seaLevel(), storedSea);
+  await openCutscene("script:2:3");
+  // A new cut after a shorter end is listed, and can go.
+  await cameraAt(1500);
+  await shotTools.getByRole("button", { name: "Cut at 0:25.0" }).click();
+  await timeline.getByText("Shot 7 of 7").waitFor();
+  await wait(() => !studio.busy);
+  await page.getByLabel("Length in seconds", { exact: true }).fill("24");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: "at 25 seconds" })
+    .and(page.getByRole("button", { name: "Remove the cut" }))
+    .click();
+  await wait(() => !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · Cut at 0:25.0 removed");
+  await page
+    .getByRole("button", { name: "Length in seconds: back to" })
+    .click();
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+  // A subtitle has its words, and a page that the game cannot show stays out.
+  const lane = (title: string, index: number) =>
+      timeline
+        .getByRole("group", { name: title, exact: true })
+        .locator(".timeline-row:not(.timeline-group)")
+        .nth(index),
+    firstPage = page.getByLabel("Text of page 1", { exact: true }),
+    editedRows = () =>
+      timeline
+        .locator(".timeline-row:has(.timeline-edited) .timeline-name")
+        .allTextContents(),
+    yeah = lane("Subtitles", 1);
+  await yeah.locator(".timeline-name").click();
+  // It can be read at once, and its field stays where it is after an edit.
+  await timeline.getByText("0:25.4 /").waitFor();
+  const fieldAt = (await firstPage.boundingBox())!.y;
+  await firstPage.fill("yeah*");
+  await firstPage.blur();
+  await page.getByText("The game has no letter “*”.").waitFor();
+  assert(!(await page.evaluate(() => studio.edited["script:2:3"])));
+  await firstPage.press("Escape");
+  assert.match(await firstPage.inputValue(), /that's better\.$/);
+  await firstPage.fill("oh {red}yes");
+  // Pressing a bar leaves the field like anything else, and moves nothing.
+  await lane("Subtitles", 0).locator(".timeline-bar").first().click();
+  await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+  assert.equal(await undoLabel(), "Cutscene 3 · Subtitle text 1");
+  await yeah.getByText("oh yes").waitFor();
+  assert.deepEqual(await editedRows(), ["oh yes"]);
+  await cutscenes.getByText("Cutscene 3 · 0:26.7 · Edited").waitFor();
+  await page.getByLabel("Which cutscenes").selectOption("Edited");
+  await cutscenes.getByText("1 results").waitFor();
+  await page.getByLabel("Which cutscenes").selectOption("");
+  await yeah.locator(".timeline-name").click();
+  await page.getByRole("button", { name: "Try it in the game" }).waitFor();
+  assert.equal((await firstPage.boundingBox())!.y, fieldAt);
+  // The buttons stay in view and cover no field that gets the focus.
+  await page.getByLabel("Start of shot 6 in seconds").focus();
+  const covers = await page.evaluate(() => {
+    const field = document.activeElement!.getBoundingClientRect(),
+      buttons = document
+        .querySelector(".cutscene-try")!
+        .getBoundingClientRect();
+    return field.bottom > buttons.top;
+  });
+  assert(!covers);
+  // Only the words of a page go to its time.
+  await page.evaluate(() => studio.seekCutscene!(0));
+  await page.getByLabel("Page 1, in seconds", { exact: true }).focus();
+  assert.equal(await slider.inputValue(), "0");
+  await firstPage.focus();
+  await timeline.getByText("0:25.4 /").waitFor();
+  assert.equal(await page.evaluate(() => studio.stagedCutscene), "script:2:3");
+  // Its bar moves all of it, and Escape puts it back.
+  async function dragBar(row: typeof yeah, by: number) {
+    const box = (await row.locator(".timeline-bar").first().boundingBox())!,
+      x = box.x + box.width / 2,
+      // Between the marks and the edge.
+      y = box.y + 3;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by / 2, y);
+    await page.mouse.move(x + by, y);
+  }
+  const whole = page.getByLabel("Whole subtitle, in seconds", { exact: true });
+  await dragBar(yeah, -12);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.equal(await undoLabel(), "Cutscene 3 · Subtitle text 1");
+  await dragBar(yeah, -12);
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Whole subtitle, in seconds"]',
+      )!.valueAsNumber < 24.9,
+  );
+  // The time stays where it was dropped.
+  assert.equal(
+    Math.round(+(await slider.inputValue()) / 0.6) / 100,
+    +(await whole.inputValue()),
+  );
+  await page
+    .getByRole("button", { name: "Whole subtitle, in seconds: back to" })
+    .click();
+  await wait(() => !studio.edited["script:2:3"]?.events && !studio.busy);
+  // Speech takes its subtitles along, unless it goes alone.
+  const [maestro, itsWords] = [lane("Speech", 0), lane("Subtitles", 0)],
+    plays = page.getByLabel("Plays at, in seconds", { exact: true }),
+    placeOf = (row: typeof yeah) =>
+      row.locator(".timeline-bar").first().getAttribute("style"),
+    // The timeline follows a moment after the project.
+    leaves = async (row: typeof yeah, place: string | null) => {
+      const end = Date.now() + 5000;
+      while ((await placeOf(row)) === place) {
+        assert(Date.now() < end, `Still at ${place}`);
+        await page.waitForTimeout(20);
+      }
+    },
+    wordsAt = await placeOf(itsWords),
+    speechAt = await placeOf(maestro);
+  await maestro.locator(".timeline-name").click();
+  await page.getByText("Move its subtitles and mouth too").click();
+  await plays.fill("16.5");
+  await plays.press("Enter");
+  await wait(() => !!studio.edited["script:2:3"]?.events && !studio.busy);
+  assert.equal(await undoLabel(), "Cutscene 3 · Speech 253 at 0:16.5");
+  await leaves(maestro, speechAt);
+  assert.equal(await placeOf(itsWords), wordsAt);
+  await page.getByText("Move its subtitles and mouth too").click();
+  await plays.fill("16.75");
+  await plays.press("Enter");
+  await page.waitForFunction(
+    () => studio.session!.undo.at(-1)!.label.endsWith("0:16.7") && !studio.busy,
+  );
+  await leaves(itsWords, wordsAt);
+  await click("Changes");
+  await page.getByText("16.25 s → 16.75 s").waitFor();
+  await page.getByText(/^yeah ! that's better\. → oh \{red\}yes$/).waitFor();
+  await click("Properties");
+  for (let i = 0; i < 5; i++) await page.evaluate(() => studio.edit("undo"));
+  await wait(() => !studio.edited["script:2:3"]);
+  // A camera's points have numbers that choose them, and fields and handles.
+  await (async () => {
+    await lane("Cameras", 0).locator(".timeline-name").click();
+    await click("Camera");
+    await click("Show the path");
+    await wait(() => studio.tab.cutsceneView === "Outside");
+    await page.getByRole("button", { name: "Point 5", exact: true }).click();
+    await timeline.getByText("0:13.3 /").waitFor();
+    const pointFields = page.getByLabel(/^Point \d [XYZ]$/),
+      place = async () =>
+        Promise.all(
+          [0, 1, 2].map(async (i) => +(await pointFields.nth(i).inputValue())),
+        ),
+      placed = () =>
+        page.evaluate(() => studio.edited["script:2:3"]?.paths?.[0][4]),
+      /** Where the arrow up from a point is on screen. */
+      onScreen = async (point: number[], up = 0) => {
+        const area = (await page
+            .locator("canvas.scene-viewport")
+            .boundingBox())!,
+          view = await page.evaluate(() => ({ ...studio.tab })),
+          camera = new PerspectiveCamera(
+            45,
+            area.width / area.height,
+            1,
+            120000,
+          ),
+          pivot = new Vector3(...view.center!),
+          at = new Vector3(point[0], point[1], point[2]);
+        camera.position
+          .setFromSphericalCoords(
+            view.distance!,
+            Math.PI / 2 - view.tilt,
+            view.angle,
+          )
+          .add(pivot);
+        camera.lookAt(pivot);
+        camera.updateMatrixWorld();
+        at.y += camera.position.distanceTo(at) * 0.14 * up;
+        at.project(camera);
+        return [
+          area.x + ((at.x + 1) / 2) * area.width,
+          area.y + ((1 - at.y) / 2) * area.height,
+        ] as const;
+      },
+      pull = async () => {
+        const [x, y] = await onScreen((await placed())!, 0.4);
+        await page.mouse.move(x, y - 1);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 30, { steps: 4 });
+      };
+    const inRom = await place();
+    await pointFields.nth(0).fill("17000");
+    await pointFields.nth(0).press("Enter");
+    await page.getByText("Enter a whole number from -16,000 to").waitFor();
+    assert.equal(await placed(), undefined);
+    await pointFields.nth(0).fill(String(inRom[0] + 60));
+    await pointFields.nth(0).press("Enter");
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]?.keys);
+    assert.equal(await undoLabel(), "Cutscene 3 · Camera 0 · point 5");
+    assert.equal(
+      await page.evaluate(() => studio.stagedCutscene),
+      "script:2:3",
+    );
+    // The inspector follows a moment after the project.
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLInputElement>('[aria-label="Point 5 X"]')!
+          .value === "3516",
+    );
+    const typed = await place();
+    // Escape puts the point back, and the row stays chosen.
+    await page.locator("canvas.scene-viewport").focus();
+    await page.keyboard.press("f");
+    await page.waitForTimeout(300);
+    await pull();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.deepEqual(await place(), typed);
+    await pull();
+    await page.mouse.up();
+    await wait(
+      () => !studio.busy && studio.edited["script:2:3"]!.paths![0][4][1] > -350,
+    );
+    const [x, y, z] = (await placed())!;
+    assert.deepEqual([x, z], [typed[0], typed[2]]);
+    assert(y > typed[1]);
+    // Escape before any movement leaves the arrows, so the next drag works. An
+    // edit from elsewhere ends a drag without a change.
+    const before = (await placed())!.slice(0, 3),
+      [atX, atY] = await onScreen(before, 0.4);
+    await page.mouse.move(atX, atY - 1);
+    await page.mouse.move(atX, atY);
+    await page.mouse.down();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await pull();
+    await page.evaluate(() =>
+      studio.edit("Elsewhere", [
+        { target: "placement:1:0", value: { position: [1, 2, 3] } },
+      ]),
+    );
+    await page.mouse.up();
+    await wait(() => !studio.busy);
+    assert.deepEqual((await placed())!.slice(0, 3), before);
+    assert.equal(await undoLabel(), "Elsewhere");
+    await page.evaluate(() => studio.edit("undo"));
+    await wait(() => !studio.busy);
+    await pull();
+    await page.mouse.up();
+    await page.waitForFunction(
+      (last) => studio.edited["script:2:3"]!.paths![0][4][1] !== last,
+      before[1],
+    );
+    await wait(() => !studio.busy);
+    await page.evaluate(() => studio.edit("undo"));
+    await wait(() => !studio.busy);
+    // A number in the view chooses its point.
+    await page.mouse.click(
+      ...(await onScreen(
+        await page.evaluate(() =>
+          studio.edited["script:2:3"]!.paths![0][3].slice(0, 3),
+        ),
+      )),
+    );
+    await wait(() => studio.tab.cameraPoint === 3);
+    await click("Changes");
+    await page.getByText(`3456, -350, 54 → ${x}, ${y}, ${z}`).click();
+    await wait(() => studio.tab.timelineRow === "track:0");
+    await click("Properties");
+    // The buttons above the picture name the change that they take back.
+    const history = page.locator(".view-bar .history-buttons"),
+      undo = history.getByRole("button", { name: /^Undo/ }),
+      redo = history.getByRole("button", { name: /^Redo/ }),
+      moved = (await placed())!;
+    assert(await redo.isEnabled());
+    await undo.click();
+    await wait(() => !studio.busy);
+    assert.notDeepEqual(await placed(), moved);
+    assert.match(
+      (await redo.getAttribute("title"))!,
+      /^Redo Cutscene 3 · Camera 0 · point 5 · /,
+    );
+    await redo.click();
+    await wait(() => !studio.busy);
+    assert.deepEqual(await placed(), moved);
+    // A point goes back by itself, and its fields stay where they are.
+    await page.getByRole("button", { name: /^Point 5$/ }).click();
+    const back = page.getByRole("button", {
+      name: "Point 5: back to the original",
+    });
+    // A click would scroll to it.
+    await back.scrollIntoViewIfNeeded();
+    const fieldsAt = (await pointFields.nth(0).boundingBox())!.y;
+    await back.click();
+    await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    await back.waitFor({ state: "detached" });
+    assert.equal(
+      await page.evaluate(() => document.activeElement!.ariaLabel),
+      "Point 5",
+    );
+    assert.deepEqual(await place(), inRom);
+    assert.equal((await pointFields.nth(0).boundingBox())!.y, fieldsAt);
+    // Its direction, roll and zoom are those at the time of the picture.
+    const value = (name: string) => page.getByLabel(name + " in degrees"),
+      setValue = async (name: string, to: number) => {
+        await value(name).fill(String(to));
+        await value(name).press("Enter");
+      },
+      rollsAt = () =>
+        page.evaluate(() =>
+          studio.edited["script:2:3"]?.keys?.[0].filter(([, id]) => id === 6),
+        );
+    await setValue("Field of view", 120);
+    await page.getByText("Enter 30 to 90 degrees.").waitFor();
+    await value("Field of view").press("Escape");
+    assert.equal(await value("Field of view").inputValue(), "50");
+    // A typed number is for the picture at which it was typed, also if a click
+    // on the timeline is what ends the typing.
+    const typedAt = await page.evaluate(() => studio.tab.cutsceneTime!),
+      turnedTo = +(await value("Turn").inputValue()) + 30,
+      ruler = (await slider.boundingBox())!;
+    await value("Turn").fill(String(turnedTo));
+    await page.mouse.click(
+      ruler.x + (ruler.width * 6.5) / 26.75,
+      ruler.y + ruler.height / 2,
+    );
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+    assert.notEqual(
+      await page.evaluate(() => studio.tab.cutsceneTime),
+      typedAt,
+    );
+    await page.evaluate((time) => studio.seekCutscene!(time), typedAt);
+    await page.waitForFunction(
+      (to) =>
+        +document.querySelector<HTMLInputElement>(
+          '[aria-label="Turn in degrees"]',
+        )!.value === to,
+      Math.round(turnedTo * 10) / 10,
+    );
+    await page.evaluate(() => studio.edit("undo"));
+    await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    await setValue("Roll", 20);
+    await page.getByText("Roll · 0").waitFor();
+    assert.equal(await undoLabel(), "Cutscene 3 · Camera 0 · roll");
+    assert.equal((await rollsAt())!.length, 1);
+    await click("This moment");
+    const { time } = await page.evaluate(() => ({
+      time: Math.floor(studio.tab.cutsceneTime!),
+    }));
+    await page.getByRole("button", { name: "Roll: key at this time" }).click();
+    await page
+      .locator('[aria-label="Roll: key at this time"][aria-pressed="true"]')
+      .waitFor();
+    assert((await rollsAt())!.some(([at]) => at === time));
+    // The numbers follow the picture, also to where another camera is live.
+    await page.evaluate(() => studio.seekCutscene!(0));
+    await click("Go to its shot");
+    await value("Roll").waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement!.ariaLabel),
+      "Direction and zoom of the camera",
+    );
+    await click("Changes");
+    await page.getByText("0° → 20°").waitFor();
+    await click("Properties");
+    await page
+      .getByRole("button", { name: "Roll: back to the original" })
+      .click();
+    await wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.getByRole("button", { name: "Put this camera back" }).click();
+    await wait(() => !studio.edited["script:2:3"]);
+    await click("This shot");
+    await click("Camera");
+  })();
+  // A character plays others at other times, and all of it goes back.
+  await (async () => {
+    await page.evaluate(() => {
+      studio.set({ timelineRow: "track:1" });
+      studio.seekCutscene!(200);
+    });
+    const playing = page.getByRole("group", {
+        name: "At the time of the picture",
+      }),
+      which = playing.getByLabel("Animation in the picture", { exact: true }),
+      how = playing.getByLabel("How it plays", { exact: true }),
+      speed = playing.getByLabel("Times normal speed", { exact: true }),
+      /** The inspector follows a moment after the project. */
+      reads = (label: string, value: string) =>
+        page.waitForFunction(
+          ([label, value]) =>
+            document.querySelector<HTMLSelectElement>(
+              `.animation-playing [aria-label="${label}"]`,
+            )?.value === value,
+          [label, value],
+        ),
+      settled = () => wait(() => !studio.busy),
+      isOriginal = () =>
+        wait(() => !studio.busy && !studio.edited["script:2:3"]);
+    const inRom = await which.inputValue();
+    await which.selectOption("116");
+    await wait(() => !!studio.edited["script:2:3"]?.events);
+    await reads("Animation in the picture", "116");
+    await settled();
+    const undoSays = (end: string) =>
+      page.waitForFunction(
+        (end) =>
+          !studio.busy && studio.session!.undo.at(-1)!.label.endsWith(end),
+        end,
+      );
+    await how.selectOption("still");
+    await undoSays("holds its first pose");
+    await reads("How it plays", "still");
+    await how.selectOption("repeat");
+    await undoSays("repeats at 1×");
+    await reads("Times normal speed", "1");
+    await speed.fill("2");
+    await speed.press("Enter");
+    await undoSays("repeats at 2×");
+    await reads("Times normal speed", "2");
+    await speed.fill("0.001");
+    await speed.press("Enter");
+    await page.getByText(/^Enter .* A run cannot take longer/).waitFor();
+    await speed.press("Escape");
+    // It is in Changes, which goes back to it.
+    await click("Changes");
+    await page
+      .getByRole("button", { name: /Animation/ })
+      .filter({ hasText: "116" })
+      .first()
+      .click();
+    await wait(() => studio.tab.timelineRow === "track:1");
+    await click("Properties");
+    await page.evaluate(() => studio.seekCutscene!(200));
+    await playing
+      .getByRole("button", { name: "How it plays: back to the original" })
+      .click();
+    await settled();
+    await playing
+      .getByRole("button", {
+        name: "Animation in the picture: back to the original",
+      })
+      .click();
+    await isOriginal();
+    await reads("Animation in the picture", inRom);
+    // A new one, and then none at all for a while.
+    await page.evaluate(() => studio.seekCutscene!(400));
+    await playing.getByRole("button", { name: /^Start at/ }).click();
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]?.events);
+    await page.getByText(/ · new$/).waitFor();
+    const remove = playing.getByRole("button", { name: "Remove animation" });
+    await remove.click();
+    await isOriginal();
+    await remove.click();
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]);
+    await page.getByRole("button", { name: /^Put back animation/ }).click();
+    await isOriginal();
+    // Its bar moves the start, and the one before gives way.
+    const bars = lane("Characters", 0).locator(".timeline-bar"),
+      box = async (index: number) => (await bars.nth(index).boundingBox())!,
+      bar = await box(2),
+      earlier = await box(1);
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width / 2 + 12, bar.y + 2, { steps: 3 });
+    await page.mouse.up();
+    await wait(() => !studio.busy && !!studio.edited["script:2:3"]?.events);
+    await page.waitForTimeout(100);
+    const moved = await box(2);
+    assert(moved.x > bar.x + 6 && moved.width < bar.width - 6);
+    assert((await box(1)).width > earlier.width + 6);
+    await page.evaluate(() => studio.edit("undo"));
+    await isOriginal();
+  })();
+  await page.evaluate(() => studio.set({ timelineRow: null }));
+  // A shorter one says what it leaves out, everywhere it has a length.
+  await cutsceneLength.fill("15");
+  await cutsceneLength.press("Enter");
+  await page.getByText(/^\d+ events after the end$/).waitFor();
+  await cutscenes.getByText("Cutscene 3 · 0:15.0").waitFor();
+  assert.equal(await slider.getAttribute("max"), "900");
+  await click("Changes");
+  await page.getByText("26.75 s → 15 s").click();
+  await timeline.getByText("0:15.0 / 0:15.0").waitFor();
+  await page.evaluate(() => studio.go("script:2:3"));
+  await page.getByText("The project changes this script.").waitFor();
+  await click("Try it in the game");
+  await started(3);
+  await page.getByText(/straight to this cutscene in .* · Scene 2\b/).waitFor();
+  await directions("script:29:1");
+  await page.getByText("Set SCENE to 29 and choose GO.").waitFor();
+  await directions("script:24:5");
+  await page.getByText("Set SCENE to 24 and choose GO.").waitFor();
+  await directions("script:2:3");
+  await click("Stop playtest");
+  await wait(() => !studio.job && !studio.test?.running);
+  await click("Restore original script");
+  await wait(() => !studio.busy && !studio.edited["script:2:3"]);
   const restored = Date.now();
   await page.evaluate(() => studio.go("sequence:66"));
   await modeButton("Full mix").waitFor();
@@ -2372,7 +3823,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Six workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
+    "Seven workspaces, event links, exact Back, undo, recovery, offline RTZ read-back and reopen passed with one import.",
   );
 } finally {
   await closeStudio(browser, library);

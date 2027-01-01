@@ -2,6 +2,11 @@ import { z } from "zod";
 import { request } from "../attach.ts";
 import { output } from "../files.ts";
 import { unbase64 } from "../../src/studio/pack/pack.ts";
+import {
+  cutsceneSpace,
+  sceneSpace,
+  scriptSpace,
+} from "../../src/studio/catalog.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
 import { text, index, revision, destination } from "../toolSchemas.ts";
 
@@ -23,11 +28,11 @@ export function registerWindowTools({
     ),
     registerTool(
       "view_focus",
-      "Select and frame an asset in one attached workspace",
+      "Select and frame an asset in one attached workspace. Workspace 4 shows the scene script of a cutscene through its camera, and time is then its tick",
       {
         ...view,
         id: text,
-        space: z.number().int().min(0).max(4),
+        space: z.number().int().min(0).max(scriptSpace),
         time: index.optional(),
       },
       "control",
@@ -35,11 +40,15 @@ export function registerWindowTools({
     ),
     registerTool(
       "view_capture",
-      "Export one selected model or scene viewport as PNG with its camera and layer",
+      "Export one selected model, scene or cutscene viewport as PNG with its camera and layer",
       {
         ...view,
         id: text,
-        space: z.union([z.literal(0), z.literal(3)]),
+        space: z.union([
+          z.literal(0),
+          z.literal(sceneSpace),
+          z.literal(cutsceneSpace),
+        ]),
         ...destination,
       },
       "capture",

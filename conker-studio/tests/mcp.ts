@@ -252,6 +252,194 @@ try {
     assert.equal(record.events[2].time, 5);
     assert.equal(record.events[2].arg, arg);
   }
+  // One entry has a number in its header that the others lack, and the other
+  // names nodes that it does not hold.
+  const nodes = async (scene: number) =>
+    call("scene_records", { source, scene, kind: "node", limit: 1 });
+  assert.equal((await nodes(26)).total, 141);
+  const nest = await nodes(38);
+  assert.equal(nest.total, 19);
+  assert.deepEqual(nest.results[0].node!.neighbors, [253, 253, 253, 253, 253]);
+  assert.equal((await nodes(0)).total, 0);
+  const { record: point } = await call("asset_inspect", {
+    source,
+    id: "node:38:0",
+  });
+  assert.deepEqual(point.node, nest.results[0].node);
+  const [end] = (
+    await call("scene_records", {
+      source,
+      scene: 26,
+      kind: "node",
+      offset: 140,
+    })
+  ).results;
+  const neighbors = async (id: string) =>
+    (
+      await call("asset_references", { source, id, direction: "outgoing" })
+    ).edges.filter((edge) => edge.role === "Neighbor");
+  // Each node lists its own neighbors, whatever their numbers.
+  assert.deepEqual(
+    (await neighbors(end.id)).map((edge) => edge.to),
+    end
+      .node!.neighbors.filter((index) => index !== 255)
+      .map((index) => "node:26:" + index),
+  );
+  assert(
+    (await neighbors("node:38:0")).every((e) => e.evidence === "unresolved"),
+  );
+  const race = await call("asset_search", { source, query: "race", limit: 1 });
+  assert.notEqual(race.results[0].kind, "node");
+  const cutscene = await call("cutscene_tracks", {
+    source,
+    id: "script:33:1",
+    times: [0, 1605],
+  });
+  assert.equal(cutscene.length, 1700);
+  assert.equal(cutscene.cameras!.length, 2);
+  assert(
+    cutscene.cameras!.every(({ camera }) => camera?.position.length === 3),
+  );
+  const cameraless = await call("cutscene_tracks", {
+    source,
+    id: "script:4:0",
+    times: [0],
+  });
+  assert.deepEqual(cameraless.cameras, [{ time: 0, camera: null }]);
+  assert("shots" in cameraless && !cameraless.shots.length);
+  assert("shots" in cutscene && cutscene.shots.length === 6);
+  const linked = async (direction: "incoming" | "outgoing") =>
+    (
+      await call("asset_references", {
+        source,
+        id: "script:2:3",
+        direction,
+        limit: 100,
+      })
+    ).edges.map((edge) => (direction === "incoming" ? edge.from : edge.to));
+  assert((await linked("incoming")).includes("program:88"));
+  const used = await linked("outgoing");
+  for (const id of ["character:2:13", "stream:253", "sequence:87", "bank:0:87"])
+    assert(used.includes(id), `No link to ${id}`);
+  const { heard } = await call("cutscene_tracks", {
+    source,
+    id: "script:6:8",
+    times: [1252, 1300, 1919, 1925],
+  });
+  // Speech starts a moment after its event.
+  assert.deepEqual(
+    heard!.map(({ speech }) => speech?.stream),
+    [undefined, "stream:3", undefined, "stream:6"],
+  );
+  assert.deepEqual(
+    heard!.map(({ subtitles }) => subtitles.map(({ text }) => text)),
+    [[], ["EAT LEAD, MUTHER BUZZER!"], [], []],
+  );
+  // Music makes room for speech, and one song starts the voice that sings it.
+  const quieter = heard!.map(({ music }) => music[0]);
+  assert(quieter.every(({ sequence }) => sequence === "sequence:1"));
+  assert(quieter[1].level < quieter[0].level);
+  // Scene 54 also starts one with every channel off.
+  const quiet = await call("cutscene_tracks", {
+    source,
+    id: "script:54:1",
+    times: [100],
+  });
+  assert.deepEqual(
+    quiet.heard![0].music.map(({ sequence }) => sequence),
+    ["sequence:85"],
+  );
+  const song = await call("cutscene_tracks", {
+    source,
+    id: "script:53:0",
+    times: [0, 1900],
+  });
+  assert.deepEqual(
+    song.heard!.map(({ music, speech }) => [
+      ...music.map(({ sequence }) => sequence),
+      speech?.stream,
+    ]),
+    [
+      ["sequence:75", undefined],
+      ["sequence:75", "sequence:66", "stream:239"],
+    ],
+  );
+  const track = await call("cutscene_tracks", {
+    source,
+    id: "script:33:1",
+    track: 0,
+    limit: 1,
+  });
+  assert("points" in track && track.kind === "camera" && track.more);
+  // Conker rides the pitchfork of actor 10 here.
+  const rider = await call("cutscene_tracks", {
+    source,
+    id: "script:1:8",
+    track: 1,
+    times: [100],
+  });
+  assert("placements" in rider && rider.kind === "actor");
+  const riding = rider.placements![0].placement!;
+  assert("animation" in riding && riding.animation === 90);
+  assert.deepEqual(riding.heldBy, { id: 10, joint: 0 });
+  // Conker speaks here, and the records in the stream shape his mouth.
+  const speaker = await call("cutscene_tracks", {
+    source,
+    id: "script:6:2",
+    track: 1,
+    times: [559, 745],
+  });
+  assert("placements" in speaker && speaker.subject === 1);
+  const mouths = speaker.placements!.map(({ placement }) => {
+    assert(placement && "face" in placement && placement.face);
+    return placement.face.mouth;
+  });
+  assert.deepEqual(mouths[0], { from: 0, to: 4, amount: 1 });
+  assert.deepEqual([mouths[1].from, mouths[1].to], [0, 3]);
+  assert(mouths[1].amount > 0.4 && mouths[1].amount < 0.5);
+  const moved = await call("cutscene_tracks", {
+    source,
+    id: "script:33:1",
+    track: 9,
+    times: [600],
+  });
+  assert("placements" in moved && moved.moves === "scenery:33:2");
+  assert.deepEqual(moved.placements![0].placement, {
+    shown: true,
+    position: [-4, -55, -2],
+    rotation: [20, 56, -86],
+    scale: [1, 1, 1],
+  });
+  // Two tracks move this object, and the game applies the last one.
+  const doubled = await call("cutscene_tracks", {
+    source,
+    id: "script:10:5",
+    track: 15,
+    times: [0],
+  });
+  assert("placements" in doubled);
+  const last = doubled.placements![0].placement!;
+  assert.deepEqual(last.position, [-629, -160, 628]);
+  const bodiless = await call("cutscene_tracks", {
+    source,
+    id: "script:20:1",
+    track: 2,
+    times: [100],
+  });
+  assert("placements" in bodiless);
+  assert.equal(bodiless.placements![0].placement!.shown, false);
+  await assert.rejects(
+    call("cutscene_tracks", { source, id: "script:33:1", times: [1701] }),
+    /ends at 1700/,
+  );
+  await assert.rejects(
+    call("cutscene_tracks", { source, id: "script:33:1", track: 999 }),
+    /one of the script's tracks/,
+  );
+  await assert.rejects(
+    call("cutscene_tracks", { source, id: "scene:33" }),
+    /Choose a scene script/,
+  );
   const trigger = (
     await call("scene_records", { source, scene: 1, kind: "trigger" })
   ).results[0];
@@ -281,6 +469,60 @@ try {
     assert.deepEqual(
       (await call("asset_inspect", { source, id: x.id })).record.position,
       x.position,
+    );
+  // Bank 0E holds 962 characters. The loader leaves out all but 101.
+  const cast = [];
+  for (let scene = 0; scene < 69; scene++)
+    cast.push(
+      ...(
+        await call("scene_records", {
+          source,
+          scene,
+          kind: "character",
+          limit: 100,
+        })
+      ).results,
+    );
+  assert.equal(cast.length, 962);
+  assert.equal(cast.filter(({ spawn }) => !spawn!.inactive).length, 101);
+  assert.equal(cast.filter((row) => !row.model).length, 25);
+  // Twelve others have a model whose table lists no animations.
+  assert.equal(cast.filter((row) => row.startPair !== undefined).length, 925);
+  assert.equal(cast.filter((row) => row.path).length, 921);
+  const [haystack] = cast.filter(({ scene }) => scene === 1);
+  assert.equal(haystack.id, "character:1:5");
+  assert.equal(haystack.model, "01-0013-00");
+  assert.deepEqual(haystack.position, [315, 0, -1509]);
+  assert.equal(haystack.spawn!.id, 6);
+  assert.deepEqual(haystack.path!.points[1], [-1114, 0, -1425, 80]);
+  assert.deepEqual(haystack.editable, []);
+  // The armed hive keeps its rockets folded until a later animation. The beetle's
+  // behavior first tests a number that is 0 when it starts.
+  for (const [id, animation, pair] of [
+    ["character:6:11", 5, 5],
+    ["character:6:24", 3, 2],
+    // One test in its behavior always passes in a multiplayer scene.
+    ["character:36:19", 0, 1],
+  ])
+    assert.deepEqual(
+      cast
+        .filter((row) => row.id === id)
+        .map((row) => [row.startAnimation, row.startPair]),
+      [[animation, pair]],
+    );
+  // The offset sits behind a pointer, and one of them is negative.
+  for (const [model, offset] of [
+    ["01-0000-00", 43],
+    ["01-0095-00", -7],
+  ])
+    assert.equal(
+      (
+        await call("asset_inspect", {
+          source,
+          id: cast.find((row) => row.model === model)!.id,
+        })
+      ).record.modelOffsetY,
+      offset,
     );
   const position = level.results[0].position;
   const exact = await call("scene_records", {
@@ -713,6 +955,330 @@ try {
   await call("build_verify", { ...scripts, file: "mod.nrm" });
   await call("project_history", { ...ctx, direction: "undo" });
   ctx.revision++;
+  await call("project_history", { ...ctx, direction: "undo" });
+  ctx.revision++;
+  // Cutscene steps name what moves by an ID that stays the same.
+  const script = { ...ctx, id: "script:2:3", limit: 100 };
+  const inRom = await call("cutscene_times", script);
+  assert.equal(inRom.length, inRom.originalLength);
+  assert(!inRom.more && !inRom.lost.length);
+  const speaking = inRom.results.find(
+      (part) => "takesAlong" in part && part.takesAlong?.length,
+    )!,
+    shown = inRom.results.find((part) => "text" in part)!;
+  assert("takesAlong" in speaking && "text" in shown);
+  const shouted = shown.text.pages.map((_, i) => `{red}HI ${i}`);
+  // The first cut only has a camera, because the cutscene opens with it.
+  const [opening, cut, third] = inRom.cuts;
+  assert(!("max" in opening) && cut.max !== undefined);
+  const cutTo = cut.time < cut.max ? cut.time + 1 : cut.time - 1,
+    spokenTo =
+      speaking.time < speaking.max ? speaking.time + 1 : speaking.time - 1;
+  const stepsOf = (...steps: object[]) => ({
+    op: "cutscene",
+    target: script.id,
+    steps,
+  });
+  const {
+    track: onAir,
+    shots: [{ from }],
+  } = inRom.cameras.find(({ shots }) => shots.length)!;
+  for (const [steps, code] of [
+    [[{ move: cut.id, to: cut.max + 1 }], "OUT_OF_RANGE"],
+    [[{ move: "0:9999", to: 1 }], "NOT_FOUND"],
+    [[{ move: opening.id, to: 9 }], "NOT_FOUND"],
+    [[{ remove: opening.id }], "INVALID_INPUT"],
+    [[{ remove: "0:9999" }], "NOT_FOUND"],
+    [[{ cut: cut.id, camera: 1 }], "NOT_FOUND"],
+    [[{ cutTo: cut.camera, at: cut.time }], "OUT_OF_RANGE"],
+    [[{ cutTo: cut.camera, at: inRom.length }], "OUT_OF_RANGE"],
+    [[{ cutTo: 1, at: cut.time + 5 }], "NOT_FOUND"],
+    [[{ length: 40000 }], "OUT_OF_RANGE"],
+    [[{ text: shown.text.index, pages: ["{pink}"] }], "INVALID_INPUT"],
+    [[{ text: 9999, pages: ["No"] }], "NOT_FOUND"],
+    [
+      [{ text: shown.text.index, pages: ["Nine", ..."pages"] }],
+      "INVALID_INPUT",
+    ],
+    [[{ camera: 1, point: 0, to: [0, 0, 0] }], "NOT_FOUND"],
+    [[{ camera: 0, point: 99, to: [0, 0, 0] }], "NOT_FOUND"],
+    [[{ camera: 1, set: "roll", to: 5, at: 0 }], "NOT_FOUND"],
+    [
+      [{ camera: onAir, set: "fieldOfView", to: 200, at: from }],
+      "OUT_OF_RANGE",
+    ],
+    [[{ camera: onAir, set: "roll", to: 5, at: 32000 }], "OUT_OF_RANGE"],
+    [[{ camera: onAir, set: "roll", to: null, at: from }], "INVALID_INPUT"],
+  ] as const)
+    await call(
+      "changes_preview",
+      { ...ctx, changes: [stepsOf(...steps)] },
+      code,
+    );
+  const staged = await preview(
+    stepsOf(
+      { length: inRom.length + 60 },
+      { move: cut.id, to: cutTo },
+      { move: speaking.id, to: spokenTo },
+      { text: shown.text.index, shape: "shout", pages: shouted },
+    ),
+  );
+  const said = staged.changes[0].value as { length: number; cuts: object[] };
+  assert.equal(said.length, inRom.length + 60);
+  assert.equal(said.cuts.length, 1);
+  await finish(staged.token, "commit");
+  ctx.revision++;
+  const now = await call("cutscene_times", { ...script, ...ctx }),
+    partOf = (id: string) => now.results.find((part) => part.id === id)!;
+  assert.equal(now.cuts.find(({ id }) => id === cut.id)?.time, cutTo);
+  const by = spokenTo - speaking.time;
+  for (const id of [speaking.id, ...speaking.takesAlong!]) {
+    const part = partOf(id);
+    assert.equal(part.time - part.original, by, id);
+  }
+  assert.partialDeepStrictEqual(partOf(shown.id), {
+    text: { shape: "shout", pages: shouted },
+  });
+  const tracks = { source, id: script.id, times: [0] };
+  assert.equal((await call("cutscene_tracks", tracks)).length, inRom.length);
+  assert.equal(
+    (await call("cutscene_tracks", { ...tracks, ...ctx })).length,
+    now.length,
+  );
+  // A camera turns to what it looked at, unless it should not.
+  const [filming] = inRom.cameras,
+    [x, y, z] = filming.points[0],
+    { track: camera } = filming,
+    movedBy = async (aim: "keep" | "leave") => {
+      const { token, changes } = await preview(
+        stepsOf({ camera, point: 0, to: [x + 100, y, z], aim }),
+      );
+      await finish(token, "rollback");
+      return changes[0].value as { cameras: object[] };
+    };
+  assert.equal(filming.original, undefined);
+  for (const aim of ["keep", "leave"] as const) {
+    const [moved, ...others] = (await movedBy(aim)).cameras;
+    assert.equal(others.length, 0);
+    assert.partialDeepStrictEqual(moved, {
+      track: camera,
+      points: [[x + 100, y, z], ...filming.points.slice(1)],
+      original: filming.points,
+    });
+    // What came with the path is no change of its own.
+    assert.deepEqual(
+      (moved as { changed?: object[] }).changed,
+      aim === "keep" ? [] : undefined,
+    );
+  }
+  // A zoom shows where the camera is live, and the way back leaves nothing.
+  const zoomed = { camera: onAir, set: "fieldOfView", at: from },
+    { fieldOfView } = inRom.cameras.find(({ track }) => track === onAir)!
+      .shots[0],
+    closer = await preview(stepsOf({ ...zoomed, to: fieldOfView! - 10 }));
+  await finish(closer.token, "rollback");
+  const [{ changed: zoomedValues }] = (
+    closer.changes[0].value as {
+      cameras: { changed: { name: string; before: number; after: number }[] }[];
+    }
+  ).cameras;
+  assert.equal(zoomedValues.length, 1);
+  assert.equal(zoomedValues[0].name, "fieldOfView");
+  assert(Math.abs(zoomedValues[0].before - zoomedValues[0].after - 10) < 0.01);
+  // A key comes and goes, at the start of a shot and later.
+  for (const at of [from, from + 7]) {
+    const key = { camera: onAir, set: "roll", at, scope: "moment" };
+    await call(
+      "changes_preview",
+      { ...ctx, changes: [stepsOf({ ...key, to: null })] },
+      "NOT_FOUND",
+    );
+    const added = await preview(stepsOf({ ...key, to: 25 }));
+    await finish(added.token, "rollback");
+    assert.partialDeepStrictEqual(added.changes[0].value, {
+      cameras: [{ changed: [{ name: "roll", before: 0 }] }],
+    });
+    const gone = await preview(
+      stepsOf({ ...key, to: 25 }, { ...key, to: null }),
+    );
+    await finish(gone.token, "rollback");
+    assert.deepEqual((gone.changes[0].value as { cameras: [] }).cameras, []);
+  }
+  // Cuts come, go and change their camera. A new one can be named at once.
+  const recut = [
+      { cutTo: opening.camera, at: cut.time + 9 },
+      { cut: "new:1", camera: third.camera },
+      { cut: opening.id, camera: cut.camera },
+      { remove: third.id },
+    ],
+    recutPreview = await preview(stepsOf(...recut));
+  assert.partialDeepStrictEqual(recutPreview.changes[0].value, {
+    cuts: [
+      {
+        id: opening.id,
+        camera: cut.camera,
+        originalCamera: opening.camera,
+      },
+      {},
+      {
+        id: "new:1",
+        camera: third.camera,
+        time: cut.time + 9,
+        original: null,
+      },
+    ],
+    removedCuts: [{ camera: third.camera, time: third.time }],
+  });
+  await finish(recutPreview.token, "rollback");
+  const recutBack = await preview(
+    stepsOf(
+      ...recut,
+      { remove: "new:1" },
+      { cut: opening.id, camera: opening.camera },
+      { cutTo: third.camera, at: third.time },
+    ),
+  );
+  assert.partialDeepStrictEqual(recutBack.changes[0].value, {
+    removedCuts: [],
+  });
+  assert.equal((recutBack.changes[0].value as { cuts: [] }).cuts.length, 1);
+  await finish(recutBack.token, "rollback");
+  // One that a shorter cutscene does not reach is still listed.
+  const at = inRom.length - 5,
+    late = await preview(
+      stepsOf({ cutTo: opening.camera, at }, { length: at - 5 }),
+    );
+  await finish(late.token, "rollback");
+  assert.deepEqual((late.changes[0].value as { cuts: object[] }).cuts.at(-1), {
+    id: "new:1",
+    camera: opening.camera,
+    time: at,
+    original: null,
+    afterEnd: true,
+  });
+  // Characters play others, in other ways and at other times.
+  const acting = inRom.characters.find(
+      ({ animations }) =>
+        animations.length > 2 && animations[1].min < animations[1].max,
+    )!,
+    [firstPlayed, played] = acting.animations,
+    playedTo = played.time < played.max ? played.time + 1 : played.time - 1,
+    another = played.animation ? 0 : 1,
+    freeAt = played.time + 2,
+    charactersOf = ({ changes }: Awaited<ReturnType<typeof preview>>) =>
+      (changes[0].value as { characters: typeof inRom.characters }).characters;
+  assert(freeAt < acting.animations[2].time);
+  for (const [step, code] of [
+    [{ animation: "9:9", play: 1 }, "NOT_FOUND"],
+    [{ animation: played.id, play: acting.count }, "NOT_FOUND"],
+    [{ animation: played.id, run: "once", ticks: 32000 }, "OUT_OF_RANGE"],
+    [{ character: onAir, play: 0, at: freeAt }, "NOT_FOUND"],
+    [{ character: 9999, play: 0, at: freeAt }, "NOT_FOUND"],
+    [{ character: acting.track, play: 0, at: played.time }, "OUT_OF_RANGE"],
+    [{ character: acting.track, play: acting.count, at: freeAt }, "NOT_FOUND"],
+    [{ move: played.id, to: played.max + 1 }, "OUT_OF_RANGE"],
+    [{ restore: played.id }, "NOT_FOUND"],
+  ] as const)
+    await call("changes_preview", { ...ctx, changes: [stepsOf(step)] }, code);
+  // One that the ROM has before the first tick can go back there.
+  const early = await preview({
+    op: "cutscene",
+    target: "script:1:11",
+    steps: [
+      { move: "3:0", to: 10 },
+      { move: "3:0", to: -1 },
+    ],
+  });
+  await finish(early.token, "rollback");
+  assert.equal(early.changes[0].value, null);
+  // The Cow's animation 9 starts again where it should hold its last pose.
+  await call(
+    "changes_preview",
+    {
+      ...ctx,
+      changes: [
+        {
+          op: "cutscene",
+          target: "script:0:3",
+          steps: [
+            { animation: "1:0", play: 9 },
+            { animation: "1:0", run: "once", ticks: 10 },
+          ],
+        },
+      ],
+    },
+    "INVALID_INPUT",
+  );
+  const replayed = await preview(
+    stepsOf(
+      { move: played.id, to: playedTo },
+      { animation: played.id, play: another },
+      { animation: played.id, run: "still" },
+      { character: acting.track, play: another, at: freeAt },
+      { animation: "animation:1", run: "repeat", ticks: 1 },
+      { remove: acting.animations[2].id },
+    ),
+  );
+  await finish(replayed.token, "rollback");
+  const [replayedCharacter, ...unchanged] = charactersOf(replayed);
+  assert.equal(unchanged.length, 0);
+  assert.equal(replayedCharacter.track, acting.track);
+  assert(!replayedCharacter.animations.some(({ id }) => id === firstPlayed.id));
+  assert.partialDeepStrictEqual(replayedCharacter, {
+    animations: [
+      {
+        id: played.id,
+        animation: another,
+        originalAnimation: played.animation,
+        time: playedTo,
+        original: played.time,
+        run: "still",
+      },
+      { id: "animation:1", animation: another, time: freeAt, original: null },
+    ],
+    removed: [{ id: acting.animations[2].id, canGoBack: true }],
+  });
+  const replayedBack = await preview(
+    stepsOf(
+      { animation: played.id, play: another },
+      { animation: played.id, run: "still" },
+      { character: acting.track, play: another, at: freeAt },
+      { remove: played.id },
+      { restore: played.id },
+      { remove: "animation:1" },
+      { animation: played.id, play: played.animation },
+      { animation: played.id, run: null },
+    ),
+  );
+  await finish(replayedBack.token, "rollback");
+  assert.deepEqual(charactersOf(replayedBack), []);
+  const same = await preview(
+    stepsOf(
+      { move: speaking.id, to: spokenTo },
+      { ...zoomed, to: fieldOfView! - 10 },
+      { ...zoomed, to: null, scope: "camera" },
+    ),
+  );
+  assert.deepEqual((same.changes[0].value as { cameras: [] }).cameras, []);
+  await finish(same.token, "rollback");
+  // The same steps back leave no edit.
+  const undone = await preview(
+    stepsOf(
+      { move: speaking.id, to: speaking.time },
+      { move: cut.id, to: cut.time },
+      {
+        text: shown.text.index,
+        shape: shown.text.shape,
+        pages: shown.text.pages,
+      },
+      { length: inRom.length },
+    ),
+  );
+  assert.equal(undone.changes[0].value, null);
+  await finish(undone.token, "rollback");
+  const built = { ...scripts, ...ctx, file: "cutscene.nrm" };
+  await call("build_package", built);
+  await call("build_verify", built);
   await call("project_history", { ...ctx, direction: "undo" });
   ctx.revision++;
   const audioChanges = await preview(wav, soundEdit);

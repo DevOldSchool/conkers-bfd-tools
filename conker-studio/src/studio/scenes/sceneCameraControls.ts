@@ -16,6 +16,8 @@ export function attachSceneCameraControls({
   root,
   draw,
   setSpeed,
+  isFrozen,
+  pick,
 }: {
   canvas: HTMLCanvasElement;
   controller: StudioController;
@@ -25,6 +27,10 @@ export function attachSceneCameraControls({
   root: THREE.Group;
   draw: () => void;
   setSpeed: (speed: number) => void;
+  /** Whether the view belongs to a cutscene's camera. */
+  isFrozen: () => boolean;
+  /** What a click does instead of selecting a record. */
+  pick?: (event: MouseEvent) => void;
 }) {
   let closed = false;
   const held = new Set<string>();
@@ -33,7 +39,7 @@ export function attachSceneCameraControls({
   function canMove() {
     return (
       !closed &&
-      controller.space === 3 &&
+      !isFrozen() &&
       controller.tab === tab &&
       !controller.modal &&
       !controller.prompt &&
@@ -167,7 +173,7 @@ export function attachSceneCameraControls({
   window.addEventListener("mouseup", releaseLook, true);
   canvas.onpointerdown = (event) => {
     const free = event.button === 2;
-    if (handles.dragging || (!free && handles.axis)) return;
+    if (isFrozen() || handles.dragging || (!free && handles.axis)) return;
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
     drag = {
@@ -232,6 +238,7 @@ export function attachSceneCameraControls({
     const click = drag && !drag.look && !drag.moved && !drag.pan;
     endDrag();
     if (!click) return;
+    if (pick) return pick(event);
     const box = canvas.getBoundingClientRect(),
       ray = new THREE.Raycaster();
     ray.setFromCamera(
@@ -244,6 +251,18 @@ export function attachSceneCameraControls({
     const visible = root.children.filter((object) => object.visible);
     const isTrigger = (object: THREE.Object3D) =>
       controller.catalog.records.get(object.userData.id)?.kind === "trigger";
+    // Nodes show through what covers them, so a click finds them first.
+    const nodes = ray.intersectObjects(
+      visible.filter(
+        (object) => controller.catalog.records.get(object.userData.id)?.node,
+      ),
+    );
+    if (nodes.length)
+      return toggleSelection(
+        controller,
+        nodes[0].object.userData.id,
+        event.shiftKey,
+      );
     const hit = ray
       .intersectObjects(
         visible.filter((object) => !isTrigger(object)),
@@ -264,6 +283,10 @@ export function attachSceneCameraControls({
     if (id && !tab.previewModel)
       toggleSelection(controller, id, event.shiftKey);
   };
+  // A camera that has the view still lets its picture be clicked.
+  canvas.onclick = (event) => {
+    if (isFrozen()) pick?.(event);
+  };
   function zoom(factor: number) {
     tab.distance = Math.max(
       30,
@@ -274,7 +297,7 @@ export function attachSceneCameraControls({
   canvas.oncontextmenu = (event) => event.preventDefault();
   canvas.onwheel = (event) => {
     event.preventDefault();
-    zoom(Math.exp(event.deltaY * 0.002));
+    if (!isFrozen()) zoom(Math.exp(event.deltaY * 0.002));
   };
   return {
     move,
@@ -294,6 +317,7 @@ export function attachSceneCameraControls({
         canvas.onpointermove =
         canvas.onpointerup =
         canvas.onpointercancel =
+        canvas.onclick =
         canvas.onwheel =
         canvas.oncontextmenu =
           null;

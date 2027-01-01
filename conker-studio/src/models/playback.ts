@@ -8,6 +8,41 @@ import type {
 type Read = (key: string) => Uint8Array | Promise<Uint8Array | ArrayBuffer>;
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
+/** Tracks as the reader stores them. Checks them against the model's joints. */
+function parseTracks(model: ViewerModel, bytes: Uint8Array | ArrayBuffer) {
+  const tracks: AnimationTrack[] = JSON.parse(new TextDecoder().decode(bytes));
+  for (const [joint, path, times, values] of tracks)
+    if (
+      !model.joints[joint] ||
+      !Array.isArray(times) ||
+      !times.length ||
+      !times.every(Number.isFinite) ||
+      !Array.isArray(values) ||
+      values.length !== times.length ||
+      !values.every(
+        (keyframe) =>
+          Array.isArray(keyframe) &&
+          keyframe.length === (path === "rotation" ? 4 : 3) &&
+          keyframe.every(Number.isFinite),
+      ) ||
+      !["rotation", "translation", "scale"].includes(path)
+    )
+      throw Error("Invalid clip");
+  return tracks;
+}
+const lastKey = (tracks: AnimationTrack[]) =>
+  Math.max(0, ...tracks.map(([, , times]) => times.at(-1)!));
+const frameCount = (tracks: AnimationTrack[]) =>
+  1 + Math.round(lastKey(tracks) * 30);
+/** A file that the reader has already fitted to the model's rig. */
+export async function loadFitted(
+  model: ViewerModel,
+  key: string,
+  read: Read,
+): Promise<AnimationClip> {
+  const tracks = parseTracks(model, await read(key));
+  return { tracks, frames: frameCount(tracks), n: -1 };
+}
 export async function loadClip(
   model: ViewerModel,
   clipIndex: number,
@@ -18,27 +53,11 @@ export async function loadClip(
     model.animations.set(
       clipIndex,
       (async () => {
-        const tracks: AnimationTrack[] = JSON.parse(
-          new TextDecoder().decode(await read(model.rec.clips[clipIndex])),
+        const tracks = parseTracks(
+          model,
+          await read(model.rec.clips[clipIndex]),
         );
-        let end = 0;
-        for (const [joint, path, times, values] of tracks) {
-          if (
-            !model.joints[joint] ||
-            !Array.isArray(times) ||
-            !times.length ||
-            !times.every(Number.isFinite) ||
-            !Array.isArray(values) ||
-            values.length !== times.length ||
-            !values.every(
-              (keyframe) =>
-                Array.isArray(keyframe) &&
-                keyframe.length === (path === "rotation" ? 4 : 3) &&
-                keyframe.every(Number.isFinite),
-            ) ||
-            !["rotation", "translation", "scale"].includes(path)
-          )
-            throw Error("Invalid clip");
+        for (const [joint, path, , values] of tracks) {
           // Shared archive tracks are absolute in the source rig. Translation
           // deltas are multiples of 1/32. Recover them before applying the
           // target bind to avoid carrying source float32 rounding into GLB.
@@ -52,9 +71,8 @@ export async function loadClip(
                     Math.round((point[axis] - source[axis]) * 32) / 32,
                 );
           }
-          end = Math.max(end, times.at(-1)!);
         }
-        return { tracks, frames: 1 + Math.round(end * 30), n: clipIndex };
+        return { tracks, frames: frameCount(tracks), n: clipIndex };
       })(),
     );
   if (model.animations.size > 64)
@@ -85,23 +103,17 @@ export function bindChannels([, translation]: SkeletonJoint) {
     scale: [1, 1, 1],
   };
 }
-// The viewport and local transform curves sample the same retargeted tracks.
-export function sampleTrack(
-  [, path, times, values]: AnimationTrack,
-  time: number,
+type Channels = ReturnType<typeof bindChannels>;
+/** Where each joint is, from its parent. */
+export type Pose = Channels[];
+function interpolate(
+  path: AnimationTrack[1],
+  before: number[],
+  after: number[],
+  weight: number,
 ) {
-  let next = 0;
-  while (next < times.length - 1 && times[next] < time) next++;
-  const before = values[Math.max(0, next - 1)],
-    after = values[next];
-  let afterWeight = next
-      ? clamp(
-          (time - times[next - 1]) / (times[next] - times[next - 1] || 1),
-          0,
-          1,
-        )
-      : 0,
-    beforeWeight = 1 - afterWeight;
+  let afterWeight = weight,
+    beforeWeight = 1 - weight;
   if (path === "rotation") {
     const dot = before.reduce(
         (sum, value, component) => sum + value * after[component],
@@ -118,44 +130,140 @@ export function sampleTrack(
     (value, component) => value * beforeWeight + after[component] * afterWeight,
   );
 }
-export function bones(
+// The viewport and local transform curves sample the same retargeted tracks.
+export function sampleTrack(
+  [, path, times, values]: AnimationTrack,
+  time: number,
+) {
+  let next = 0;
+  while (next < times.length - 1 && times[next] < time) next++;
+  const before = values[Math.max(0, next - 1)],
+    after = values[next];
+  const weight = next
+    ? clamp(
+        (time - times[next - 1]) / (times[next] - times[next - 1] || 1),
+        0,
+        1,
+      )
+    : 0;
+  return interpolate(path, before, after, weight);
+}
+/** The place of every joint, from its parent, at a frame of a clip. */
+function sampleClip(model: ViewerModel, clip: AnimationClip, frame: number) {
+  const channels = model.joints.map(bindChannels);
+  for (const track of clip.tracks)
+    channels[track[0]][track[1]] = sampleTrack(track, frame / 30);
+  return channels;
+}
+/** The game adds weighted quaternions and does not even out the turn. */
+function mixRotations(from: number[], to: number[], weight: number) {
+  const dot = from.reduce((sum, value, i) => sum + value * to[i], 0),
+    mixed = from.map(
+      (value, i) => value * (1 - weight) + to[i] * (dot < 0 ? -weight : weight),
+    ),
+    length = Math.hypot(...mixed);
+  return mixed.map((value) => value / length);
+}
+/** Every joint on the way from one pose to another (150A81D0). */
+export const mixPoses = (from: Channels[], to: Channels[], weight: number) =>
+  from.map((joint, i): Channels => ({
+    translation: interpolate(
+      "translation",
+      joint.translation,
+      to[i].translation,
+      weight,
+    ),
+    rotation: mixRotations(joint.rotation, to[i].rotation, weight),
+    scale: interpolate("scale", joint.scale, to[i].scale, weight),
+  }));
+/** A loop leads from its last frame back to its first. */
+export function poseAt(
   model: ViewerModel,
   clip: AnimationClip | null,
   frame: number,
 ) {
-  if (!clip) return [];
-  const channels = model.joints.map(bindChannels);
-  const time = frame / 30;
-  for (const track of clip.tracks)
-    channels[track[0]][track[1]] = sampleTrack(track, time);
-  const world: number[][] = [];
-  return channels.map(
-    (
-      { translation, rotation: [x, y, z, w], scale: [scaleX, scaleY, scaleZ] },
-      joint: number,
-    ) => {
-      const [parent, , pivot] = model.joints[joint];
-      const local = [
-        (1 - 2 * y * y - 2 * z * z) * scaleX,
-        2 * (x * y - z * w) * scaleY,
-        2 * (x * z + y * w) * scaleZ,
-        translation[0],
-        2 * (x * y + z * w) * scaleX,
-        (1 - 2 * x * x - 2 * z * z) * scaleY,
-        2 * (y * z - x * w) * scaleZ,
-        translation[1],
-        2 * (x * z - y * w) * scaleX,
-        2 * (y * z + x * w) * scaleY,
-        (1 - 2 * x * x - 2 * y * y) * scaleZ,
-        translation[2],
-      ];
-      world[joint] = parent >= 0 ? compose(world[parent], local) : local;
-      const skinMatrix = world[joint].slice(),
-        off = transform(skinMatrix, ...pivot.map((value) => -value));
-      skinMatrix[3] = off[0];
-      skinMatrix[7] = off[1];
-      skinMatrix[11] = off[2];
-      return skinMatrix;
-    },
+  if (!clip) return model.joints.map(bindChannels);
+  const last = clip.frames - 1;
+  if (frame <= last || !last) return sampleClip(model, clip, frame);
+  return mixPoses(
+    sampleClip(model, clip, last),
+    sampleClip(model, clip, 0),
+    frame - last,
   );
 }
+/** A joint that turns away from another, whatever its clip says. */
+export interface JointTurn {
+  joint: number;
+  against: number;
+  /** A 3 by 3 matrix, row-major. */
+  rotation: number[];
+}
+export function jointMatrices(
+  model: ViewerModel,
+  channels: Channels[],
+  turns: JointTurn[] = [],
+) {
+  const world: number[][] = [];
+  for (const [joint, channel] of channels.entries()) {
+    const {
+      translation,
+      rotation: [x, y, z, w],
+      scale: [scaleX, scaleY, scaleZ],
+    } = channel;
+    const [parent] = model.joints[joint];
+    const local = [
+      (1 - 2 * y * y - 2 * z * z) * scaleX,
+      2 * (x * y - z * w) * scaleY,
+      2 * (x * z + y * w) * scaleZ,
+      translation[0],
+      2 * (x * y + z * w) * scaleX,
+      (1 - 2 * x * x - 2 * z * z) * scaleY,
+      2 * (y * z - x * w) * scaleZ,
+      translation[1],
+      2 * (x * z - y * w) * scaleX,
+      2 * (y * z + x * w) * scaleY,
+      (1 - 2 * x * x - 2 * y * y) * scaleZ,
+      translation[2],
+    ];
+    world[joint] = parent >= 0 ? compose(world[parent], local) : local;
+    const turn = turns.find((turn) => turn.joint === joint);
+    if (!turn) continue;
+    const [a, b, c, d, e, f, g, h, i] = turn.rotation,
+      turned = compose(world[turn.against], [
+        a,
+        b,
+        c,
+        0,
+        d,
+        e,
+        f,
+        0,
+        g,
+        h,
+        i,
+        0,
+      ]);
+    for (const axis of [3, 7, 11]) turned[axis] = world[joint][axis];
+    world[joint] = turned;
+  }
+  return world;
+}
+/** Moves vertices from where they are stored to where their joint is. */
+export const skinMatrices = (model: ViewerModel, world: number[][]) =>
+  world.map((matrix, joint) => {
+    const [, , pivot] = model.joints[joint],
+      skinMatrix = matrix.slice(),
+      off = transform(skinMatrix, ...pivot.map((value) => -value));
+    skinMatrix[3] = off[0];
+    skinMatrix[7] = off[1];
+    skinMatrix[11] = off[2];
+    return skinMatrix;
+  });
+export const bones = (
+  model: ViewerModel,
+  clip: AnimationClip | null,
+  frame: number,
+) =>
+  clip
+    ? skinMatrices(model, jointMatrices(model, sampleClip(model, clip, frame)))
+    : [];

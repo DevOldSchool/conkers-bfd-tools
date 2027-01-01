@@ -14,6 +14,8 @@ const expectedScopes = {
   reference_walk: "read",
   event_commands: "read",
   scene_records: "read",
+  cutscene_tracks: "read",
+  cutscene_times: "read",
   model_pose: "read",
   model_compare: "read",
   model_export: "export",

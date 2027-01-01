@@ -6,13 +6,20 @@ use serde_json::{json, Value};
 const ARITY: [usize; 31] = [
     0, 3, 3, 3, 3, 3, 2, 2, 2, 3, 3, 3, 3, 3, 2, 1, 2, 2, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 0, 3, 3,
 ];
-const DATA: usize = 0x80082b20;
+pub(super) const DATA: usize = 0x80082b20;
+/// What each event needs and completes (gTaskTable), in records of 20 bytes.
+const EVENTS: usize = 0x80087430;
 type Commands = Vec<(usize, usize, bool, Vec<(usize, i32)>)>;
 
-// Native 6, class 1, operation 1 requests a script in the current scene
-// (1509C440). Only accept two adjacent literal pushes, in reverse order,
-// with no branch into the packet and an unambiguous pending argument count.
-fn script_requests(rows: &Commands, entries: &[usize]) -> Vec<(usize, usize)> {
+/// The scene of the cutscenes that any scene can play.
+const SHARED_CUTSCENES: usize = 37;
+/// A program offset, the slot of a script and its scene, if not the current one.
+type ScriptRequest = (usize, usize, Option<usize>);
+
+// Native 6, class 1 starts a script or puts it next (1509C440). Only accept
+// adjacent literal pushes, in reverse order, with no branch into the packet and
+// an unambiguous pending argument count.
+fn script_requests(rows: &Commands, entries: &[usize]) -> Vec<ScriptRequest> {
     use std::collections::VecDeque;
     let mut targets = BTreeSet::new();
     let mut pending = VecDeque::new();
@@ -61,26 +68,45 @@ fn script_requests(rows: &Commands, entries: &[usize]) -> Vec<(usize, usize)> {
     let mut requests = vec![];
     for i in 2..rows.len() {
         let (offset, operation, _, args) = &rows[i];
-        if *operation != 25
-            || args.as_slice() != [(6, 6)]
-            || counts[i] != Some(2)
-            || targets.contains(offset)
-            || targets.contains(&rows[i - 1].0)
-            || rows[i - 2].1 != 24
-            || rows[i - 2].3.as_slice() != [(4, 1)]
-            || rows[i - 1].1 != 24
-        {
+        if *operation != 25 || args.as_slice() != [(6, 6)] {
             continue;
         }
-        if let [(4, selector @ 0x1000..=0x1fff)] = rows[i - 1].3.as_slice() {
-            requests.push((*offset, (*selector as usize) & 0xfff));
-        }
+        let Some(count @ 2..=8) = counts[i] else {
+            continue;
+        };
+        // What the call gets, as far back as nothing else can lead into it.
+        let pushed: Vec<_> = (0..count.min(i))
+            .take_while(|back| !targets.contains(&rows[i - back].0))
+            .map_while(
+                |back| match (rows[i - 1 - back].1, &rows[i - 1 - back].3[..]) {
+                    (24, &[(mode, value)]) => Some((mode == 4).then_some(value)),
+                    _ => None,
+                },
+            )
+            .collect();
+        let (Some(&Some(selector @ 0x1000..=0x1fff)), Some(&Some(command))) =
+            (pushed.first(), pushed.get(1))
+        else {
+            continue;
+        };
+        let scene = match (command, count) {
+            // More arguments than these say where it happens.
+            (1 | 2, 2 | 6) | (3, 4 | 8) => None,
+            (1 | 2, 3) | (3, 5) => match pushed.get(count - 1) {
+                Some(&Some(actor)) if command < 3 && actor & 0xf000 == 0x2000 => None,
+                Some(&Some(scene)) => Some(scene as usize),
+                _ => continue,
+            },
+            (4 | 5, 2 | 6) => Some(SHARED_CUTSCENES),
+            _ => continue,
+        };
+        requests.push((*offset, selector as usize & 0xfff, scene));
     }
     requests
 }
 
 // The script loader computes the same sum in the game before it applies an edit.
-fn program_sum(bytes: &[u8]) -> u32 {
+pub(super) fn script_sum(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0, |sum: u32, &byte| {
         sum.wrapping_mul(31).wrapping_add(byte.into())
     })
@@ -154,81 +180,14 @@ fn event_program(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Value> {
         serde_json::to_vec(&(rows.as_slice(), constants))?,
     );
     Ok(
-        json!({"kind":"program","native":id,"file":file,"count":rows.len(),"flags":word(bytes,0),"stateBytes":word(bytes,6),"sum":program_sum(bytes),"entrypoints":entries,"scriptRequests":requests}),
-    )
-}
-
-fn scene_script(script: &[u8], scene: usize, slot: usize, out: &mut Studio) -> Result<Value> {
-    let head = segment(script, 0);
-    let count = word(head, 0);
-    let first = 1 + 2 * count + word(head, 2);
-    let tracks = word(head, 4);
-    let mut selectors = BTreeSet::new();
-    let mut bindings = vec![];
-    for index in 0..count {
-        let binding = segment(script, 1 + count + index);
-        if word(binding, 0) == 3 && !segment(script, 1 + index).is_empty() {
-            selectors.insert(binding[2]);
-        }
-        bindings.push((
-            word(binding, 0),
-            binding[2],
-            binding[3] as i8,
-            word(binding, 4) as i16,
-        ));
-    }
-    let texts = (0..word(head, 6))
-        .map(|index| {
-            let bytes = segment(script, first + tracks + index);
-            bytes
-                .iter()
-                .take_while(|&&byte| byte != 0)
-                .map(|&byte| char::from(byte))
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>();
-    let mut events = vec![];
-    let mut rows = vec![];
-    for track in 0..tracks {
-        let data = segment(script, first + track);
-        ensure!(data.len().is_multiple_of(8), "Partial command");
-        // Header time and op 0 are absolute. A command's delay precedes
-        // the next command, including page advances in speech tracks.
-        let mut tick = 0;
-        for (position, command) in data.chunks_exact(8).enumerate() {
-            if position == 0 || (position >= 4 && command[0] == 0) {
-                tick = word(command, 2) as i16 as i32;
-            } else if position >= 4 {
-                if matches!(command[0], 7 | 8 | 11) {
-                    events.push(json!({"track":track,"position":position,"tick":tick,"op":command[0],"target":word(command,2),"action":command[4]}));
-                }
-                tick += i32::from(command[1]);
-            }
-            rows.push((
-                track,
-                position,
-                command[0] as i8,
-                command[1],
-                word(command, 2) as i16,
-                command[4] as i8,
-                command[5] as i8,
-                word(command, 6) as i16,
-            ));
-        }
-    }
-    let file = format!("script-{scene}-{slot}.json");
-    out.files.insert(
-        file.clone(),
-        serde_json::to_vec(&(rows.as_slice(), bindings))?,
-    );
-    Ok(
-        json!({"kind":"script","native":slot,"scene":scene,"file":file,"count":rows.len(),"tracks":tracks,"selectors":selectors,"textCount":texts.len(),"texts":texts,"eventsAudio":events}),
+        json!({"kind":"program","native":id,"file":file,"count":rows.len(),"flags":word(bytes,0),"stateBytes":word(bytes,6),"sum":script_sum(bytes),"entrypoints":entries,"scriptRequests":requests}),
     )
 }
 
 fn behavior(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> {
     // As in the animation label generator, leave tables outside the reviewed
     // program grammar unsupported. Their timed motion events are independent.
+    // behaviorNames.ts lists the same tables to say that they are not decoded.
     if matches!(id, 21 | 40 | 119) || bytes.is_empty() || u32be(bytes, 0) == 0 {
         return Ok(None);
     }
@@ -285,12 +244,63 @@ fn behavior(bytes: &[u8], id: usize, out: &mut Studio) -> Result<Option<Value>> 
     ))
 }
 
-pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> Result<Vec<Value>> {
+/// The sequences that a scene starts with (music_start_level, 150000B0), with
+/// their volumes and a bit for each channel that is off.
+fn scene_music(header: &[u8]) -> Vec<[usize; 3]> {
+    const FIRST_ONLY: u8 = 4;
+    // These start only when a saved game opens in the scene.
+    const AFTER_LOADING: [u8; 2] = [1, 3];
+    let Some(music) = header.get(0x2c..0x39) else {
+        return vec![];
+    };
+    let count = match music[12] {
+        FIRST_ONLY => 1,
+        mode if AFTER_LOADING.contains(&mode) => 0,
+        _ => 2,
+    };
+    (music.chunks_exact(6).take(count))
+        .map(|tune| [word(tune, 0), word(tune, 2), word(tune, 4)])
+        .filter(|tune| tune[0] > 0)
+        .collect()
+}
+
+/// How a scene draws its sky, which pictures it takes for that, and its color
+/// (sky_init_level, 15000AD0).
+fn scene_sky(header: &[u8]) -> Option<[u8; 5]> {
+    let &[red, green, blue, mode, selection] = header.get(5..10)? else {
+        return None;
+    };
+    Some([mode, selection, red, green, blue])
+}
+
+/// The events that have to be complete before an event starts, and those that
+/// completing it completes as well.
+fn event_links(data: &[u8], id: usize) -> [Vec<usize>; 2] {
+    let list = |field: usize| {
+        let start = u32be(data, EVENTS - DATA + id * 20 + field) - DATA;
+        (data[start..].chunks_exact(2))
+            .map(|event| word(event, 0))
+            .take_while(|&event| event != 0xffff)
+            .collect()
+    };
+    [list(12), list(16)]
+}
+
+pub(super) fn decode(
+    rom: &[u8],
+    data: &[u8],
+    out: &mut Studio,
+    issues: &mut Vec<String>,
+) -> Result<Vec<Value>> {
     let mut logic = vec![];
     let mut scenes = BTreeMap::<usize, Vec<usize>>::new();
     for scene in 0..69 {
         let event_list = asset(rom, 0x15, scene)?;
+        let mut music = vec![];
+        let mut sky = None;
         if !event_list.is_empty() {
+            music = scene_music(segment(&event_list, 0));
+            sky = scene_sky(segment(&event_list, 0));
             let ids = segment(&event_list, 1);
             ensure!(
                 ids.len() == usize::from(segment(&event_list, 0)[18]) * 2,
@@ -309,8 +319,12 @@ pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> 
             if stream.is_empty() {
                 continue;
             }
-            match inflate(stream).and_then(|data| scene_script(&data, scene, slot, out)) {
-                Ok(script) => logic.push(script),
+            match inflate(stream).and_then(|data| cutscenes::record(&data, scene, slot, out)) {
+                Ok(mut script) => {
+                    script["music"] = json!(music);
+                    script["sky"] = json!(sky);
+                    logic.push(script)
+                }
                 Err(error) => issues.push(format!("Scene {scene} script {slot}: {error}")),
             }
         }
@@ -323,6 +337,7 @@ pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> 
         match event_program(&program, id, out) {
             Ok(mut row) => {
                 row["scenes"] = json!(scenes.remove(&id).unwrap_or_default());
+                [row["needs"], row["completes"]] = event_links(data, id).map(|ids| json!(ids));
                 logic.push(row)
             }
             Err(error) => issues.push(format!("Program {id}: {error}")),
@@ -338,25 +353,83 @@ pub(super) fn decode(rom: &[u8], out: &mut Studio, issues: &mut Vec<String>) -> 
     Ok(logic)
 }
 
-pub(super) fn attachments(data: &[u8], ids: &BTreeSet<usize>) -> Result<Value> {
-    let mut actions = BTreeMap::new();
-    for &id in ids {
-        if id == 0 {
-            continue;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scene_starts_the_music_its_mode_allows() {
+        let mut header = vec![0; 0x4c];
+        for (at, value) in [(0x2c, 6), (0x2e, 18000), (0x30, 7), (0x32, 9), (0x34, 500)] {
+            header[at..at + 2].copy_from_slice(&u16::to_be_bytes(value));
         }
-        let header = 0x80086cc4 - DATA + (id - 1) * 8;
-        let pointer = u32be(data, header);
-        let mut parts = vec![];
-        for index in 0..usize::from(data[header + 4]) {
-            let offset = pointer
-                .checked_sub(DATA)
-                .ok_or_else(|| anyhow::anyhow!("Invalid attachment table"))?
-                + index * 16;
-            let record = &data[offset..offset + 16];
-            ensure!(record[3] <= 2, "Unknown attachment kind");
-            parts.push([record[3], record[0], record[2]]);
+        assert_eq!(scene_music(&header), [[6, 18000, 7], [9, 500, 0]]);
+        for (mode, count) in [(4, 1), (1, 0), (3, 0), (2, 2)] {
+            header[0x38] = mode;
+            assert_eq!(scene_music(&header).len(), count);
         }
-        actions.insert(id, parts);
+        header[0x2c..0x2e].fill(0);
+        assert_eq!(scene_music(&header), [[9, 500, 0]]);
+        assert!(scene_music(&header[..0x30]).is_empty());
     }
-    Ok(json!(actions))
+
+    #[test]
+    fn a_scene_has_a_sky() {
+        let header = [0, 0, 0, 0, 255, 200, 217, 230, 4, 1];
+        assert_eq!(scene_sky(&header), Some([4, 1, 200, 217, 230]));
+        assert_eq!(scene_sky(&header[..9]), None);
+    }
+
+    #[test]
+    fn a_script_call_can_name_another_scene() {
+        // The last argument is pushed first.
+        let requests = |calls: &[&[i32]]| {
+            let mut rows: Commands = vec![(32, 27, false, vec![(4, 0)])];
+            for args in calls {
+                for &value in args.iter().rev() {
+                    rows.push((32 + rows.len() * 2, 24, false, vec![(4, value)]));
+                }
+                rows.push((32 + rows.len() * 2, 25, false, vec![(6, 6)]));
+            }
+            rows.push((32 + rows.len() * 2, 28, false, vec![]));
+            script_requests(&rows, &[32])
+                .into_iter()
+                .map(|(_, slot, scene)| (slot, scene))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            requests(&[
+                &[0x1003, 1],
+                &[0x1004, 2, 7],
+                // An actor to play it for, not a scene.
+                &[0x1005, 1, 0x2001],
+                &[0x1006, 3, 1, 2, 9],
+                &[0x1007, 5],
+                &[0x1008, 1, 1, 2, 3, 4],
+            ]),
+            [
+                (3, None),
+                (4, Some(7)),
+                (5, None),
+                (6, Some(9)),
+                (7, Some(SHARED_CUTSCENES)),
+                (8, None),
+            ]
+        );
+        // Another command, class or count of arguments says nothing.
+        assert!(requests(&[&[0x1003, 6], &[0x3003, 1], &[0x1003, 1, 2, 3]]).is_empty());
+    }
+
+    #[test]
+    fn an_event_lists_what_it_needs_and_completes() {
+        let mut data = vec![0; EVENTS - DATA + 60];
+        for (field, at, events) in [(12, 0x20, [1, 9]), (16, 0x30, [4, 0xffff])] {
+            let start = EVENTS - DATA + 40 + field;
+            data[start..start + 4].copy_from_slice(&((DATA + at) as u32).to_be_bytes());
+            for (i, event) in events.into_iter().chain([0xffff]).enumerate() {
+                data[at + i * 2..at + i * 2 + 2].copy_from_slice(&u16::to_be_bytes(event));
+            }
+        }
+        assert_eq!(event_links(&data, 2), [vec![1, 9], vec![4]]);
+    }
 }

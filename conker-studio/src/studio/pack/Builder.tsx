@@ -7,6 +7,7 @@ import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import type { Project } from "../types.ts";
 import { overrideKeys } from "../textures/textureKeys.ts";
 import { scriptSpace } from "../catalog.ts";
+import { isScriptEdit } from "../scripts/scriptPatch.ts";
 import { packageType, plan } from "./pack.ts";
 
 function BuildHistory({ project }: { project: Project }) {
@@ -147,13 +148,13 @@ export function Builder() {
               const value = studio.edited[id],
                 selected = config.inputs.includes(id);
               const isScripts = config.target === "nrm";
-              const canInclude = isScripts
-                ? value?.kind === "script"
-                : !!value?.png;
+              const canInclude = isScripts ? isScriptEdit(value) : !!value?.png;
               const note = !value
                 ? "Missing input"
-                : value.kind === "script"
-                  ? value.values.length + " edited · Script mod only"
+                : isScriptEdit(value)
+                  ? (value.values
+                      ? value.values.length + " edited"
+                      : "Cutscene") + " · Script mod only"
                   : value.png
                     ? "RT64 · " + overrideKeys(value).join(", ")
                     : value.kind === "audio"

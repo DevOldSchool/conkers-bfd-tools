@@ -181,7 +181,7 @@ try {
     (await main.send("Emulation.getScreenInfos")).screenInfos.length,
     2,
   );
-  for (const i of [2, 3, 4, 5, 6, 1, 4]) {
+  for (const i of [2, 3, 4, 5, 6, 7, 1, 4]) {
     await page.keyboard.press("Control+" + i);
     await page.waitForFunction((i) => studio.space === i - 1, i);
   }
@@ -250,7 +250,7 @@ try {
   assert(before[0] > 800);
   assert.deepEqual(before.slice(2), [410, 730]);
   console.log(
-    "6 workspaces and keyboard splitter, saved layout and detached inspector",
+    "7 workspaces and keyboard splitter, saved layout and detached inspector",
     before,
   );
   await main.send("Emulation.removeScreen", { screenId: screenInfo.id });

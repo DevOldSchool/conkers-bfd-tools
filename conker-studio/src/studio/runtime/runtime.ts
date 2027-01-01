@@ -12,6 +12,7 @@ import { buildPack } from "../pack/desktop-pack.ts";
 import { packageType, plan } from "../pack/pack.ts";
 import { buildScriptMod, modId } from "../pack/scriptMod.ts";
 import { profile } from "../project.ts";
+import { isScriptEdit } from "../scripts/scriptPatch.ts";
 import { scriptScenes } from "../scripts/scriptScenes.ts";
 
 // A live prop slot need not have the same index as a placement. Only suggest
@@ -172,17 +173,30 @@ export async function startTest(
 const scriptTest = "Script test";
 
 /** These end at once unless the menu set up a match. */
-export const isMultiplayerEvent = ({ native }: Asset) =>
-  native >= 184 && native <= 190;
+export const isMultiplayerEvent = ({ kind, native }: Asset) =>
+  kind === "program" && native >= 184 && native <= 190;
 
 /** The game opens this event in a scene that does not load its script. */
 const BEACH_ESCAPE = 140;
 
-/** Whether a test can go straight to the event of a script. */
-export const opensEvent = (row: Asset) =>
-  scriptScenes(row).length > 0 &&
-  !isMultiplayerEvent(row) &&
-  row.native !== BEACH_ESCAPE;
+/** The scene of the title menu, which a test starts in. */
+const TITLE_SCENE = 29;
+/** The game leaves these scenes for another one before the cutscene is over. */
+const INTERRUPTED: Record<number, number[]> = {
+  24: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22],
+  34: [2, 3],
+  51: [1],
+};
+
+/** Whether a test can go straight to a script. */
+export const opensDirectly = (row: Asset) =>
+  row.kind === "script"
+    ? row.length > 0 &&
+      row.scene !== TITLE_SCENE &&
+      !INTERRUPTED[row.scene]?.includes(row.native)
+    : scriptScenes(row).length > 0 &&
+      !isMultiplayerEvent(row) &&
+      row.native !== BEACH_ESCAPE;
 
 /** Clicking a button also applies a number that was still being typed. */
 function pendingEdit(studio: StudioController) {
@@ -197,9 +211,9 @@ function pendingEdit(studio: StudioController) {
 }
 
 /**
- * Starts the game with every edited script of the project, at the event that
- * `row` belongs to, and replaces a test that is running. The package is temporary, so the project and its build
- * configurations stay as they are.
+ * Starts the game with every edited script of the project, at the cutscene or
+ * event that `row` belongs to, and replaces a test that is running. The package
+ * is temporary, so the project and its build configurations stay as they are.
  */
 export const tryScripts = (studio: StudioController, row: Asset) =>
   studio.attempt("playtest", () => testScripts(studio, row));
@@ -216,8 +230,8 @@ async function testScripts(studio: StudioController, row: Asset) {
   const problem = runtimeProblem(runtime, true);
   requireThat(!problem, problem!);
   const project = studio.project!;
-  const inputs = Object.keys(project.edits).filter(
-    (id) => project.edits[id].kind === "script",
+  const inputs = Object.keys(project.edits).filter((id) =>
+    isScriptEdit(project.edits[id]),
   );
   const preview = plan(
     studio.catalog,
@@ -240,7 +254,7 @@ async function testScripts(studio: StudioController, row: Asset) {
         preview,
         signal,
         undefined,
-        opensEvent(row) ? row.native : undefined,
+        opensDirectly(row) ? row : undefined,
       ),
   });
   return true;

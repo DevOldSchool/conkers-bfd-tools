@@ -1,11 +1,17 @@
 import { useRef } from "react";
 import { Button } from "../../components/Button/Button.tsx";
 import { isFocusLost } from "../../components/useRestoredFocus.ts";
+import { primaryKey, shiftKey } from "../shortcutLabels.ts";
 import { useStudio } from "../StudioContext.ts";
 
 const steps = [
-  { action: "undo", name: "Undo", icon: "Undo2" },
-  { action: "redo", name: "Redo", icon: "Redo2" },
+  { action: "undo", name: "Undo", icon: "Undo2", keys: primaryKey + "Z" },
+  {
+    action: "redo",
+    name: "Redo",
+    icon: "Redo2",
+    keys: shiftKey + primaryKey + "Z",
+  },
 ] as const;
 
 /** Undo and Redo for the project, naming the change they affect. */
@@ -28,14 +34,18 @@ export function HistoryButtons() {
 
   return (
     <span className="history-buttons" ref={group}>
-      {steps.map(({ action, name, icon }) => {
+      {steps.map(({ action, name, icon, keys }) => {
         const change = studio.session?.[action].at(-1);
         return (
           <Button
             key={action}
             icon={icon}
             aria-label={change ? `${name} ${change.label}` : name}
-            title={change ? `${name} ${change.label}` : `Nothing to ${action}`}
+            title={
+              change
+                ? `${name} ${change.label} · ${keys}`
+                : `Nothing to ${action}`
+            }
             disabled={!change || studio.panel || studio.busy || studio.readOnly}
             onClick={() => step(action)}
           >

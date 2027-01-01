@@ -271,6 +271,33 @@ try {
   const capture = await call("view_capture", { ...view, file: "view.png" });
   assert.deepEqual(capture.unstagedTextures, [asset.id]);
 
+  // A cutscene shows through its camera, also if someone left that.
+  const cutscene = { ...view, id: "script:2:3", space: 4 };
+  await call("view_focus", { ...cutscene, time: 270 });
+  await page.getByRole("button", { name: "Outside", exact: true }).click();
+  await call("view_focus", cutscene);
+  const picture = await call("view_capture", {
+    ...cutscene,
+    file: "cutscene.png",
+  });
+  assert.deepEqual(
+    [picture.space, picture.cutscene, picture.cutsceneTime],
+    [4, "script:2:3", 270],
+  );
+  // An agent's change shows there, and time goes as far as the new end.
+  const changing = await context();
+  const { token } = await call("changes_preview", {
+    ...changing,
+    changes: [
+      { op: "cutscene", target: "script:2:3", steps: [{ length: 2000 }] },
+    ],
+  });
+  await call("changes_finish", { ...changing, token, action: "commit" });
+  const longer = { ...(await context()), window: "main", space: 4 };
+  await call("view_focus", { ...longer, id: "script:2:3", time: 9999 });
+  assert.equal(await page.evaluate(() => studio.tab.cutsceneTime), 2000);
+  await page.evaluate(() => studio.edit("undo"));
+
   assert.deepEqual(await page.evaluate(() => studio.issues), []);
   assert.deepEqual(errors, []);
   console.log(

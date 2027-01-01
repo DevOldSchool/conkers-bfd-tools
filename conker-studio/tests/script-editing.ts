@@ -25,6 +25,7 @@ import loaders from "../src/studio/pack/scriptLoader.json" with { type: "json" }
 import { readableProgram } from "../src/studio/scripts/pseudocode.ts";
 import { scriptChanges } from "../src/studio/scripts/scriptChanges.ts";
 import type { Change, NativeIndex, ScriptEdit } from "../src/studio/types.ts";
+import { checksum, load } from "./scriptLoader.ts";
 
 const words = (...list: number[]) =>
   Uint8Array.from(list.flatMap((word) => [word >> 8, word & 255]));
@@ -82,10 +83,7 @@ const program: StoredProgram = {
   ],
   strings: { 0: "Hi" },
 };
-const sum = original.reduce(
-  (total, byte) => (Math.imul(total, 31) + byte) >>> 0,
-  0,
-);
+const sum = checksum(original);
 const record = {
   kind: "program",
   native: 7,
@@ -124,38 +122,6 @@ const catalog = createCatalog(
     );
   },
 );
-
-/** Does what integrations/recomp/script-loader/loader.c does in the game. */
-function load(mod: Uint8Array, id: number, stored: Uint8Array) {
-  const code = unzipSync(mod)["mod_binary.bin"],
-    view = new DataView(code.buffer, code.byteOffset);
-  let at = Buffer.from(code).indexOf("CST1") + 4;
-  let left = view.getUint32(at);
-  at += 4;
-  for (; left > 0; left--) {
-    const [entry, oldSize] = [view.getUint16(at), view.getUint16(at + 2)];
-    const newSize = view.getUint16(at + 8),
-      runs = view.getUint16(at + 10);
-    if (entry === id) {
-      if (oldSize !== stored.length || view.getUint32(at + 4) !== sum)
-        return stored;
-      const out: number[] = [];
-      at += 16;
-      for (let i = 0; i < runs; i++) {
-        const [from, size, added] = [0, 2, 4].map((n) =>
-          view.getUint16(at + n),
-        );
-        out.push(...stored.slice(from, from + size));
-        out.push(...code.slice(at + 8, at + 8 + added));
-        at += 8 + ((added + 3) & ~3);
-      }
-      assert.equal(out.length, newSize);
-      return Uint8Array.from(out);
-    }
-    at += 16 + view.getUint32(at + 12);
-  }
-  return stored;
-}
 
 // Restoring the original number leaves nothing to store.
 const place = { offset: 36, operand: 0 };
@@ -222,7 +188,8 @@ const build = await buildPack(catalog, session.current, "Scripts");
 assert.deepEqual(load(build.bytes, 7, original), widened);
 assert.deepEqual(load(build.bytes, 8, original), original);
 const changed = original.with(40, 9);
-assert.deepEqual(load(build.bytes, 7, changed.slice(2)), changed.slice(2));
+assert.deepEqual(load(build.bytes, 7, changed), changed);
+assert.deepEqual(load(build.bytes, 7, original.slice(2)), original.slice(2));
 assert.equal(
   (await verifyPack(catalog, session.current, "Scripts", build.bytes)).sha256,
   build.sha256,
@@ -247,14 +214,14 @@ const playtest = await buildScriptMod(
   plan(catalog, session.current, "Scripts"),
   undefined,
   undefined,
-  0,
+  catalog.get(target),
 );
 assert.deepEqual(load(playtest.bytes, 7, original), widened);
 const endOfEdits = (mod: Uint8Array) => {
   const code = Buffer.from(unzipSync(mod)["mod_binary.bin"]);
   return code.subarray(code.indexOf("CST1") + 8 + loaders.editBytes);
 };
-assert.equal(endOfEdits(playtest.bytes).readUInt32BE(), 1);
+assert.equal(endOfEdits(playtest.bytes).readUInt32BE(), 8);
 assert.deepEqual(
   endOfEdits(build.bytes),
   Buffer.from(loaders.mod.after, "base64"),

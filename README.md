@@ -1,13 +1,16 @@
 # Conker Studio
 
-An offline game editor for a locally supplied US retail copy of Conker’s Bad Fur Day. Browse models and animations, inspect scenes and scripts, compare original and replacement assets, and build RT64 texture packs. The desktop editor and the optional local MCP server use the same decoder and project format.
+An offline game editor for a locally supplied US retail copy of Conker’s Bad Fur Day. Browse models, animations, textures and audio, explore scenes with their characters, and play cutscenes. Edit cutscenes, event scripts and textures, and build script mods and RT64 texture packs. The desktop editor and the optional local MCP server use the same decoder and project format.
 
 ![Conker Studio showing the model library, a running pose and mesh parts](conker-studio/docs/screenshots/models.png)
 
-| [Animation](conker-studio/README.md#animation-workspace) | [Scenes](conker-studio/STUDIO.md) | [Audio](conker-studio/STUDIO.md) |
+| [Cutscenes](conker-studio/STUDIO.md#workspace-details) | [Scenes](conker-studio/STUDIO.md#workspace-details) | [Scripts](conker-studio/STUDIO.md#workspace-details) |
 | --- | --- | --- |
-| [![Skeleton and translation curve for a run cycle](conker-studio/docs/screenshots/animation.png)](conker-studio/docs/screenshots/animation.png) | [![Barn Boys level geometry in the scene inspector](conker-studio/docs/screenshots/scenes.png)](conker-studio/docs/screenshots/scenes.png) | [![Slingshot draw waveform and trim controls](conker-studio/docs/screenshots/audio.png)](conker-studio/docs/screenshots/audio.png) |
-| Step through a clip and inspect joint motion. | Explore a level and toggle objects, triggers and collision. | Select a sample range and preview a replacement. |
+| [![Conker speaking in a cutscene above its timeline of cameras and characters](conker-studio/docs/screenshots/cutscenes.png)](conker-studio/docs/screenshots/cutscenes.png) | [![The path of Franky the Pitchfork through the Barn Boys level](conker-studio/docs/screenshots/scenes.png)](conker-studio/docs/screenshots/scenes.png) | [![The event script of a training level as pseudocode](conker-studio/docs/screenshots/scripts.png)](conker-studio/docs/screenshots/scripts.png) |
+| Play a cutscene through the game’s camera. Change its cuts, cameras, animations, subtitles and sound times. | Explore a level with its characters, their paths, triggers and collision. | Read event scripts as pseudocode and change their numbers. |
+| **[Animation](conker-studio/README.md#animation-workspace)** | **[Textures](conker-studio/STUDIO.md#workspace-details)** | **[Audio](conker-studio/STUDIO.md#workspace-details)** |
+| [![Skeleton and translation curve for a run cycle](conker-studio/docs/screenshots/animation.png)](conker-studio/docs/screenshots/animation.png) | [![A compass texture with its points painted gold in the pixel editor](conker-studio/docs/screenshots/textures.png)](conker-studio/docs/screenshots/textures.png) | [![Waveform of the main theme and the scripts that play it](conker-studio/docs/screenshots/audio.png)](conker-studio/docs/screenshots/audio.png) |
+| Step through a clip and inspect joint motion. | Paint a replacement pixel by pixel, or straight on a model. | Listen to effects, speech and music, and find what plays them. |
 
 ## Game content and ownership
 
@@ -48,7 +51,7 @@ For a release executable use `npm run desktop`. For a native package use `npm ru
 - [Local MCP guide](conker-studio/MCP.md) covers stdio setup, permissions, transactions, desktop attachment and tests.
 - [Optional Recomp observations](conker-studio/integrations/recomp/README.md) describes a developer-only hook for observed event branches.
 
-RTZ texture packs are the supported deployment format. Scene transforms, mesh changes and audio edits are portable project previews. Studio leaves the ROM and selected source packs untouched. A compatible Recomp is optional for isolated playtesting.
+RTZ texture packs and NRM script mods, which hold edits to event scripts and cutscenes, are the supported deployment formats. Scene transforms, mesh changes and audio edits are portable project previews. Studio leaves the ROM and selected source packs untouched. A compatible Recomp is optional for isolated playtesting.
 
 ## Builds and releases
 

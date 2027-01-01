@@ -31,6 +31,19 @@ fn sources(model: usize) -> Option<(usize, Option<usize>)> {
     })
 }
 
+/// The bank 02 entry with a character's animations.
+pub(super) fn archive(model: usize) -> usize {
+    sources(model).map_or(model, |(archive, _)| archive)
+}
+
+/// The bank 0F table of a character's animations and behaviors.
+pub(super) fn table(model: usize) -> usize {
+    match model {
+        24 | 30 => 21,
+        _ => sources(model).and_then(|(_, table)| table).unwrap_or(model),
+    }
+}
+
 // The v3 cache records the archive and physical slots, but the logical
 // routes can belong to a different bank 0F table. Recover it from the
 // same mapping the decoder used, without changing existing caches.

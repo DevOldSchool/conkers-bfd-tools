@@ -36,6 +36,12 @@ export function NumberField({
     setDraft(null);
     setError(null);
   }
+  // A number that was refused does not hide a value that changed elsewhere.
+  const [known, setKnown] = useState(value);
+  if (!Object.is(known, value)) {
+    setKnown(value);
+    if (error) reset();
+  }
   function commit(field: HTMLInputElement) {
     if (draft === null || draft === pending.current) return;
     const next = field.valueAsNumber;
@@ -70,7 +76,11 @@ export function NumberField({
           setError(null);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit(event.currentTarget);
+          if (event.key === "Enter") {
+            // Else it also presses the first button of a dialog that opens.
+            event.preventDefault();
+            commit(event.currentTarget);
+          }
           if (event.key === "Escape" && draft !== null) {
             event.stopPropagation();
             reset();

@@ -47,10 +47,10 @@ export function scriptChanges(
   function describe({ text, edit }: CodePart) {
     if (edit?.form === "scene") return sceneName(edit.value);
     if (!edit) return text;
-    const { form, value, spawning, actors } = edit;
+    const { form, value, spawning, scene, actors } = edit;
     const name = (
       form === "reference"
-        ? names(referenceClass(value), value & 0xfff, spawning)
+        ? names(referenceClass(value), value & 0xfff, spawning, scene)
         : values.names(form, value, actors)
     )
       .map((item) => item.text)

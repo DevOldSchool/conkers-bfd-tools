@@ -74,6 +74,7 @@
 
 .studio-ui {
   @include meta.load-css("scenes/SceneObjectTree");
+  @include meta.load-css("scenes/CharacterDetails");
   @include meta.load-css("ui/controlRows");
   @include meta.load-css("../components/PropertyRow/PropertyRow");
   @include meta.load-css("../components/NumberField/NumberField");
@@ -91,6 +92,17 @@
 
 .studio-ui {
   @include meta.load-css("scenes/SceneWorkspace");
+  @include meta.load-css("cutscenes/CutsceneTimeline");
+  @include meta.load-css("cutscenes/TimelineSplitter");
+  @include meta.load-css("cutscenes/TimelineTracks");
+  @include meta.load-css("cutscenes/CutsceneLinks");
+  @include meta.load-css("cutscenes/CutsceneInspector");
+  @include meta.load-css("cutscenes/CutsceneTiming");
+  @include meta.load-css("cutscenes/ShotEditor");
+  @include meta.load-css("cutscenes/AnimationEditor");
+  @include meta.load-css("cutscenes/CameraValues");
+  @include meta.load-css("cutscenes/PageField");
+  @include meta.load-css("cutscenes/CameraPath");
 
   @include meta.load-css("pack/Builder");
   @include meta.load-css("pack/BuildTools");

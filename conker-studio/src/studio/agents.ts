@@ -1,6 +1,12 @@
-import type { Change } from "./types.ts";
+import { cutsceneLength, withCutsceneEdit } from "./scenes/cutsceneEdit.ts";
+import type { Asset, Change, CutsceneEdit } from "./types.ts";
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { requireThat } from "./catalog.ts";
+import {
+  cutsceneSpace,
+  isCutscene,
+  requireThat,
+  sceneSpace,
+} from "./catalog.ts";
 import type {
   StudioController,
   WindowActionRequest,
@@ -18,6 +24,7 @@ interface ViewResult {
   unstagedTextures?: string[];
 }
 import { modelViewer } from "./desktopViewer.ts";
+import { isInCamera } from "./cutscenes/openCutscene.ts";
 
 function waitForDraw() {
   return new Promise<void>((resolve, reject) => {
@@ -38,6 +45,26 @@ function waitForDraw() {
     );
   });
 }
+const STAGE_WAIT = 15000;
+/** A cutscene reads its files and characters after its scene is there. */
+async function waitForStage(studio: StudioController) {
+  const { id } = studio.tab,
+    limit = performance.now() + STAGE_WAIT;
+  while (studio.stagedCutscene !== id) {
+    requireThat(
+      studio.tab.id === id && performance.now() < limit,
+      "The cutscene did not finish loading",
+      "UNAVAILABLE",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+/** When a cutscene ends in the project. */
+async function endOf({ catalog, edited }: StudioController, row: Asset) {
+  const edit = edited[row.id] as CutsceneEdit | undefined;
+  if (!edit) return row.length;
+  return cutsceneLength(withCutsceneEdit(await catalog.cutscene(row.id), edit));
+}
 export async function viewAction(
   studio: StudioController,
   request: Omit<WindowActionRequest, "window"> & { window?: string },
@@ -46,17 +73,28 @@ export async function viewAction(
   if (action === "focus") {
     const row = studio.catalog.get(id!);
     requireThat(
-      space === row.space,
+      space === row.space || (space === cutsceneSpace && isCutscene(row)),
       "Target workspace does not match asset",
       "INVALID_INPUT",
     );
-    await studio.navigate({ id, time: request.time });
+    await studio.navigate({ space, id, time: request.time });
     if (!studio.space) modelViewer().frame();
-    if (studio.space === 3) await studio.frameScene?.();
+    if (studio.space === sceneSpace) await studio.frameScene?.();
+    if (studio.space === cutsceneSpace) {
+      const length = await endOf(studio, row);
+      studio.set({
+        cutsceneView: "Camera",
+        ...(request.time != null && {
+          cutsceneTime: Math.max(row.start, Math.min(request.time, length)),
+        }),
+      });
+    }
     await waitForDraw();
   }
-  if (studio.space === 3 && action === "capture") {
+  const showsScene = [sceneSpace, cutsceneSpace].includes(studio.space);
+  if (showsScene && action === "capture") {
     await studio.sceneReady;
+    if (studio.space === cutsceneSpace) await waitForStage(studio);
     await waitForDraw();
   }
   const view = modelViewer().snapshot()!,
@@ -74,15 +112,28 @@ export async function viewAction(
       frame: view.frame,
       layer: view.hd ? (studio.projectLayer ? "Project" : "HD") : "Original",
     });
-  if (studio.space === 3)
+  const shown = studio.catalog.get(studio.tab.id);
+  if (showsScene)
     Object.assign(result, {
       previewModel: studio.tab.previewModel,
-      camera: {
-        center: studio.tab.center,
-        distance: studio.tab.distance,
-        angle: studio.tab.angle,
-        tilt: studio.tab.tilt,
-      },
+      // cutscene_tracks gives the camera of a cutscene at this time.
+      ...(isInCamera(studio.tab)
+        ? {
+            cutscene: studio.tab.id,
+            // The project can have made it shorter since.
+            cutsceneTime: Math.min(
+              Math.floor(studio.tab.cutsceneTime ?? shown.start),
+              await endOf(studio, shown),
+            ),
+          }
+        : {
+            camera: {
+              center: studio.tab.center,
+              distance: studio.tab.distance,
+              angle: studio.tab.angle,
+              tilt: studio.tab.tilt,
+            },
+          }),
       layer: studio.tab.surface || "Original",
     });
   if ("layer" in result && result.layer === "Project") {
@@ -102,8 +153,8 @@ export async function viewAction(
       "STALE",
     );
     requireThat(
-      [0, 3].includes(space),
-      "Only model and scene viewports support capture",
+      [0, sceneSpace, cutsceneSpace].includes(space),
+      "Only model, scene and cutscene viewports support capture",
       "UNSUPPORTED",
     );
     result.png =

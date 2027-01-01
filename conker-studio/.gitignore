@@ -10,6 +10,9 @@ conker_studio/
 !/docs/screenshots/animation.png
 !/docs/screenshots/scenes.png
 !/docs/screenshots/audio.png
+!/docs/screenshots/textures.png
+!/docs/screenshots/cutscenes.png
+!/docs/screenshots/scripts.png
 src-tauri/binaries/
 reader/names.json
 __pycache__/

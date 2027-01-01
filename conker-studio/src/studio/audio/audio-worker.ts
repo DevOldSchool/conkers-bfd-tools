@@ -1,5 +1,6 @@
 import { decodeAudio, peaks } from "./audio.ts";
 import { renderMusic, mixChannels, modes } from "./music.ts";
+import { renderSequence } from "./sequence.ts";
 
 // A dedicated worker processes one request at a time. Only the WebView
 // talks to the native reader. Transfer ownership of source and PCM buffers.
@@ -18,7 +19,7 @@ function read(key: string) {
 
 // Persist only source-derived sequence stems. No user audio or edits.
 // Increment the version when the renderer or timing profile changes.
-const version = 1;
+const version = 2;
 const budget = 256 * 1024 * 1024;
 function request<T>(pending: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
@@ -77,6 +78,14 @@ async function save(key: string, result: Mix) {
   };
   return done;
 }
+async function perform({ row, bank, performance }: AudioJob) {
+  const result = await renderSequence(row, bank!, read, performance!);
+  if (!result?.channels) return self.postMessage({ value: { silent: true } });
+  self.postMessage(
+    { value: { tracks: { Original: { ...result, lines: null } } } },
+    { transfer: result.channels.map((channel) => channel.buffer) },
+  );
+}
 async function decode({ row, bank, plan, key }: AudioJob) {
   const sequence = row.format === "Sequence";
   let result: Mix | { silent: boolean; channels?: never } | null | undefined =
@@ -120,7 +129,9 @@ self.onmessage = ({
   AudioJob | { key: string; bytes: Uint8Array } | { key: string; error: string }
 >) => {
   if ("row" in data) {
-    decode(data).catch((error) => self.postMessage({ error: error.message }));
+    (data.performance ? perform : decode)(data).catch((error) =>
+      self.postMessage({ error: error.message }),
+    );
   } else {
     const wait = reads.get(data.key)!;
     reads.delete(data.key);

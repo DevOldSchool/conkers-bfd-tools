@@ -6,7 +6,7 @@ function showViewerHelp() {
     [
       "Every workspace",
       [
-        ["Models to Mod Builder", "⌘ / Ctrl + 1–5"],
+        ["Models to Mod Builder", "⌘ / Ctrl + 1–7"],
         ["Find asset", "⌘ / Ctrl + K"],
         ["Command palette", "⌘ / Ctrl + Shift + P"],
         ["Back or forward", "Alt + ← →"],

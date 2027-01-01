@@ -4,6 +4,7 @@ import { hash, existing, save } from "../files.ts";
 import { requireThat } from "../../src/studio/catalog.ts";
 import { createProject, validateProject } from "../../src/studio/project.ts";
 import { plan } from "../../src/studio/pack/pack.ts";
+import { isScriptEdit } from "../../src/studio/scripts/scriptPatch.ts";
 import type { ToolRegistry } from "../toolRegistry.ts";
 import { text, revision } from "../toolSchemas.ts";
 
@@ -94,7 +95,7 @@ export function registerProjectTools({
           };
         });
         const previewOnly = Object.entries(project.edits)
-          .filter(([, override]) => !override.png && override.kind !== "script")
+          .filter(([, override]) => !override.png && !isScriptEdit(override))
           .map(([id]) => id);
         signal.throwIfAborted();
         projects.requireRevision(input);

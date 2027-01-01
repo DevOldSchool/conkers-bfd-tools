@@ -87,6 +87,45 @@ pub(super) fn gray(intensity: u8, alpha: u8) -> [u8; 4] {
     [intensity, intensity, intensity, alpha]
 }
 impl Texture {
+    /// The picture of another stream, read as this one is. None if the reader
+    /// has none, such as for a stream with another layout.
+    pub(super) fn variant(
+        &self,
+        id: usize,
+        images: &[Self],
+        pictures: &pictures::Pictures,
+    ) -> Option<String> {
+        if id == self.id {
+            return Some(self.name.clone());
+        }
+        let format = match (self.fmt, self.size) {
+            (0, 2) => "RGBA16",
+            (0, 3) => "RGBA32",
+            (2, 0) => "CI4",
+            (2, 1) => "CI8",
+            (3, 0) => "IA4",
+            (3, 1) => "IA8",
+            (3, 2) => "IA16",
+            (4, 0) => "I4",
+            (4, 1) => "I8",
+            _ => return None,
+        };
+        let palette = self.palette.unwrap_or(0);
+        let name = format!("flat-{id}-0.png");
+        if pictures.reads(&name, format, [self.w, self.h, self.start, palette]) {
+            return Some(name);
+        }
+        let layout = |image: &Self| {
+            (
+                (image.fmt, image.size, image.w, image.h),
+                (image.start, image.palette),
+            )
+        };
+        images
+            .iter()
+            .find(|image| image.id == id && image.loads.is_empty() && layout(image) == layout(self))
+            .map(|image| image.name.clone())
+    }
     fn decode(&self, data: &[u8], raw: &[u8], dir: &Output) -> Result<Vec<String>> {
         let (width, height) = (self.w, self.h);
         let stride = (width << self.size).div_ceil(16) * 8;

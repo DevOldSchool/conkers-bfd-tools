@@ -1,16 +1,21 @@
 // All offsets below are for the SHA-1 checked US image. Keep sound payloads
 // separate from the searchable index. Sampling is on demand.
+use super::characters::{body, characters, MULTIPLAYER, STRIDE};
+use super::motions::{motions, Motions};
 use super::*;
 use serde_json::{json, Value};
-fn real(bytes: &[u8], offset: usize) -> f32 {
+pub(super) fn real(bytes: &[u8], offset: usize) -> f32 {
     f32::from_bits(u32be(bytes, offset) as u32)
 }
-fn xyz(bytes: &[u8], offset: usize) -> [i16; 3] {
+pub(super) fn xyz(bytes: &[u8], offset: usize) -> [i16; 3] {
     std::array::from_fn(|axis| word(bytes, offset + axis * 2) as i16)
 }
 fn vector(bytes: &[u8], offset: usize) -> [f32; 3] {
     std::array::from_fn(|axis| real(bytes, offset + axis * 4))
 }
+
+/// The volume and flags of each sequence (gMusicTuneInfo, 8002B074).
+const TUNES: usize = 0x2b074;
 
 fn scene(rom: &[u8], scene: usize, table: &[u8]) -> Result<Vec<Value>> {
     let bundle = asset(rom, 12, scene)?;
@@ -205,24 +210,19 @@ fn scene(rom: &[u8], scene: usize, table: &[u8]) -> Result<Vec<Value>> {
 // Each scene's spawn list is a shared list followed by the scene's own records.
 // A script's actor number is a position in it, as func_150169A0 builds it.
 fn actors(rom: &[u8], scene: usize) -> Result<Vec<Value>> {
-    const STRIDE: usize = 48;
-    // Scenes that func_150169A0 gives sixteen players in place of four.
-    let (shared, players) = if matches!(scene, 26 | 36 | 43 | 45 | 48 | 51 | 52 | 63) {
+    let (shared, players) = if MULTIPLAYER.contains(&scene) {
         (&rom[0x1a34e0..0x1a37e0], 16)
     } else {
         (&rom[0x1a33f0..0x1a34e0], 4)
     };
     let own = asset(rom, 14, scene)?;
     ensure!(own.len() % STRIDE == 0, "Partial actor record");
-    Ok(shared
+    shared
         .chunks_exact(STRIDE)
         .chain(own.chunks_exact(STRIDE))
         .enumerate()
-        // The game writes a player's character when the scene loads.
-        .map(|(index, record)| {
-            json!({"character": (index >= players).then_some(record[4]), "id": record[40]})
-        })
-        .collect())
+        .map(|(index, record)| body(rom, scene, record, index < players))
+        .collect()
 }
 
 fn routes(rom: &[u8], table: usize) -> Result<Vec<Value>> {
@@ -267,6 +267,8 @@ pub(super) struct StudioIndex {
     tables: BTreeMap<usize, Vec<Value>>,
     scenes: Vec<Value>,
     actors: Vec<Vec<Value>>,
+    motions: Motions,
+    faces: BTreeMap<usize, Value>,
     #[serde(flatten)]
     materials: SceneMaterials,
     audio: Vec<Value>,
@@ -274,15 +276,20 @@ pub(super) struct StudioIndex {
     pictures: Vec<Value>,
     logic: Vec<Value>,
     attachments: Value,
+    part_motions: BTreeMap<u8, Vec<Option<usize>>>,
     pub(super) issues: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct Studio {
-    pictures: pictures::Pictures,
+    pub(super) pictures: pictures::Pictures,
     pub index: Vec<u8>,
     pub model_culling: BTreeMap<String, String>,
     pub files: HashMap<String, Vec<u8>>,
+    /// Scene and spawn ID of each actor in a cutscene.
+    pub(super) cast: BTreeSet<(usize, u8)>,
+    /// The sets of parts that cutscenes add.
+    pub(super) worn: BTreeSet<usize>,
 }
 
 // Keep the live scene metadata independent of cached model files. Alpha
@@ -317,6 +324,8 @@ fn scene_materials(
                 &payload
             };
             let level = bank == 4 && layout.segment < 4;
+            // Scenery, levels and the parts that characters wear.
+            let placed = matches!(bank, 3 | 4 | 9);
             let id = format!("{bank:02}-{:04}-{:02}", layout.entry, layout.segment);
             let deform = ripple.contains(id.as_str());
             let mut pinned = BTreeSet::new();
@@ -324,7 +333,7 @@ fn scene_materials(
             let mut culling = String::new();
             model_faces(rom, data, layout, |corners, mode| {
                 culling.push(mode.model_side());
-                if !matches!(bank, 3 | 4) {
+                if !placed {
                     return;
                 }
                 let alpha = mode
@@ -344,7 +353,7 @@ fn scene_materials(
                 "Model triangle count mismatch {id}"
             );
             model_culling.insert(id.clone(), culling);
-            if !matches!(bank, 3 | 4) {
+            if !placed {
                 continue;
             }
             if deform {
@@ -364,10 +373,11 @@ fn scene_materials(
                     decals.push(!span.is_empty() && span.iter().all(|face| face.2));
                 }
                 if !span.is_empty() && span.iter().all(|face| face.1.is_some()) {
-                    alpha.insert(
-                        index,
-                        span.iter().flat_map(|face| face.1.unwrap()).collect(),
-                    );
+                    let values: Vec<u8> = span.iter().flat_map(|face| face.1.unwrap()).collect();
+                    // Worn parts blend only to fade, such as the beam of a lamp.
+                    if bank != 9 || values.iter().any(|value| *value != values[0]) {
+                        alpha.insert(index, values);
+                    }
                 }
                 offset = end;
             }
@@ -408,6 +418,14 @@ impl Studio {
                 issues.push(format!("Scene {index} actors: {error}"));
                 vec![]
             }));
+            match characters(rom, index, &mut out) {
+                Ok(rows) => scenes.extend(rows),
+                Err(error) => issues.push(format!("Scene {index} characters: {error}")),
+            }
+            match paths::nodes(rom, index) {
+                Ok(rows) => scenes.extend(rows),
+                Err(error) => issues.push(format!("Scene {index} navigation: {error}")),
+            }
         }
         let mut tables = BTreeMap::new();
         for table in 0..187 {
@@ -432,29 +450,49 @@ impl Studio {
                 picture["character"] = json!(char::from(data[0x80085930 - 0x80082b20 + index]));
             }
         }
-        let logic = logic::decode(rom, &mut out, &mut issues)?;
-        let mut actions = BTreeSet::new();
+        let logic = logic::decode(rom, &data, &mut out, &mut issues)?;
+        let mut worn = std::mem::take(&mut out.worn);
+        worn.extend(parts::expression_sets(&data));
+        worn.extend(
+            (spawns.iter().flatten())
+                .filter_map(|actor| actor["attachmentSet"].as_u64())
+                .map(|set| set as usize),
+        );
         for rows in tables.values() {
             for row in rows {
                 for event in row[1].as_array().unwrap() {
                     if matches!(event[1].as_u64(), Some(105 | 106)) {
-                        actions.insert(event[2].as_u64().unwrap() as usize);
+                        worn.insert(event[2].as_u64().unwrap() as usize);
                     }
                 }
             }
         }
-        let attachments = logic::attachments(&data, &actions)?;
+        let attachments = parts::attachments(&data, &worn)?;
+        let part_motions = parts::part_motions(rom, &data, &worn, &mut out)?;
+        let characters = (out.cast.iter())
+            .filter_map(|&(scene, id)| {
+                // The game takes the first record with an ID, and 0 is none.
+                let actor = spawns[scene].iter().find(|actor| actor["id"] == id);
+                let body = actor.filter(|_| id != 0)?["body"].as_u64()?;
+                Some(body as usize)
+            })
+            .collect();
+        let motions = motions(rom, &layouts, &tables, &characters, &mut out)?;
+        let faces = faces::faces(rom, &data, &layouts, &images, &mut out)?;
         let index = StudioIndex {
             source: US,
             tables,
             materials: scene_materials(rom, &layouts, &scenes, &mut out.model_culling)?,
             scenes,
             actors: spawns,
+            motions,
+            faces,
             audio,
             textures: images,
             pictures,
             logic,
             attachments,
+            part_motions,
             issues,
         };
         Ok((out, index))
@@ -491,24 +529,23 @@ impl Studio {
                 let loop_offset = u32be(external_data, wave + 12);
                 let sample = format!("wave-{offset}-{length}");
                 let mut row = json!({"instrument":instrument,"slot":slot,"sample":sample,"rate":rate,"format":if codec==0{"VADPCM"}else{"PCM16"},"frames":if codec==0{length/9*16}else{length/2}});
-                if instrument != 0 {
-                    let key = relative + u32be(external_data, sound + 4);
-                    let envelope = relative + u32be(external_data, sound);
-                    row["keys"] = json!(&external_data[key..key + 6]);
-                    row["gain"] = json!([
-                        src[start],
-                        src[start + 1],
-                        external_data[sound + 13],
-                        external_data[sound + 12]
-                    ]);
-                    row["envelope"] = json!([
-                        u32be(external_data, envelope),
-                        u32be(external_data, envelope + 4),
-                        u32be(external_data, envelope + 8),
-                        external_data[envelope + 12] as usize,
-                        external_data[envelope + 13] as usize
-                    ]);
-                }
+                let key = relative + u32be(external_data, sound + 4);
+                let envelope = relative + u32be(external_data, sound);
+                row["keys"] = json!(&external_data[key..key + 6]);
+                row["gain"] = json!([
+                    src[start],
+                    src[start + 1],
+                    external_data[sound + 13],
+                    external_data[sound + 12]
+                ]);
+                row["bend"] = json!(word(src, start + 12));
+                row["envelope"] = json!([
+                    u32be(external_data, envelope),
+                    u32be(external_data, envelope + 4),
+                    u32be(external_data, envelope + 8),
+                    external_data[envelope + 12] as usize,
+                    external_data[envelope + 13] as usize
+                ]);
                 if loop_offset != 0 {
                     let loop_start = relative + loop_offset;
                     row["loop"] = json!([
@@ -541,7 +578,8 @@ impl Studio {
             let sample = format!("sequence-{i}");
             self.files
                 .insert(sample.clone(), sequences[offset..offset + bytes].to_vec());
-            audio.push(json!({"format":"Sequence","slot":i,"offset":offset,"bytes":bytes,"rate":rate,"channels":2,"sample":sample}));
+            let tune = &rom[TUNES + i * 16..];
+            audio.push(json!({"format":"Sequence","slot":i,"offset":offset,"bytes":bytes,"rate":rate,"channels":2,"sample":sample,"volume":word(tune, 0),"flags":u32be(tune, 4)}));
         }
         let streams = &rom[0x1330478..];
         for i in 0..u32be(streams, 0) / 8 {
@@ -551,6 +589,7 @@ impl Studio {
             // copyright-marked frames. Keep its sample time, never feed it to MPEG.
             let mut stream = Vec::with_capacity(bytes.len());
             let mut cues = Vec::new();
+            let mut mouth = Vec::new();
             let mut position = 0;
             let mut frames = 0;
             let mut channels = 1;
@@ -578,10 +617,12 @@ impl Studio {
                         "Invalid cue"
                     );
                     cues.push(frames);
+                    let record = &bytes[position..position + 9];
+                    mouth.push(faces::mouth(frames - 576, record));
                     position += 9;
                 }
             }
-            audio.push(json!({"format":"MP3","slot":i,"sample":sample,"bytes":stream.len(),"rate":22050,"channels":channels,"frames":frames,"cues":cues}));
+            audio.push(json!({"format":"MP3","slot":i,"sample":sample,"bytes":stream.len(),"rate":22050,"channels":channels,"frames":frames,"cues":cues,"mouth":mouth}));
             self.files.insert(sample, stream);
         }
         Ok(audio)

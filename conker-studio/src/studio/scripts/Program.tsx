@@ -1,8 +1,12 @@
+import { openCutscene } from "../cutscenes/openCutscene.ts";
 import { useStudio } from "../StudioContext.ts";
 import { useResource } from "../useResource.ts";
 import { AssetLink } from "../../components/AssetLink/AssetLink.tsx";
 import { Button } from "../../components/Button/Button.tsx";
+import { CutsceneEditControls } from "../../components/CutsceneEditControls/CutsceneEditControls.tsx";
+import { CutsceneLink } from "../../components/CutsceneLink/CutsceneLink.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
+import { RestoreScriptButton } from "../../components/RestoreScriptButton/RestoreScriptButton.tsx";
 import { SegmentedControl } from "../../components/SegmentedControl/SegmentedControl.tsx";
 import { SearchInput } from "../../components/SearchInput/SearchInput.tsx";
 import type { Asset } from "../types.ts";
@@ -55,18 +59,7 @@ function EditControls({ row }: { row: Asset }) {
             Build a mod…
           </Button>
         )}
-        {count > 0 && (
-          <Button
-            disabled={studio.busy || studio.readOnly}
-            onClick={() =>
-              studio.edit(`Script ${row.native} · Restore original`, [
-                { target: row.id, value: null },
-              ])
-            }
-          >
-            Restore original script
-          </Button>
-        )}
+        {count > 0 && <RestoreScriptButton row={row} />}
       </div>
       {isEditing && (
         <p>
@@ -199,6 +192,13 @@ export function Program({ row }: { row: Asset }) {
       )
     : list;
   const isReadable = row.kind === "program" && view === "Pseudocode";
+  const calls = studio.catalog
+      .refs(row.id)
+      .outgoing.filter((edge) => edge.offset !== undefined),
+    played = [
+      ...new Set(calls.filter(({ via }) => !via).map(({ to }) => to)),
+    ].map(studio.catalog.get),
+    heard = calls.filter((edge) => edge.via);
   return (
     <>
       <h4>{row.label}</h4>
@@ -213,11 +213,23 @@ export function Program({ row }: { row: Asset }) {
       {row.kind === "program" && (
         <SegmentedControl values={views} value={view} onChange={show} />
       )}
+      {row.kind === "script" && <CutsceneEditControls row={row} />}
+      {row.kind === "script" && edit && (
+        <p>
+          The project changes this script. The commands below are still the
+          original ones.
+        </p>
+      )}
       {row.kind === "script" && (
         <p>
           The first four records of each track are headers. Times are native
           deltas. Text indices and other arguments retain their stored values.
         </p>
+      )}
+      {row.kind === "script" && row.cameras > 0 && !studio.panel && (
+        <Button icon="Film" onClick={() => openCutscene(studio, row)}>
+          Open in Cutscenes
+        </Button>
       )}
       {row.kind === "script" && row.texts?.length > 0 && (
         <details>
@@ -229,18 +241,27 @@ export function Program({ row }: { row: Asset }) {
           ))}
         </details>
       )}
-      {row.kind === "program" && row.scriptRequests?.length > 0 && (
-        <details>
-          <summary>Conditional script calls</summary>
-          {studio.catalog
-            .refs(row.id)
-            .outgoing.filter((edge) => edge.offset !== undefined)
-            .map((edge, i) => (
-              <AssetLink key={i} id={edge.to}>
-                {edge.to} · {edge.role}
-              </AssetLink>
+      {played.length > 0 && (
+        <>
+          <details open>
+            <summary>
+              Cutscenes it can play in the original game · {played.length}
+            </summary>
+            {played.map((script) => (
+              <CutsceneLink key={script.id} script={script} />
             ))}
-        </details>
+          </details>
+          {heard.length > 0 && (
+            <details>
+              <summary>Speech and music of those cutscenes</summary>
+              {heard.map((edge, i) => (
+                <AssetLink key={i} id={edge.to}>
+                  {edge.to} · {edge.role}
+                </AssetLink>
+              ))}
+            </details>
+          )}
+        </>
       )}
       {row.kind === "behavior" && (
         <p>

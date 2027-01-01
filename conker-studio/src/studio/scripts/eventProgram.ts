@@ -2,6 +2,14 @@ import { requireThat } from "../catalog.ts";
 import type { Asset, ScriptEdit } from "../types.ts";
 import type { StoredRow } from "./decompileEvents.ts";
 import { operandCount, operationNames } from "./eventOperations.ts";
+import {
+  applyRuns,
+  equal,
+  join,
+  sum,
+  type PatchRun,
+  type ScriptPatch,
+} from "./scriptPatch.ts";
 
 /** An event program as the reader stores it. */
 export interface StoredProgram {
@@ -215,15 +223,6 @@ function encode({ rows, strings }: StoredProgram, header: Header) {
   });
   return [new Uint8Array(words.buffer), ...commands, constants];
 }
-const join = (chunks: Uint8Array[]) => {
-  const bytes = new Uint8Array(chunks.reduce((n, item) => n + item.length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.length;
-  }
-  return bytes;
-};
 
 /** Reads encoded commands back, to check them before they reach the game. */
 function decode(bytes: Uint8Array) {
@@ -251,31 +250,13 @@ function decode(bytes: Uint8Array) {
   requireThat(at === end, "Truncated script");
   return rows;
 }
-const equal = (left: Uint8Array, right: Uint8Array) =>
-  left.length === right.length && left.every((byte, i) => byte === right[i]);
-/** The loader computes this over the program it finds before it changes it. */
-const sum = (bytes: Uint8Array) =>
-  bytes.reduce((total, byte) => (Math.imul(total, 31) + byte) >>> 0, 0);
-
-/** Copies part of the original program, then adds new bytes after it. */
-export interface PatchRun {
-  from: number;
-  size: number;
-  added: Uint8Array;
-}
-export interface ProgramPatch {
-  oldSize: number;
-  oldSum: number;
-  newSize: number;
-  runs: PatchRun[];
-}
 
 /** What to change in the original program. Holds none of its other bytes. */
 export function patchProgram(
   program: StoredProgram,
   header: Header,
   edit: ScriptEdit,
-): ProgramPatch {
+): ScriptPatch {
   const rows = withValues(program.rows, edit);
   const before = encode(program, header),
     after = encode({ ...program, rows }, header);
@@ -303,12 +284,7 @@ export function patchProgram(
     at += chunk.length;
   });
 
-  const applied = join(
-    runs.flatMap(({ from, size, added }) => [
-      original.subarray(from, from + size),
-      added,
-    ]),
-  );
+  const applied = applyRuns(original, runs);
   const decoded = decode(applied);
   const moved = new Map(rows.map((row, i) => [row[0], decoded[i]?.[0]]));
   requireThat(

@@ -1,4 +1,6 @@
 import type { motionInfo } from "../models/animationNames.ts";
+import type { StoredBinding, StoredKey } from "./scenes/cutscene.ts";
+import type { StoredPoint } from "./scenes/cutscenePath.ts";
 export type Vertex = number[];
 export type Part = {
   original?: {
@@ -88,6 +90,26 @@ export interface ScriptEdit {
   /** The command's stored offset, the operand's index and its new number. */
   values: number[][];
 }
+/** One event of a cutscene track, without the track and place it is stored at. */
+export type CutsceneRecord = [
+  kind: number,
+  delay: number,
+  value: number,
+  a: number,
+  b: number,
+  c: number,
+];
+/** Whole lists by their number. One after the last stored list adds a list. */
+export type ChangedLists<T> = Record<string, T>;
+/** The lists of a scene script that the project replaces. */
+export interface CutsceneEdit {
+  kind: "cutscene";
+  events?: ChangedLists<CutsceneRecord[]>;
+  keys?: ChangedLists<StoredKey[]>;
+  paths?: ChangedLists<StoredPoint[]>;
+  bindings?: ChangedLists<StoredBinding>;
+  texts?: ChangedLists<string>;
+}
 export interface Transform extends Pose {
   scale: number[];
   dimensions: number[];
@@ -95,6 +117,7 @@ export interface Transform extends Pose {
 type EditFields =
   | keyof MeshEdit
   | keyof ScriptEdit
+  | keyof CutsceneEdit
   | keyof TextureEdit
   | keyof AudioEdit
   | keyof Transform
@@ -104,6 +127,7 @@ type Only<T> = T & Partial<Record<Exclude<EditFields, keyof T>, never>>;
 export type Edit =
   | Only<MeshEdit>
   | Only<ScriptEdit>
+  | Only<CutsceneEdit>
   | Only<TextureEdit>
   | Only<AudioEdit>
   | Only<Partial<Transform>>
@@ -115,6 +139,7 @@ export type Change = {
     | Draft
     | MeshEdit
     | ScriptEdit
+    | CutsceneEdit
     | TextureEdit
     | AudioEdit
     | Config
@@ -204,6 +229,22 @@ export interface Tab {
   tiles?: boolean;
   compare?: string[] | null;
   bookmark?: Partial<Tab> | null;
+  /** Whether the list beside a scene shows its cutscenes. */
+  isCutsceneListOpen?: boolean;
+  /** Where the timeline of a cutscene is, in ticks. */
+  cutsceneTime?: number;
+  cutsceneView?: "Camera" | "Outside";
+  /** The chosen row of its timeline, and the groups that are closed. */
+  timelineRow?: string | null;
+  closedGroups?: string[];
+  /** Moves speech without its subtitles and the stored mouth movement. */
+  isSpeechAlone?: boolean;
+  /** The chosen point of the chosen camera's path. */
+  cameraPoint?: number | null;
+  /** Leaves the direction of a camera alone when its path changes. */
+  isAimFixed?: boolean;
+  /** What a new direction, roll or field of view of a camera is for. */
+  valueScope?: "shot" | "camera" | "moment";
 }
 export interface Layer {
   error?: string;
@@ -305,12 +346,39 @@ export interface AudioInfo {
   loop: number[];
   keys: number[];
   gain: number[];
+  /** How far a full bend changes the pitch, in cents. */
+  bend: number;
   envelope: number[];
   bytes: number;
   offset: number;
   channels: number;
   cues: number[];
+  mouth: MouthRecord[];
+  /** Set on a sequence, up to 32767. */
+  volume?: number;
 }
+/** What a speech stream does to the mouth of who says it. */
+export type MouthRecord = [
+  /** The sample it applies at. */
+  sample: number,
+  /** An expression. 0 is the usual face, and 1 holds the last. */
+  expression: number,
+  ticks: number,
+];
+/** How the game draws it, which pictures it takes and its color. */
+export type SceneSky = [
+  mode: number,
+  selection: number,
+  red: number,
+  green: number,
+  blue: number,
+];
+export type SceneTune = [
+  sequence: number,
+  volume: number,
+  /** A bit for each channel that is off. */
+  off: number,
+];
 // Flattened catalog projection. Consumers select by kind before accessing family-specific metadata.
 export interface Asset extends AudioInfo, Transform {
   bank: number;
@@ -324,6 +392,8 @@ export interface Asset extends AudioInfo, Transform {
   space: number;
   search: string;
   review?: Review;
+  /** What a model without a name looks like. It does not say what it is. */
+  nameHint?: string;
   native: number;
   key: string;
   model: string;
@@ -351,6 +421,8 @@ export interface Asset extends AudioInfo, Transform {
   frame: number;
   family: string;
   character: string;
+  /** Where a glyph starts, right of the pen and below the top of its line. */
+  bearing: [number, number];
   bottom: boolean;
   scene: number;
   index: number;
@@ -367,8 +439,23 @@ export interface Asset extends AudioInfo, Transform {
   sprite: number;
   handler: string;
   callbacks: string[];
+  transformFlags: number;
   drawEnabled: boolean;
   collisionIncluded: boolean;
+  /** Set on a scene's characters. */
+  spawn?: SpawnFields;
+  /** How far a character is drawn above its position, before scale. */
+  modelOffsetY: number;
+  /** The animation a character starts with, by its number in scripts. */
+  startAnimation?: number;
+  /** Where that animation is in its bank 02 archive. */
+  startPair?: number;
+  /** The file with the first frame of that animation. */
+  startPose?: string;
+  /** Set on a character with a path of its own. */
+  path?: CharacterPath;
+  /** Set on a point of a scene's navigation graph. */
+  node?: NodeFields;
   spinRate: number;
   rippleRadius: number;
   tileOrbit: { rate: number; s: number; t: number };
@@ -387,14 +474,32 @@ export interface Asset extends AudioInfo, Transform {
   }[];
   texts: string[];
   selectors: number[];
+  /** How long a scene script runs and where it starts, in 1/60 s. */
+  length: number;
+  start: number;
+  /** What the scene of a script plays by itself. */
+  music?: SceneTune[];
+  /** What is behind the scene of a script. */
+  sky?: SceneSky;
+  /** The camera tracks of a scene script that the game uses. */
+  cameras: number;
   scenes: number[];
   /** The game's own name for an event program. */
   title?: string;
-  scriptRequests: number[][];
+  /** For a program. The scene is null for the one that it runs in. */
+  scriptRequests: [offset: number, slot: number, scene: number | null][];
+  /** The events that have to be complete before an event starts. */
+  needs: number[];
+  /** The events that completing an event completes as well. */
+  completes: number[];
+  /** The spawn IDs that a cutscene moves. */
+  actors: number[];
+  /** The slot of the cutscene that follows by itself. */
+  next: number | null;
   entrypoints: number[];
   /** Bytes of memory an event program keeps for its variables. */
   stateBytes: number;
-  /** Identifies the stored bytes of an event program. */
+  /** Identifies the stored bytes of an event program or scene script. */
   sum: number;
   count: number;
   file: string;
@@ -410,6 +515,121 @@ export interface SpawnedActor {
   /** What a script passes to spawn it. 0 when the game picks one. */
   id: number;
 }
+/** With what a cutscene needs to draw it. */
+export interface CastActor extends SpawnedActor {
+  /** The model that is drawn, which a player has too. Null for no body. */
+  body: number | null;
+  /** Across and up. */
+  scale: [number, number];
+  /** How far the model is above the position, before its scale. */
+  modelOffsetY: number;
+  /** The game fades this model out when it dies. Others go at once. */
+  fadesOnDeath: boolean;
+  /** The parts it wears from the start. 0 for none. */
+  attachmentSet: number;
+}
+/** An animation that a character can play in a cutscene. */
+export type Motion = [
+  pair: number,
+  /** In animation frames, of which the game plays 30 a second. */
+  duration: number,
+  /** Whether it starts again at its last frame when told to stop there. */
+  repeats: boolean,
+  /** Its file, if the clips of its model lack it. */
+  file: string | null,
+  /** The sets of parts that it adds and removes, and at which frame. */
+  parts: [frame: number, set: number, adds: boolean][],
+];
+/** A model that a character wears or holds. */
+export type AttachedPart = [
+  /** 0 is another character, 1 a still model and 2 one that moves. */
+  kind: number,
+  model: number,
+  updater: number,
+  joint: number,
+  /** The set and joint of another part that holds it. No set is 0. */
+  onSet: number,
+  onJoint: number,
+  /** The animations it lasts for. None means all. */
+  during: number[],
+];
+/** What the game changes in the face of a character model. */
+export interface FaceModel {
+  /** The joint of a jaw that commands open. */
+  jaw?: number;
+  /** The picture of each eye without an expression. */
+  eyes: [number, number];
+  /** Two more pictures that expressions change. */
+  pictures: [number, number];
+  expressions: Expression[];
+  /** By part: which of the four pictures it shows, and each one by number. */
+  slots: Record<number, [slot: number, pictures: Record<number, string>]>;
+  /** The file of its mouth shapes. */
+  shapes?: string;
+}
+export type Expression = [
+  eye1: number,
+  eye2: number,
+  shape: number,
+  ticks: number,
+  /** 0 for the usual one of the model. */
+  picture1: number,
+  picture2: number,
+  /** The set of parts it adds, or 0. */
+  parts: number,
+];
+/** The other stored fields of a character's spawn record. */
+export interface SpawnFields {
+  spawnFlags: number;
+  /** 1 keeps the loader from adding the character. */
+  inactive: number;
+  state: number;
+  /** The bank 01 model number, or 255 for none. */
+  character: number;
+  /** 256 units make one turn. */
+  heading: number;
+  /** The behavior it starts with, in its character's own table. */
+  behavior: number;
+  /** The low four bits are health. 0x80 means long falls take none. */
+  healthAndFlags: number;
+  turnStep: number;
+  drawFlags: number;
+  zoneSet: number;
+  actorFlags: number;
+  /** Units of 8. */
+  nearRange: number;
+  /** Units of 8, or 255 for no limit. */
+  sightRange: number;
+  /** What a script passes to spawn it. */
+  id: number;
+  attachmentSet: number;
+  updateRadius: number;
+  drawDistance: number;
+  keepModels: number;
+  maxLights: number;
+  unknown05: number;
+  unknown12: number;
+  unknown13: number;
+  unknown14: number;
+  unknown16: number;
+  unknown1E: number;
+}
+export interface CharacterPath {
+  /** Where its points are in the scene's bank 10 entry. */
+  offset: number;
+  /** X, Y and Z, then a number whose use depends on what reads it. */
+  points: number[][];
+}
+/** The other stored fields of a point in a navigation graph. */
+export interface NodeFields {
+  band: number;
+  id: number;
+  radius: number;
+  /** Positions in the graph, or 255 for none. */
+  neighbors: number[];
+  group: number;
+  trigger: number;
+}
 export interface NativeIndex {
   source: string;
   issues: string[];
@@ -419,9 +639,16 @@ export interface NativeIndex {
   logic: Asset[];
   scenes: NativeScene[];
   /** Spawn lists by scene. A script's actor number is a position in one. */
-  actors: SpawnedActor[][];
+  actors: CastActor[][];
   tables: Record<number, Record<number, [number, number[][]]>>;
-  attachments: Record<number, number[][]>;
+  /** By model and animation, for each character of a cutscene. */
+  motions: Record<number, Record<number, Motion>>;
+  /** By model. */
+  faces: Record<number, FaceModel>;
+  /** By set. */
+  attachments: Record<number, AttachedPart[]>;
+  /** By model: the length of each of its animations. Null if it has none. */
+  part_motions: Record<number, (number | null)[]>;
   level_faces: Record<string, number[]>;
   level_decals: Record<string, number[]>;
   pinned: Record<string, number[][]>;

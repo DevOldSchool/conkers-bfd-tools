@@ -10,16 +10,24 @@ import type {
   AudioInfo,
 } from "./types.ts";
 import { schedule } from "./audio/sequence.ts";
-import { indexDialogue } from "./audio/dialogue.ts";
+import { displayText, indexDialogue } from "./audio/dialogue.ts";
+import { cutsceneName } from "./scripts/referenceNames.ts";
 import { isDraft, draftRecord } from "./scenes/placements.ts";
 import { PackStack } from "./layers.ts";
+import { describeUse, neighborNodes, nodeUse } from "./scenes/navigation.ts";
+import { characterLabel } from "./scenes/characters.ts";
 import { motionInfo } from "../models/animationNames.ts";
 
 // Descriptive listening labels from the MIT US decomp audio sequence map.
 import sequenceNames from "./audio/sequenceNames.json" with { type: "json" };
 // Event names from the same decomp. Its source is a list in the debug build.
-import { loadBehaviors } from "./scripts/behaviorNames.ts";
+import {
+  behaviorTable,
+  loadBehaviors,
+  startingBehavior,
+} from "./scripts/behaviorNames.ts";
 import { valueNames } from "./scripts/valueNames.ts";
+import { loadCutsceneLists } from "./scenes/cutsceneEdit.ts";
 import { loadProgram } from "./scripts/eventProgram.ts";
 import eventNames from "./scripts/eventNames.json" with { type: "json" };
 export const spaces = [
@@ -27,11 +35,17 @@ export const spaces = [
   "Textures",
   "Audio",
   "Scenes",
+  "Cutscenes",
   "Scripts",
   "Mod Builder",
 ];
-export const scriptSpace = 4;
-export const builderSpace = 5;
+export const sceneSpace = 3;
+export const cutsceneSpace = 4;
+export const scriptSpace = 5;
+export const builderSpace = 6;
+/** A scene script without a camera has nothing to watch. */
+export const isCutscene = (row: Pick<Asset, "kind" | "cameras">) =>
+  row.kind === "script" && row.cameras > 0;
 const chapters: Record<string, number[]> = {
   Hungover: [41, 46],
   Windy: [0, 6, 39, 44],
@@ -229,6 +243,7 @@ export function createCatalog(
         tris: item.tris,
         parts: item.materials.length,
         clips: item.total,
+        ...(item.nameHint && { nameHint: item.nameHint }),
       },
       [item.nameHint, ...(item.aliases || [])].join(" "),
     );
@@ -376,7 +391,8 @@ export function createCatalog(
   }
   const instruments = new Map<number, AudioInfo[]>();
   for (const [i, audio] of index.audio.entries()) {
-    if (audio.keys) {
+    // Instrument 0 holds the sound effects, which no sequence plays.
+    if (audio.keys && audio.instrument) {
       if (!instruments.has(audio.instrument))
         instruments.set(audio.instrument, []);
       instruments.get(audio.instrument)!.push(audio);
@@ -413,7 +429,8 @@ export function createCatalog(
             ? "music"
             : audio.instrument
               ? "instrument"
-              : "effect"),
+              : // The game counts its sounds from one.
+                "effect sound " + (audio.slot + 1)),
     );
     if (!sequence && !stream) {
       const sample = "sample:" + audio.sample;
@@ -495,6 +512,12 @@ export function createCatalog(
       link(row.id, "model:" + model, "Model");
     }
   }
+  const nodeGroups = new Map(
+    index.scenes.map(({ kind, scene, index, node }) => [
+      `${kind}:${scene}:${index}`,
+      node?.group,
+    ]),
+  );
   for (const record of index.scenes) {
     const id = record.kind + ":" + record.scene + ":" + record.index;
     const model = record.model ? records.get("model:" + record.model) : null;
@@ -506,12 +529,22 @@ export function createCatalog(
             ? "Sprite slot"
             : record.kind === "sphere"
               ? "Look-at point"
-              : cap(record.kind))) +
+              : record.node
+                ? describeUse(nodeUse(record, (id) => nodeGroups.get(id))).label
+                : record.spawn
+                  ? characterLabel(record.spawn)
+                  : cap(record.kind))) +
       " · " +
       record.index;
     add(
       { ...record, id, space: 3, label },
-      sceneName(record.scene) + " " + (record.model || ""),
+      [
+        sceneName(record.scene),
+        record.model,
+        record.spawn && "actor " + record.index,
+      ]
+        .filter(Boolean)
+        .join(" "),
     );
     link("scene:" + record.scene, id, "Contains");
     if (record.model)
@@ -540,6 +573,13 @@ export function createCatalog(
             "Member · " + type,
           );
       }
+    for (const neighbor of neighborNodes(record))
+      link(
+        id,
+        neighbor.id,
+        "Neighbor",
+        nodeGroups.has(neighbor.id) ? "decoded" : "unresolved",
+      );
     if (record.kind === "spriteSlot") {
       const frame = textureId("sprite-" + record.sprite + "-0-RGBA16");
       if (records.has(frame)) link(id, frame, "Stored sprite choice");
@@ -586,11 +626,28 @@ export function createCatalog(
               ? "Actor behavior · Table " + native
               : "Scene " + row.scene + " · Script " + native,
       },
-      scenes.map(sceneName).join(" "),
+      [
+        ...scenes.map(sceneName),
+        ...(row.kind === "script" && row.cameras > 0
+          ? [
+              "cutscene " + native,
+              cutsceneName(row),
+              ...row.texts.map(displayText),
+            ]
+          : []),
+      ].join(" "),
     );
     if (row.kind === "script") {
       indexDialogue(records.get(id)!, records, link);
       link("scene:" + row.scene, id, "Stored script");
+      const spawned = index.actors[row.scene] ?? [];
+      for (const actor of new Set(row.actors ?? [])) {
+        const target = `character:${row.scene}:${spawned.findIndex((spawn) => spawn.id === actor)}`;
+        // The players have no record in a scene.
+        if (records.has(target)) link(id, target, `Moves character ${actor}`);
+      }
+      if (row.next != null)
+        link(id, `script:${row.scene}:${row.next}`, "Continues with");
       for (const selector of row.selectors) {
         const candidates = bySelector.get(row.scene + "-" + selector) || [];
         for (const target of candidates)
@@ -605,8 +662,10 @@ export function createCatalog(
     if (row.kind === "program")
       for (const scene of row.scenes) {
         link("scene:" + scene, id, "Declared event");
-        for (const [offset, slot] of row.scriptRequests || []) {
-          const via = "script:" + scene + ":" + slot;
+        for (const [offset, slot, other] of row.scriptRequests || []) {
+          // One that names its scene is the same call in all of the event's.
+          if (other !== null && scene !== row.scenes[0]) continue;
+          const via = "script:" + (other ?? scene) + ":" + slot;
           if (!records.has(via)) continue;
           const role =
             "Conditional script " + slot + " @ 0x" + offset.toString(16);
@@ -621,6 +680,11 @@ export function createCatalog(
           }
         }
       }
+  }
+  for (const { id, spawn } of records.values()) {
+    if (!spawn?.behavior) continue;
+    const table = "behavior:" + behaviorTable(spawn.character);
+    if (records.has(table)) link(id, table, "Behaviors");
   }
   const seen = new Set<string>();
   for (const record of records.values())
@@ -705,7 +769,8 @@ export function createCatalog(
     );
     return record;
   }
-  // IDs and hashes hold short terms by chance, so names come first.
+  // IDs and hashes hold short terms by chance, so names come first. Nodes share
+  // a few common names, so they follow the others that match as well.
   function namedFirst(matches: Asset[], terms: string[]) {
     const ranked: [Asset[], Asset[], Asset[]] = [[], [], []];
     for (const row of matches) {
@@ -718,7 +783,8 @@ export function createCatalog(
           : 2;
       ranked[rank].push(row);
     }
-    return ranked.flat();
+    const isNode = (row: Asset) => Number(row.kind === "node");
+    return ranked.flatMap((rows) => rows.sort((a, b) => isNode(a) - isNode(b)));
   }
   function search({
     query = "",
@@ -782,12 +848,26 @@ export function createCatalog(
     requireThat(read, "This catalog cannot read scripts");
     return loadProgram(row, read);
   }
+  /** Reads all that a scene script stores. */
+  async function cutscene(id: string) {
+    const row = get(id);
+    requireThat(row.kind === "script", "Expected a scene script");
+    requireThat(read, "This catalog cannot read scripts");
+    return loadCutsceneLists(row, read);
+  }
   /** Names the plain numbers of an event program. */
   async function valueNamesFor(id: string) {
     const row = get(id);
     requireThat(read, "This catalog cannot read scripts");
     const scene = { records, actors: index.actors };
     return valueNames(scene, row, await loadBehaviors(scene, row, read));
+  }
+  /** What a scene's character does first. */
+  async function startingBehaviorFor(id: string) {
+    const { spawn } = get(id);
+    requireThat(spawn, "Expected a character");
+    requireThat(read, "This catalog cannot read scripts");
+    return startingBehavior(records, spawn, read);
   }
   const catalog = {
     source: index.source,
@@ -798,6 +878,10 @@ export function createCatalog(
     pack: data.packId,
     records,
     actors: index.actors,
+    motions: index.motions ?? {},
+    faces: index.faces ?? {},
+    attachments: index.attachments ?? {},
+    partMotions: index.part_motions ?? {},
     list,
     categories,
     issues,
@@ -807,7 +891,9 @@ export function createCatalog(
     syncDrafts,
     audioSource,
     program,
+    cutscene,
     valueNames: valueNamesFor,
+    startingBehavior: startingBehaviorFor,
     instruments,
     data,
   };

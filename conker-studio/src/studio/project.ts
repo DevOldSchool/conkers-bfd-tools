@@ -8,6 +8,7 @@ import type {
   Change,
   Transaction,
   HistoryEntry,
+  CutsceneEdit,
   ScriptEdit,
 } from "./types.ts";
 import { validateMesh } from "./models/mesh.ts";
@@ -19,7 +20,9 @@ import {
 } from "./scenes/placements.ts";
 import { requireThat } from "./catalog.ts";
 import { digest, unbase64, validateTexture } from "./pack/pack.ts";
+import { checkCutsceneEdit } from "./scenes/cutsceneEdit.ts";
 import { checkScriptEdit } from "./scripts/eventProgram.ts";
+import { isScript } from "./scripts/scriptPatch.ts";
 import { overrideKeys } from "./textures/textureKeys.ts";
 const same = (left: unknown, right: unknown) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
@@ -196,6 +199,12 @@ async function checkEdit(catalog: Catalog, id: string, value: Edit | null) {
     requireThat(plain(value), "Invalid script edit", "INVALID_INPUT", id);
     return checkScriptEdit(id, await catalog.program(id), value as ScriptEdit);
   }
+  if (row.kind === "script")
+    return checkCutsceneEdit(
+      id,
+      await catalog.cutscene(id),
+      value as CutsceneEdit,
+    );
   if (row.kind === "texture") {
     checkKeys(value, [
       "hash",
@@ -459,12 +468,12 @@ export class Session {
           config.inputs = config.inputs.filter((input) => input !== target);
       } else {
         if (!isDraft(target) && !edits[target]) {
-          const { kind } = this.catalog.get(target);
-          if (kind === "program") configs[scriptProfile] ??= profile("nrm");
+          const row = this.catalog.get(target);
+          if (isScript(row)) configs[scriptProfile] ??= profile("nrm");
           const config =
-            kind === "texture"
+            row.kind === "texture"
               ? configs.Release
-              : kind === "program" && configs[scriptProfile].target === "nrm"
+              : isScript(row) && configs[scriptProfile].target === "nrm"
                 ? configs[scriptProfile]
                 : null;
           if (config && !config.inputs.includes(target))

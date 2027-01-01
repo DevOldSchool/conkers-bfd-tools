@@ -6,7 +6,10 @@ import { readViewerBytes } from "../desktopViewer.ts";
 
 let audio: AudioContext;
 export const getAudioContext = () => (audio ??= new AudioContext());
-function makeBuffer(channels: (Int16Array | Float32Array)[], rate: number) {
+export function makeBuffer(
+  channels: (Int16Array | Float32Array)[],
+  rate: number,
+) {
   const buffer = getAudioContext().createBuffer(
     channels.length,
     channels[0].length,

@@ -1,0 +1,347 @@
+$row: 24px;
+
+.timeline-tracks {
+  flex: 0 1 auto;
+  min-height: 6 * $row;
+  overflow: auto;
+  scrollbar-width: thin;
+  container-type: inline-size;
+}
+
+.timeline-content {
+  --names: clamp(96px, 24cqw, 210px);
+
+  position: relative;
+  // The names stay, and only what is after them grows.
+  width: calc(var(--names) + (100cqw - var(--names)) * var(--zoom));
+}
+
+.timeline-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.timeline-row {
+  display: flex;
+  height: $row;
+
+  &.chosen {
+    background: var(--accentSoft);
+  }
+
+  // Finds the marks that belong to a name far to their left.
+  &:not(.chosen):hover {
+    background: var(--hover);
+  }
+}
+
+.timeline-name {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: var(--names);
+  height: 100%;
+  min-height: 0;
+  padding: 0 8px 0 24px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--second);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+
+  > span:not(.studio-icon, .timeline-edited) {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  // It gets what the name leaves.
+  small {
+    flex: 0 100 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+  }
+
+  span:not(.timeline-edited) + small {
+    margin-left: auto;
+  }
+
+  .timeline-number {
+    flex-shrink: 0;
+  }
+
+  // In a narrow window, the name matters more than its number, unless only the
+  // number tells it from another.
+  @container (max-width: 560px) {
+    span:not(.timeline-edited) + small:not(.timeline-number),
+    .timeline-number + small {
+      display: none;
+    }
+  }
+
+  .timeline-row:hover > & {
+    background: var(--hover);
+  }
+
+  .timeline-row.chosen > & {
+    background: var(--accentSoft);
+    color: var(--accent);
+    box-shadow: inset 3px 0 var(--accent);
+  }
+}
+
+// Rows that come into view stop below the time and the shots.
+.timeline-name[data-row] {
+  scroll-margin-top: 2 * $row + 1px;
+}
+
+.timeline-head .timeline-name {
+  padding-left: 24px;
+}
+
+.timeline-group .timeline-name {
+  padding-left: 4px;
+  color: var(--ink);
+  font-weight: 550;
+
+  &[aria-expanded="false"] .studio-icon {
+    transform: rotate(-90deg);
+  }
+}
+
+// It has the room before the name, so that they line up.
+.timeline-edited {
+  position: absolute;
+  left: 7px;
+  flex: none;
+  color: var(--accent);
+
+  .studio-icon svg {
+    display: block;
+    width: 12px;
+    height: 12px;
+  }
+
+  .timeline-group & {
+    position: static;
+  }
+}
+
+.timeline-lane {
+  position: relative;
+  flex: 1;
+  margin: 0 10px;
+  // A drag would select the text around it.
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.timeline-ruler input[type="range"] {
+  // The handle stops half its width before each end of the slider.
+  position: absolute;
+  inset: 0 -8px;
+  display: block;
+  width: calc(100% + 16px);
+  height: 100%;
+  margin: 0;
+  background: none;
+  cursor: ew-resize;
+  // It is always in view, but the browser scrolls the rows a little for it.
+  scroll-margin: -8px;
+
+  &::-webkit-slider-runnable-track {
+    height: 4px;
+    background: none;
+  }
+
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 12px;
+    margin-top: 6px;
+    border: 0;
+    border-radius: 3px 3px 8px 8px;
+    background: var(--accent);
+  }
+
+  &::-moz-range-track {
+    background: none;
+  }
+
+  &::-moz-range-thumb {
+    width: 16px;
+    height: 12px;
+    border: 0;
+    border-radius: 3px 3px 8px 8px;
+    background: var(--accent);
+  }
+}
+
+.timeline-tick {
+  position: absolute;
+  height: 100%;
+  padding-left: 4px;
+  border-left: 1px solid var(--line2);
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.timeline-shot {
+  position: absolute;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  border: 1px solid var(--panel);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--second);
+  font-size: 11px;
+  text-align: center;
+
+  // A cut-off number would name another shot.
+  @container (max-width: 17px) {
+    span {
+      display: none;
+    }
+  }
+
+  &:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  &[aria-current="true"] {
+    background: var(--accentSoft);
+    color: var(--accent);
+  }
+
+  // The cut it starts with has moved. The number can have no room beside it.
+  &.edited::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto auto 5px;
+    border: 4px solid transparent;
+    border-top-color: var(--accent);
+  }
+}
+
+.timeline-cut {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 100%;
+  margin-left: -4.5px;
+  cursor: ew-resize;
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 3px 3px;
+    border-radius: 2px;
+    background: var(--second);
+  }
+
+  &:hover::after,
+  &:active::after {
+    inset: 0 3px;
+    background: var(--accent);
+  }
+}
+
+.timeline-bar {
+  position: absolute;
+  inset-block: 3px;
+  min-width: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--lift);
+
+  .chosen > .timeline-lane > & {
+    border-color: var(--accent);
+  }
+
+  &.movable {
+    cursor: grab;
+    touch-action: none;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+}
+
+.timeline-mark {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 15px;
+  min-height: 0;
+  margin: -7.5px 0 0 -4.5px;
+  padding: 0;
+  border: 2px solid var(--panel);
+  border-radius: 4px;
+  background: var(--accent);
+
+  // Between two events it is a value that changes evenly, not an action.
+  &.key {
+    height: 9px;
+    margin-top: -4.5px;
+    border-width: 1px;
+    border-radius: 1px;
+    background: var(--second);
+    rotate: 45deg;
+  }
+
+  &.missing {
+    border: 2px solid var(--edge);
+    background: var(--panel);
+  }
+
+  &.movable {
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  &:hover {
+    z-index: 1;
+    scale: 1.3;
+  }
+}
+
+.timeline-playhead {
+  position: absolute;
+  inset: 0 10px 0 calc(var(--names) + 10px);
+  z-index: 1;
+  pointer-events: none;
+
+  > div {
+    position: absolute;
+    inset-block: 0;
+    width: 1px;
+    background: var(--accent);
+  }
+}

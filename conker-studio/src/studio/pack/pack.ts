@@ -3,6 +3,7 @@ import { decode, encode, convertIndexedToRgb } from "fast-png";
 import { Unzlib, unzlibSync, zipSync, unzipSync, strToU8 } from "fflate";
 import { requireThat } from "../catalog.ts";
 import { overrideKeys } from "../textures/textureKeys.ts";
+import { isScript, isScriptEdit } from "../scripts/scriptPatch.ts";
 import { buildScriptMod } from "./scriptMod.ts";
 
 type Texture = Pick<Asset, "kind" | "hashes" | "label" | "w" | "h">;
@@ -296,14 +297,14 @@ export function plan(catalog: Catalog, project: Project, name: string) {
       continue;
     }
     if (isScripts) {
-      if (row.kind === "program" && value.kind === "script")
-        files.push({ id, path: id.replace(":", "-"), sha256: "" });
+      if (isScript(row) && isScriptEdit(value))
+        files.push({ id, path: id.replaceAll(":", "-"), sha256: "" });
       else errors.push(`Script mods cannot hold ${id}. Use an RT64 pack.`);
       continue;
     }
     if (row.kind !== "texture" || !value.png) {
       errors.push(
-        value.kind === "script"
+        isScriptEdit(value)
           ? `Texture packs cannot hold ${id}. Use a script mod.`
           : "No RT64 loader for " + id,
       );

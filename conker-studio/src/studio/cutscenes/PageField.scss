@@ -1,0 +1,16 @@
+.page-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+
+  textarea {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: var(--raised);
+    resize: vertical;
+  }
+}

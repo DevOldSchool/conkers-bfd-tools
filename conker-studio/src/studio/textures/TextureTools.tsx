@@ -314,7 +314,7 @@ export function TextureTools() {
                   </AssetLink>
                   {instances.length ? (
                     <details>
-                      <summary>{instances.length} placements</summary>
+                      <summary>{instances.length} in scenes</summary>
                       <ExpandableList
                         rows={instances}
                         render={(edge, i) => (

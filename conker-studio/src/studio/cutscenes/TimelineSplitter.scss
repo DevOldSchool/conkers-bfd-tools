@@ -1,0 +1,33 @@
+.timeline-splitter {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  height: 1px;
+  background: var(--line);
+  cursor: row-resize;
+  touch-action: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  // Says that the edge can move.
+  &::after {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--edge);
+  }
+
+  &:hover::before,
+  &:focus-visible::before {
+    inset: -1px 0;
+    background: var(--accent);
+  }
+}

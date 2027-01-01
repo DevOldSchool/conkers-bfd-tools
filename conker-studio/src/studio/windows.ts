@@ -2,6 +2,7 @@ import type { Layer, Project, Change } from "./types.ts";
 // Independent cameras and playback state. The main window alone owns project
 // history, validation and persistence. A secondary never saves a stale copy.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { cutsceneSpace, sceneSpace } from "./catalog.ts";
 import { setupAgents, viewAction } from "./agents.ts";
 import { Session } from "./project.ts";
 import type {
@@ -143,7 +144,15 @@ export async function connectViews(studio: StudioController) {
         : null;
       if (message.undo) studio.session!.undo.push({ label: message.undo });
       if (message.redo) studio.session!.redo.push({ label: message.redo });
-      if (changed) studio.tabs[3].forEach((tab) => (tab.edit = false));
+      if (changed)
+        for (const tab of [
+          ...studio.tabs[sceneSpace],
+          ...studio.tabs[cutsceneSpace],
+        ]) {
+          tab.edit = false;
+          if (!message.project && tab.surface === "Project")
+            tab.surface = "Original";
+        }
       studio.refreshProjectViews();
       studio.projectLayer =
         !!studio.pictures.size ||
@@ -182,9 +191,11 @@ export async function connectViews(studio: StudioController) {
     }
     if (message.type === "navigate") {
       await studio.navigate({
+        space: message.space,
         id: message.id,
         time: message.time,
         part: message.part,
+        timeline: message.timeline,
       });
       return;
     }
@@ -240,8 +251,8 @@ export async function connectViews(studio: StudioController) {
         30000,
         "No reply. Check the main window before retrying.",
       ).then(() => true);
-    studio.mainNavigate = ({ id, time, part }) =>
-      post("main", { type: "navigate", id, time, part });
+    studio.mainNavigate = ({ space, id, time, part, timeline }) =>
+      post("main", { type: "navigate", space, id, time, part, timeline });
     studio.claimAudio = () => post("main", { type: "play" }).catch(studio.fail);
     await post("main", { type: "join" });
   } else {
@@ -250,7 +261,8 @@ export async function connectViews(studio: StudioController) {
       const reply = await request(
         query.window,
         (token) => ({ type: "remote", token, query }),
-        10000,
+        // A capture waits for its cutscene to load.
+        query.action === "capture" ? 20000 : 10000,
         "View disconnected",
       );
       return reply.value!;

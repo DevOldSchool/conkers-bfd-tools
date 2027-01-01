@@ -1,6 +1,11 @@
 import type { Change, Project } from "../types.ts";
 import { invoke } from "@tauri-apps/api/core";
-import { builderSpace, requireThat } from "../catalog.ts";
+import {
+  builderSpace,
+  cutsceneSpace,
+  requireThat,
+  sceneSpace,
+} from "../catalog.ts";
 import {
   Session,
   createProject,
@@ -215,10 +220,13 @@ export function createProjectLifecycle(studio: StudioController) {
       studio.disk = null;
       studio.readOnly = false;
       studio.refreshProjectViews();
-      studio.tabs[3].forEach((tab) => {
+      for (const tab of [
+        ...studio.tabs[sceneSpace],
+        ...studio.tabs[cutsceneSpace],
+      ]) {
         tab.edit = false;
         tab.surface = "Original";
-      });
+      }
       studio.tabs[1].forEach((tab) => (tab.layer = "Compare"));
       studio.publish?.();
       studio.open(null);

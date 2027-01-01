@@ -6,7 +6,9 @@ import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import type { Asset, Edit, Change } from "../types.ts";
 import { scriptProfile } from "../project.ts";
+import { isScript, isScriptEdit } from "../scripts/scriptPatch.ts";
 import { ProjectReviews } from "./ProjectReviews.tsx";
+import { CutsceneEdits } from "./CutsceneEdits.tsx";
 import { ScriptEdits } from "./ScriptEdits.tsx";
 
 function History() {
@@ -29,8 +31,9 @@ export function Changes() {
       ...Object.keys(session.saved.edits),
     ]),
   ];
-  function describeEdit(edit: Edit | undefined, isScript: boolean) {
-    if (!edit && isScript) return "Original script";
+  function describeEdit(edit: Edit | undefined, isScriptRow: boolean) {
+    if (!edit && isScriptRow) return "Original script";
+    if (edit?.kind === "cutscene") return "Changed cutscene";
     if (edit?.kind === "script")
       return (
         edit.values.length +
@@ -74,7 +77,7 @@ export function Changes() {
           w: 0,
           h: 0,
         };
-        const isScript = row.kind === "program",
+        const isScriptRow = isScript(row),
           uses = studio.catalog.refs(id).incoming.length;
         const configs = Object.keys(project.configs).filter((name) =>
           project.configs[name].inputs.includes(id),
@@ -84,9 +87,10 @@ export function Changes() {
         );
         const undoRemoval: Change[] = [{ target: id, value: before || null }];
         // Restore the saved membership without reverting other configuration edits.
-        const usual =
-          before?.kind === "script" ? scriptProfile : ("Release" as const);
-        if (!now && (before?.png || before?.kind === "script")) {
+        const usual = isScriptEdit(before)
+          ? scriptProfile
+          : ("Release" as const);
+        if (!now && (before?.png || isScriptEdit(before))) {
           for (const [name, config] of Object.entries(project.configs)) {
             const included = wasIn.includes(name),
               contains = config.inputs.includes(id);
@@ -117,31 +121,36 @@ export function Changes() {
                     ? studio.catalog.audioSource(id)?.frames + " frames"
                     : row.kind === "program"
                       ? "Event script"
-                      : row.kind === "texture"
-                        ? row.w + " × " + row.h
-                        : describeTransform(
-                            Object.fromEntries(
-                              Object.entries(row).filter(([key]) =>
-                                Object.hasOwn(now || before, key),
+                      : row.kind === "script"
+                        ? "Scene script"
+                        : row.kind === "texture"
+                          ? row.w + " × " + row.h
+                          : describeTransform(
+                              Object.fromEntries(
+                                Object.entries(row).filter(([key]) =>
+                                  Object.hasOwn(now || before, key),
+                                ),
                               ),
-                            ),
-                          )}
+                            )}
             </PropertyRow>
             <PropertyRow label="Saved">
-              {describeEdit(before, isScript)}
+              {describeEdit(before, isScriptRow)}
             </PropertyRow>
             <PropertyRow label="Current">
-              {describeEdit(now, isScript)}
+              {describeEdit(now, isScriptRow)}
             </PropertyRow>
-            {now?.kind === "script" && isScript && (
+            {now?.kind === "script" && (
               <ScriptEdits row={row as Asset} edit={now} />
+            )}
+            {now?.kind === "cutscene" && (
+              <CutsceneEdits row={row as Asset} edit={now} />
             )}
             <small>
               {uses} {uses === 1 ? "record uses" : "records use"} this
             </small>
             {now && configs.length > 0 && (
               <p className="warning-message">
-                {isScript
+                {isScriptRow
                   ? "Restoring the original also removes it from the build configuration "
                   : "Removing this override also removes it from "}
                 {configs.join(", ")}.
@@ -173,7 +182,7 @@ export function Changes() {
                     ])
                   }
                 >
-                  {isScript ? "Restore original script" : "Remove override"}
+                  {isScriptRow ? "Restore original script" : "Remove override"}
                 </Button>
               )}
             </div>

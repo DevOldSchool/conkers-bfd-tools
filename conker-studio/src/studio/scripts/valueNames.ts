@@ -32,8 +32,6 @@ export interface ValueNames {
   behaviorOwners: (original: number, actors?: ActorSource[]) => string[];
 }
 
-/** 1507A5A4 gives an actor without these its default behavior. */
-export const DEFAULT_BEHAVIORS = [1, 250];
 const NO_BEHAVIOR = 0;
 /** The names of a form that means the same everywhere. */
 const fixedNames = (form?: ArgumentForm): Record<number, string> | undefined =>
@@ -51,6 +49,17 @@ export const isNamedForm = (form?: ArgumentForm) =>
   isBehavior(form) ||
   form === "attachment" ||
   form === "character";
+
+/** The only set that adds another actor, character 48, instead of props. */
+const CHILD_ACTOR_SET = 2,
+  CHILD_ACTOR = 48;
+/** The records of the parts in an attachment set. */
+export const attachmentModels = (set: number) =>
+  set === CHILD_ACTOR_SET
+    ? ["model:" + characterModel(CHILD_ACTOR)]
+    : (props[set] ?? []).map(
+        (entry) => `model:09-${String(entry).padStart(4, "0")}-00`,
+      );
 
 export function valueNames(
   catalog: Pick<Catalog, "records" | "actors">,
@@ -83,9 +92,7 @@ export function valueNames(
     return having.length ? having : known;
   }
   function attachment(value: number): NamedValue | undefined {
-    const models = (props[value] ?? []).map(
-      (entry) => `model:09-${String(entry).padStart(4, "0")}-00`,
-    );
+    const models = attachmentModels(value);
     const text = models
       .map((id) => recordTitle(records, id))
       // An unnamed model's title is only its number.

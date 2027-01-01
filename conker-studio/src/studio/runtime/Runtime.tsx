@@ -16,7 +16,7 @@ import {
   chooseRuntime,
   resolvePick,
   runtimeProblem,
-  opensEvent,
+  opensDirectly,
   startTest,
   stopTest,
   testScenes,
@@ -173,8 +173,8 @@ export function Runtime() {
           </>
         )}
         <PropertyRow label="Select scene">
-          {active && studio.testScript && opensEvent(studio.testScript)
-            ? "Opens the script's event"
+          {active && studio.testScript && opensDirectly(studio.testScript)
+            ? "Opens the script"
             : "No direct scene control"}
         </PropertyRow>
         <PropertyRow label="Live reload">Restart required</PropertyRow>

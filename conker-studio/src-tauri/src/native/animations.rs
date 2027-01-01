@@ -71,6 +71,66 @@ struct Channel {
     delta: Vec<Point>,
 }
 pub fn clip(data: &[u8], clip: &Clip, joints: &[Joint], dir: &Output, name: &str) -> Result<()> {
+    dir.write(name, tracks(data, clip, joints, true)?)
+}
+/// How a pair plays, from its descriptor (animation_start, 1505E130).
+#[derive(Debug, PartialEq)]
+pub(super) struct Playback {
+    /// In animation frames, of which the game plays 30 a second.
+    pub(super) duration: usize,
+    /// It starts again at its last frame, even when told to stop there.
+    pub(super) repeats: bool,
+    /// Its root moves forward. The game reports that and draws it in place.
+    pub(super) travels: bool,
+}
+/// Whether an archive has a pair, and something in it.
+pub(super) fn has_clip(data: &[u8], pair: usize) -> bool {
+    !data.is_empty() && pair * 16 < u32be(data, 0) && !segment(data, pair * 2).is_empty()
+}
+pub(super) fn playback(data: &[u8], pair: usize) -> Playback {
+    let descriptor = segment(data, pair * 2);
+    let flags = descriptor[7];
+    Playback {
+        duration: descriptor[3].into(),
+        repeats: flags & 0x20 != 0 && descriptor.get(11).is_some_and(|&end| end != 0),
+        travels: flags & 0x40 != 0 && flags & 15 != 0,
+    }
+}
+/// A whole pair as the game draws it, for clips the model cache does not hold.
+pub(super) fn in_place(
+    data: &[u8],
+    pair: usize,
+    duration: usize,
+    joints: &[Joint],
+) -> Result<Vec<u8>> {
+    let descriptor = segment(data, pair * 2);
+    let step = usize::from(descriptor[8]) + 1;
+    let whole = Clip {
+        pair,
+        frames: if descriptor[5] == 0 {
+            1
+        } else {
+            duration.saturating_sub(1).div_ceil(step) + 1
+        },
+        step,
+        duration: Some(duration),
+        name: String::new(),
+    };
+    tracks(data, &whole, joints, false)
+}
+/// The first frame of a pair, as a clip that never moves.
+pub(super) fn pose(data: &[u8], pair: usize, joints: &[Joint]) -> Result<Vec<u8>> {
+    let first = Clip {
+        pair,
+        frames: 1,
+        step: 1,
+        duration: None,
+        name: String::new(),
+    };
+    tracks(data, &first, joints, false)
+}
+/// `travel` keeps the distance a moving root covers, which models are viewed with.
+fn tracks(data: &[u8], clip: &Clip, joints: &[Joint], travel: bool) -> Result<Vec<u8>> {
     let mut descriptor = segment(data, clip.pair * 2).to_vec();
     descriptor.extend([0; 15]);
     let stream = segment(data, clip.pair * 2 + 1);
@@ -100,10 +160,15 @@ pub fn clip(data: &[u8], clip: &Clip, joints: &[Joint], dir: &Output, name: &str
         .collect::<Vec<_>>();
     let mut tracks: Vec<Channel> = (0..channel_count).map(|_| Channel::default()).collect();
     let mut roots = vec![];
-    for frame in stream
-        .chunks_exact(descriptor[5] as usize)
-        .take(clip.frames)
-    {
+    let still_root = !travel && descriptor[7] & 0x40 != 0 && descriptor[7] & 15 != 0;
+    let stride = descriptor[5] as usize;
+    // A still pose has no frames, because its descriptor holds all of it.
+    let frames = if stride == 0 {
+        vec![&stream[..0]]
+    } else {
+        stream.chunks_exact(stride).take(clip.frames).collect()
+    };
+    for frame in frames {
         let mut bit = 0;
         for (index, present) in mask.iter().enumerate() {
             if *present {
@@ -121,7 +186,13 @@ pub fn clip(data: &[u8], clip: &Clip, joints: &[Joint], dir: &Output, name: &str
         };
         let widths = [descriptor[6] >> 4, descriptor[6], descriptor[7]];
         roots.push(std::array::from_fn::<_, 3, _>(|axis| {
-            descriptor[axis * 2] as i8 as f64 * 4. + read(widths[axis] as usize) as f64 / 1024.
+            let moved =
+                descriptor[axis * 2] as i8 as f64 * 4. + read(widths[axis] as usize) as f64 / 1024.;
+            if axis == 2 && still_root {
+                0.
+            } else {
+                moved
+            }
         }));
         for (track, axes) in tracks.iter_mut().zip(&channels) {
             let mut scales = [1.; 3];
@@ -214,5 +285,64 @@ pub fn clip(data: &[u8], clip: &Clip, joints: &[Joint], dir: &Output, name: &str
             result.push((index, "translation", &times, Values::Translation(values)))
         }
     }
-    dir.json(name, result)
+    Ok(serde_json::to_vec(&result)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    /// One pair with a root and one joint, which turns about X.
+    fn archive(descriptor: &[u8], stream: &[u8]) -> Vec<u8> {
+        let mut data = vec![];
+        for (start, size) in [
+            (16, descriptor.len()),
+            (16 + descriptor.len(), stream.len()),
+        ] {
+            data.extend((start as u32).to_be_bytes());
+            data.extend((size as u32).to_be_bytes());
+        }
+        data.extend(descriptor);
+        data.extend(stream);
+        data
+    }
+
+    fn joint() -> Joint {
+        Joint {
+            parent: -1,
+            local: [1., 2., 3.],
+            global: [1., 2., 3.],
+            channel: 0,
+        }
+    }
+
+    #[test]
+    fn reads_a_still_pose_from_its_descriptor() -> Result<()> {
+        let still = [0, 2, 1, 11, 0, 0, 0, 0, 3, 0, 0x40, 0, 0, 0, 0, 0];
+        let tracks: Value = serde_json::from_slice(&pose(&archive(&still, &[]), 0, &[joint()])?)?;
+        let turn = (std::f64::consts::PI / 4.).sin() as f32;
+        assert_eq!(tracks[0][1], "rotation");
+        assert_eq!(tracks[0][3][0][0].as_f64().unwrap() as f32, turn);
+        assert_eq!(
+            tracks[1],
+            json!([0, "translation", [0.0], [[1.0, 6.0, 3.0]]])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pose_is_the_first_stored_frame() -> Result<()> {
+        // Eight bits for the turn about X in each of two frames.
+        let moving = [0, 2, 0, 11, 0, 1, 0, 0, 3, 0, 0, 8, 0, 0, 0, 0];
+        let read = |stream| -> Result<Value> {
+            let bytes = pose(&archive(&moving, stream), 0, &[joint()])?;
+            Ok(serde_json::from_slice(&bytes)?)
+        };
+        let first = read(&[128, 7])?;
+        assert_eq!(first[0][3].as_array().unwrap().len(), 1);
+        assert_eq!(first, read(&[128, 200])?);
+        assert_ne!(first, read(&[7, 128])?);
+        Ok(())
+    }
 }

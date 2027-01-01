@@ -110,7 +110,7 @@ impl Pictures {
                 .collect();
             ensure!(data.len() == width * height, "Invalid font RLE");
             let image = format!("glyph-{code}.png");
-            images.push(json!({"image":image,"native":code,"family":"font","format":"RLE4","w":width,"h":height}));
+            images.push(json!({"image":image,"native":code,"family":"font","format":"RLE4","w":width,"h":height,"bearing":[rom[end + 2], rom[end + 3]]}));
             self.0.insert(
                 image,
                 Picture {
@@ -128,6 +128,20 @@ impl Pictures {
             end = next;
         }
         Ok(images)
+    }
+
+    /// Whether a picture has this format, width, height, start and palette.
+    pub(super) fn reads(&self, key: &str, format: &str, layout: [usize; 4]) -> bool {
+        self.0.get(key).is_some_and(|picture| {
+            let Picture {
+                width,
+                height,
+                offset,
+                palette,
+                ..
+            } = *picture;
+            picture.format == format && [width, height, offset, palette] == layout
+        })
     }
 
     pub(super) fn png(&self, key: &str) -> Option<Result<Vec<u8>>> {
