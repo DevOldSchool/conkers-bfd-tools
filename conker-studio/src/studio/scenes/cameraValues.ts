@@ -13,7 +13,7 @@ import {
   type CutsceneTrack,
   type StoredKey,
 } from "./cutscene.ts";
-import { cutsceneOf, isTurnedByKeys, knownAim } from "./cutsceneCameras.ts";
+import { cutsceneOf, isTurnedByKeys, ownAim } from "./cutsceneCameras.ts";
 import {
   cutsceneEditOf,
   withCutsceneEdit,
@@ -135,7 +135,7 @@ const aimedKeys = (
   name: CameraValue,
 ) =>
   isDirection(name) && lists.bindings[track]?.[1] === lookMode.angles
-    ? keysOf(knownAim(stored, lists, track), cameraValues[name])
+    ? keysOf(ownAim(stored, lists, track), cameraValues[name])
     : romKeys(stored, track, name);
 /**
  * The keys to go back to. An edit does not say whether the camera turned with

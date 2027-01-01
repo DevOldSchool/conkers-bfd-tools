@@ -303,32 +303,6 @@ export function ownAim(
     ? own
     : aimedAlong(stored, track, path, shotsOf(cutsceneOf(lists), track));
 }
-/**
- * The same, but for the shots of the ROM where the keys are still for those, as
- * in projects from before cuts changed the aim.
- */
-export function knownAim(
-  stored: CutsceneLists,
-  lists: CutsceneLists,
-  track: number,
-) {
-  const aim = ownAim(stored, lists, track),
-    own = stored.keys[track] ?? [],
-    keys = lists.keys[track] ?? [];
-  if (
-    aim === own ||
-    turns.every((id) => isSame(keysOf(keys, id), keysOf(aim, id)))
-  )
-    return aim;
-  const earlier = aimedAlong(stored, track, lists.paths[track]);
-  return turns.reduce(
-    (list, id) =>
-      isSame(keysOf(keys, id), keysOf(earlier, id))
-        ? withKeys(list, id, keysOf(earlier, id), own)
-        : list,
-    aim,
-  );
-}
 /** Keys for new shots. What turned with a path still does, all through them. */
 export function keysForShots(
   stored: CutsceneLists,
@@ -344,7 +318,7 @@ export function keysForShots(
     )
       return list;
     const own = stored.keys[track] ?? [],
-      old = knownAim(stored, before, track),
+      old = ownAim(stored, before, track),
       now = ownAim(stored, after, track),
       isLike = (keys: StoredKey[]) => (id: number) =>
         isSame(keysOf(list, id), keysOf(keys, id)),
@@ -391,7 +365,7 @@ export function movePoint(
     // A direction that something else set is the one to keep.
     const isOwn =
         stored.paths[track]?.length === path.length &&
-        hasDirection(keys, knownAim(stored, lists, track), all),
+        hasDirection(keys, ownAim(stored, lists, track), all),
       isBack =
         isSame(moved, stored.paths[track]) && hasDirection(keys, own, all);
     const next =

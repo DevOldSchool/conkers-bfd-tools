@@ -314,6 +314,10 @@ await refuse(list([0, 5, 95, 0, 0, 0]), /time record with a delay/);
 await refuse(list([9, 0, 1, -128, 0, 0]), /There are two/);
 await refuse(list([5, 0, 0x6f, 2, 1, 0]), /There are two/);
 await refuse(list([17, 0, -1, 0, 0, 0]), /look event/);
+await refuse(
+  list(...Array(101).fill([8, 0, 1, 8, 0, 1])),
+  /music more than 100/,
+);
 await refuse({ bindings: { 0: [1, 1, 2, 0] } }, /looks at track 2/);
 await refuse({ keys: { 0: [[0, 7, -9999.0002, 0]] } }, /cannot hold -9999/);
 await refuse(list([17, 0, 16, 1, 0, 0]), /look event/);

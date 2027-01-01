@@ -21,9 +21,11 @@ import {
   type CutsceneLists,
 } from "../src/studio/scenes/cutsceneEdit.ts";
 import {
+  addCut,
   cutAt,
   cutsceneTimes,
   moveCut,
+  removeCut,
 } from "../src/studio/scenes/cutsceneTimes.ts";
 import type { Asset, CutsceneEdit } from "../src/studio/types.ts";
 
@@ -274,14 +276,56 @@ assert.equal(timeAtPoint(cutscene, { track: following, point: 0 }, 75), 75);
   assert(pitches.some(([time, , value]) => time > 40 && value < -1));
   assert.equal(moveTo(moveTo(back(kept), 90, 30), 30, 30), null);
   assert.equal(moveTo(moveBoth(false), 30, 90)!.keys, undefined);
-  // Keys that are still for the shots of the ROM count as turned with the path.
-  const earlier: CutsceneEdit = {
-    ...moveTo(null, 30, 90)!,
-    paths: kept.paths,
-    keys: moveBoth(true).keys,
-  };
-  assert.equal(back(earlier)!.keys, undefined);
-  assert.deepEqual(moveTo(moveTo(earlier, 90, 80), 80, 90), kept);
+}
+
+// A camera that was left as it is stays so when it gets a cut, also where one of
+// its angles would have to change only a little.
+{
+  const angles = (y: number, p: number): CutsceneLists["keys"][number] => [
+      [0, progress, 0, 1],
+      [0, yaw, y, 1],
+      [0, pitch, p, 1],
+      [300, progress, 100, 1],
+    ],
+    lists: CutsceneLists = {
+      bindings: [
+        [trackKind.camera, lookMode.angles, 0, 0],
+        [trackKind.camera, lookMode.angles, 0, 0],
+        [trackKind.actor, 7, 0, 0],
+      ],
+      paths: [
+        stored.paths[turned],
+        [
+          [0, 0, 500, 1],
+          [500, 50, 500, 1],
+        ],
+        [[0, -50, -400, 0]],
+      ],
+      keys: [angles(1, 3), angles(1, 0), [[300, progress, 0, 1]]],
+      events: [
+        [
+          [0, 0, 0, 0, 0, 0],
+          [-1, 0, 300, 0, 0, 0],
+          [-2, 0, 300, 0, 0, 0],
+          [-3, 0, 0, 0, 0, 0],
+          [eventKind.cut, 100, 0, 0, 0, 0],
+          [eventKind.cut, 100, 1, 0, 0, 0],
+          [eventKind.cut, 0, 0, 0, 0, 0],
+        ],
+      ],
+      texts: [],
+    },
+    cut = removeCut(lists, undefined, cutsceneTimes(lists).cuts[1])!,
+    other = movePoint(lists, cut, { track: 1, point: 1 }, [383, 76, 120], true),
+    moved = movePoint(
+      lists,
+      other!,
+      { track: 0, point: 1 },
+      [571, 4, -129],
+      false,
+    )!;
+  assert.equal(moved.keys?.[0], undefined);
+  assert.equal(addCut(lists, moved, 277, 0)!.keys?.[0], undefined);
 }
 
 assert.equal(placeProblem(-16000), null);

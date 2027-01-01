@@ -261,9 +261,12 @@ export function matchAnimations(
   // One of the ROM never passes another, so most are found by their order.
   const known = own.filter((event) => isStart(event) && !isNewStart(event)),
     firsts = originals.map(({ start }) => start);
-  // What the ROM starts at the end moves with it, also past others.
-  for (const one of firsts.filter(({ time }) => time === storedEnd)) {
-    const event = known.find(
+  // What the ROM starts at the end moves with it, also past others. It is the
+  // last on its tick, because no character has one there and one after the end.
+  for (const one of firsts
+    .filter(({ time }) => time === storedEnd)
+    .toReversed()) {
+    const event = known.findLast(
       (event) =>
         event.time === one.at(end) &&
         !event.stored &&
@@ -296,17 +299,13 @@ export function matchAnimations(
     const { time } = starts[i],
       next = starts[i + 1]?.time ?? LAST_TICK;
     for (const one of ends) {
-      const places = [
-          Math.min(time + one.time - start.time, next),
-          // An older project leaves it there if the cutscene is shorter.
-          one.time,
-        ],
+      const place = Math.min(time + one.time - start.time, next),
         mark = own.find(
           (event) =>
             !isStart(event) &&
             !event.stored &&
             content(event) === content(one) &&
-            places.includes(event.time),
+            event.time === place,
         );
       if (!mark) continue;
       match(mark, one);

@@ -790,8 +790,8 @@ try {
         .then((sound) => sound.jsonValue());
   const spoken = (await hears(speechFrames))!;
   assert(spoken.offset >= 1 && spoken.offset < 1.3);
-  // Its music lasts as long as it does, and a second more to fade.
-  const music = (await hears((1760 / 60) * 22050))!;
+  // Its music is over at 1662 of 1700, and has a second more to fade.
+  const music = (await hears(Math.ceil((1723 / 60) * 22050)))!;
   assert(music.offset >= 2 && music.offset < 2.4, `Music ${music.offset}`);
   await page.waitForTimeout(400);
   await timeline.getByRole("button", { name: "Pause" }).click();

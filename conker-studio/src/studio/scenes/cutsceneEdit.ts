@@ -21,6 +21,7 @@ import {
   type StoredKey,
 } from "./cutscene.ts";
 import type { StoredPoint } from "./cutscenePath.ts";
+import { startsTune } from "./cutsceneMusic.ts";
 import { PAGE_END } from "./cutsceneSubtitles.ts";
 import { captionProblem, textProblem } from "./subtitleText.ts";
 
@@ -42,6 +43,8 @@ const MAX_LISTS = 30;
 const MAX_POINTS = 256;
 /** More than any stored one. The largest has 706. */
 const MAX_TEXT = 4096;
+/** Studio renders each start and jump of music. The ROM has 3 at most. */
+const MAX_TUNES = 100;
 export const LAST_TICK = 0x7fff;
 /** The records that start each list of events. */
 const headerKinds = [0, -1, -2, -3];
@@ -324,6 +327,13 @@ function problems(lists: CutsceneLists) {
     for (const sound of open)
       check(false, `${name} never stops looping sound ${sound}.`);
   });
+  check(
+    events
+      .flat()
+      .filter(([kind, , , a]) => kind === eventKind.music && startsTune(a))
+      .length <= MAX_TUNES,
+    `It starts music more than ${MAX_TUNES} times.`,
+  );
   check(
     length > 0,
     "It has no length. Set the end of a track that has a path.",

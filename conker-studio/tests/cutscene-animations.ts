@@ -420,6 +420,42 @@ for (const length of [END - 100, END + 100]) {
   assert.deepEqual(of(edit).originalRun, { how: "once", ticks: 200 });
 }
 
+// The end of an animation stays with it while the cutscene is shorter, and is not
+// taken for the end of another one.
+{
+  const lists: CutsceneLists = {
+    ...stored,
+    events: [
+      [...headers.with(1, [-1, 0, 300, 0, 0, 0]), [CUT, 0, 0, 0, 0, 0]],
+      [
+        ...headers.with(1, [-1, 0, 300, 0, 0, 0]),
+        [PLAY, 55, 7, 0, 0, 0],
+        [PLAY, 31, 8, 0, 0, 0],
+        [PLAY, 47, 8, 1, 1, 0],
+        [PLAY, 65, 9, 0, 0, 0],
+        [PLAY, 24, 9, 1, 0, 0],
+        [PLAY, 68, 10, 0, 0, 0],
+        [PLAY, 10, 10, 1, 1, 0],
+        [PLAY, 29, 9, 0, 0, 0],
+        [PLAY, 0, 9, 1, 1, 0],
+      ],
+    ],
+  };
+  let edit: CutsceneEdit | undefined;
+  for (const length of [133, 212, 260, 299]) {
+    edit = setLength(lists, edit, length) ?? undefined;
+    const starts = new Map<number, number>();
+    for (const { time, record } of readEvents(
+      withCutsceneEdit(lists, edit!).events[1],
+    )) {
+      if (record[0] !== PLAY) continue;
+      if (record[3] === 0) starts.set(record[2], time);
+      else assert(starts.has(record[2]), `${record} at ${time} has its start`);
+    }
+  }
+  assert.equal(setLength(lists, edit, 300), null);
+}
+
 // The picture shows what the list says, also for a run that ends late.
 {
   const cast = (edit: CutsceneEdit | null) =>

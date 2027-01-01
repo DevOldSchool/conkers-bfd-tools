@@ -1989,6 +1989,14 @@ assert.deepEqual(attachmentModels(0), []);
     near([...volumesOf(below, 900), ...volumesOf(above, 900)], [under, own]);
   }
   near(volumesOf(tunesOf([[0, 100, 8, 6]], [[8, 32767, 0]])[0], 900), [1]);
+  // One that is over or jumps keeps no silence up to the end of the cutscene.
+  for (const what of [8, 9])
+    assert(
+      tunesOf([
+        [0, 100, 8, 1],
+        [0, 200, 8, 1, what],
+      ])[0].volume.length <= 101,
+    );
   // An event from before the start of the cutscene waits for it.
   const [{ from }] = readMusic(
     { ...spoken([[0, 60, 8, 1]]), start: 100 },

@@ -22,6 +22,9 @@ const action = {
   jump: 8,
   stop: 9,
 };
+/** Whether an event has a sequence play from a place of its own. */
+export const startsTune = (what: number) =>
+  what === action.start || what === action.jump;
 /** The game plays this many sequences at once, and leaves out any others. */
 const PLAYERS = 3;
 const CHANNELS = 16;
@@ -48,7 +51,7 @@ export interface Tune {
   marker: number | null;
   /** The first tick that is heard. */
   from: number;
-  /** 0 to 1 at each tick after that. */
+  /** 0 to 1 at each tick after that, up to one of silence or the end. */
   volume: Float32Array;
   /** 0 to 255 for each of its 16 channels, at each tick. */
   channels: Uint8Array[];
@@ -226,6 +229,12 @@ export function readMusic(
     tunes.push(tune);
     return tune;
   }
+  /** Keeps no silence, which would add up where many follow each other. */
+  function endTune({ tune }: Playing, time: number) {
+    const ticks = time - tune.from + 1;
+    tune.volume = tune.volume.slice(0, ticks);
+    tune.channels = tune.channels.map((levels) => levels.slice(0, ticks));
+  }
   function start([sequence, own, off]: SceneTune, from: number) {
     const score = scores.get(sequence);
     if (!score || players.length >= PLAYERS) return;
@@ -311,7 +320,10 @@ export function readMusic(
     } else if (what === action.jump) {
       // A jump before the first note only moves the start.
       if (playing.started > time) playing.tune.marker = amount;
-      else playing.tune = tuneFrom(time, value, amount);
+      else {
+        endTune(playing, time);
+        playing.tune = tuneFrom(time, value, amount);
+      }
     } else if (what === action.channel && channels[channel])
       channels[channel] = steady(amount > 0 ? ON : 0);
     else if (what === action.fadeChannel && channels[channel]) {
@@ -339,10 +351,12 @@ export function readMusic(
   ))
     start(tune, 0);
   for (let time = 0; time <= length; time++) {
-    players = players.filter(
-      ({ stopped, started, score }) =>
-        !stopped && time - started < score.length * ticksPerSecond,
-    );
+    players = players.filter((playing) => {
+      const { stopped, started, score } = playing,
+        isOver = stopped || time - started >= score.length * ticksPerSecond;
+      if (isOver) endTune(playing, time);
+      return !isOver;
+    });
     makeRoom(time);
     const camera = cameraAt(cutscene, liveCamera(cutscene, time), time);
     for (const playing of players) {
