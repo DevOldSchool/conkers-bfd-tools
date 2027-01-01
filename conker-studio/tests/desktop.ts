@@ -3154,6 +3154,7 @@ try {
   await shotTools.getByRole("button", { name: "Remove this cut" }).click();
   await timeline.getByText("Shot 4 of 6 · Camera 9").waitFor();
   await click("Changes");
+  await page.locator(".script-edits button").first().waitFor();
   assert.deepEqual(
     await page.locator(".script-edits button").allTextContents(),
     ["Cut to camera 9None → 7 s", "Cut to camera 313.33 s → Removed"],

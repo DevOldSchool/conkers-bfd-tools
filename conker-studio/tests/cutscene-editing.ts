@@ -315,9 +315,29 @@ await refuse(list([9, 0, 1, -128, 0, 0]), /There are two/);
 await refuse(list([5, 0, 0x6f, 2, 1, 0]), /There are two/);
 await refuse(list([17, 0, -1, 0, 0, 0]), /look event/);
 await refuse(
-  list(...Array(101).fill([8, 0, 1, 8, 0, 1])),
+  list(...many(101, [8, 0, 1, 8, 0, 0] as CutsceneRecord)),
   /music more than 100/,
 );
+// They count together, whatever track they are on.
+const half = (count: number) => [
+  ...events.slice(0, 4),
+  ...many(count, [5, 0, 0, 0, 0, 0] as CutsceneRecord),
+];
+await refuse(
+  { events: { 0: half(1000), 1: half(1001) } },
+  /more than 2,000 events/,
+);
+// Only some music has markers to jump to.
+for (const [music, marker] of [
+  [66, 7],
+  [66, -1],
+  [1, 1],
+  [2, 0],
+])
+  await refuse(
+    list([8, 0, music, 8, 0, marker]),
+    RegExp(`marker ${marker} of music ${music}, which is missing`),
+  );
 await refuse({ bindings: { 0: [1, 1, 2, 0] } }, /looks at track 2/);
 await refuse({ keys: { 0: [[0, 7, -9999.0002, 0]] } }, /cannot hold -9999/);
 await refuse(list([17, 0, 16, 1, 0, 0]), /look event/);
@@ -336,6 +356,20 @@ await refuse(
 );
 // Closing a subtitle names no text.
 await stage({ target, value: edit(list([7, 0, 9, 1, 0, 0])) });
+await stage({
+  target,
+  value: edit({
+    ...list(
+      [8, 0, 66, 8, 0, 6],
+      // Other music events have other numbers there.
+      [8, 0, 2, 6, 0, 50],
+    ),
+  }),
+});
+await stage({
+  target,
+  value: edit({ events: { 0: half(1000), 1: half(1000) } }),
+});
 // The most that fits.
 await stage({
   target,

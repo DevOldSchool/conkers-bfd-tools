@@ -21,7 +21,7 @@ import {
   type StoredKey,
 } from "./cutscene.ts";
 import type { StoredPoint } from "./cutscenePath.ts";
-import { startsTune } from "./cutsceneMusic.ts";
+import { jumpsNowhere, startsTune } from "./cutsceneMusic.ts";
 import { PAGE_END } from "./cutsceneSubtitles.ts";
 import { captionProblem, textProblem } from "./subtitleText.ts";
 
@@ -45,6 +45,8 @@ const MAX_POINTS = 256;
 const MAX_TEXT = 4096;
 /** Studio renders each start and jump of music. The ROM has 3 at most. */
 const MAX_TUNES = 100;
+/** Studio compares events with each other. The ROM has 415 at most. */
+const MAX_EVENTS = 2000;
 export const LAST_TICK = 0x7fff;
 /** The records that start each list of events. */
 const headerKinds = [0, -1, -2, -3];
@@ -248,6 +250,10 @@ function problems(lists: CutsceneLists) {
       last.set(channel, time);
     }
   });
+  check(
+    events.flatMap((list) => list.slice(HEADERS)).length <= MAX_EVENTS,
+    `It has more than ${MAX_EVENTS.toLocaleString("en")} events.`,
+  );
   const length = cutsceneLength(lists),
     shown = new Set<number>();
   events.forEach((list, track) => {
@@ -293,6 +299,12 @@ function problems(lists: CutsceneLists) {
         const problem = captionProblem(texts[c], b);
         check(!problem, `Text ${c} ${problem}.`);
       }
+      // The game would go on from whatever is in its memory.
+      if (kind === eventKind.music)
+        check(
+          !jumpsNowhere(value, a, c),
+          `${name} jumps to marker ${c} of music ${value}, which is missing.`,
+        );
       if (kind === eventKind.loop && a === 0 && now < length) open.add(value);
       if (kind === eventKind.loop && a === 1 && now <= length)
         open.delete(value);

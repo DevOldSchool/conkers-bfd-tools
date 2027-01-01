@@ -227,7 +227,7 @@ export function timelineRows(
     fields: Omit<TimelineRow, "bars" | "marks" | "entries" | "groups"> & {
       bars?: TimelineBar[];
     },
-    own: CutsceneEvent[],
+    own: CutsceneEvent[] = [],
     keys: TimelineEntry[] = [],
   ): TimelineRow {
     const entries = [
@@ -334,20 +334,27 @@ export function timelineRows(
     events.filter(({ kind }) => !ownRows.includes(kind)),
     ({ track }) => track,
   );
-  /** An event on a subtitle's track belongs to the last one that is open. */
-  const ofBubble = (bubble: Bubble) => {
-    const others = bubbles.filter(({ track }) => track === bubble.track);
-    return ({ time }: { time: number }) =>
-      (others.findLast(({ from }) => from <= inside(time)) ?? others[0]) ===
-      bubble;
-  };
-  const subtitles = bubbles.map((bubble) => {
-    const isOwn = ofBubble(bubble),
-      onTrack = bubbles.filter(({ track }) => track === bubble.track);
-    return row(
+  const onTracks = Map.groupBy(bubbles, ({ track }) => track);
+  /** What is on a subtitle's track belongs to the last one that is open. */
+  const byBubble = <T extends { time: number }>(
+    partsOf: (track: CutsceneTrack) => T[],
+  ) =>
+    new Map(
+      [...onTracks].flatMap(([track, all]) => [
+        ...Map.groupBy(
+          partsOf(track),
+          ({ time }) =>
+            all.findLast(({ from }) => from <= inside(time)) ?? all[0],
+        ),
+      ]),
+    );
+  const bubbleEvents = byBubble(({ index }) => eventsOf.get(index) ?? []),
+    bubbleKeys = byBubble((track) => keysOf(track, bubbleChannels));
+  const subtitles = bubbles.map((bubble) =>
+    row(
       {
         // Those of one track keep their order, whatever moves.
-        id: `subtitle:${bubble.track.index}:${onTrack.indexOf(bubble)}`,
+        id: `subtitle:${bubble.track.index}:${onTracks.get(bubble.track)!.indexOf(bubble)}`,
         name: displayText(bubble.pages.join(" ")),
         tracks: [],
         subtitle: bubble,
@@ -359,10 +366,10 @@ export function timelineRows(
           },
         ],
       },
-      (eventsOf.get(bubble.track.index) ?? []).filter(isOwn),
-      keysOf(bubble.track, bubbleChannels).filter(isOwn),
-    );
-  });
+      bubbleEvents.get(bubble),
+      bubbleKeys.get(bubble),
+    ),
+  );
 
   const hasBubbles = new Set(bubbles.map(({ track }) => track.index)),
     list = shots(cutscene);

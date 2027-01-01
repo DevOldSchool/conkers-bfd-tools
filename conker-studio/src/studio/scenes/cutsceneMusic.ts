@@ -25,6 +25,21 @@ const action = {
 /** Whether an event has a sequence play from a place of its own. */
 export const startsTune = (what: number) =>
   what === action.start || what === action.jump;
+/**
+ * How many markers the game keeps of a sequence (gMusicTuneInfo). A jump counts
+ * them from 0. The table also has one for 13, whose sequence has none.
+ */
+const markers: Record<number, number> = {
+  1: 1,
+  4: 1,
+  6: 1,
+  56: 1,
+  66: 7,
+  142: 1,
+};
+/** Whether an event jumps to a marker that the game does not have. */
+export const jumpsNowhere = (sequence: number, what: number, marker: number) =>
+  what === action.jump && (marker < 0 || marker >= (markers[sequence] ?? 0));
 /** The game plays this many sequences at once, and leaves out any others. */
 const PLAYERS = 3;
 const CHANNELS = 16;

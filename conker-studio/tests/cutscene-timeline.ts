@@ -78,7 +78,7 @@ const stored: StoredCutscene = [
     keys(60),
     keys(10, 40),
     keys(0),
-    keys(20, 70),
+    keys(15, 20, 70),
     keys(0),
     keys(0),
     [],
@@ -191,14 +191,15 @@ assert.deepEqual(rows.get("sound:12")!.tracks, []);
 assert.equal(rows.get("sound:11")!.detail, "Actor 14 +1");
 assert.deepEqual(rows.get("speech:5")!.tracks, [2]);
 
-// Two subtitles of one track share its keys and events by time.
+// Two subtitles of one track share its keys and events by time. The first one
+// also has what comes before it.
 const [first, second] = ["subtitle:4:0", "subtitle:4:1"].map((id) =>
   rows.get(id)!,
 );
 assert.deepEqual([first.name, second.name], ["one", "two"]);
 assert.deepEqual(
   [first, second].map(({ marks }) => marks.map(({ time }) => time)),
-  [[20, 50], [70]],
+  [[15, 20, 50], [70]],
 );
 assert.match(first.marks[0].text, /^Key: place up/);
 
