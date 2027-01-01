@@ -116,27 +116,31 @@ const isCamera = ({ tracks }: Cutscene, track: number) =>
 const stageKey = (
   { edited }: StudioController,
   script: Asset,
-  { cutscene, edit, bubbles }: OpenCutscene,
-) =>
-  JSON.stringify([
+  { cutscene, stored, edit, bubbles }: OpenCutscene,
+) => {
+  /** Only new subtitles have tracks that the ROM does not. */
+  const isNew = (track: string) => +track >= stored.bindings.length;
+  return JSON.stringify([
     // The same without an edit, so that the first cut to move is no exception.
     // Subtitles have tracks of their own, whose keys only place the bubble.
     Object.entries(edit?.keys ?? {}).filter(
       ([track]) =>
+        !isNew(track) &&
         !isCamera(cutscene, +track) &&
         !bubbles.some((bubble) => bubble.track.index === +track),
     ),
     // Nobody on the stage follows a camera.
     Object.entries(edit?.paths ?? {}).filter(
-      ([track]) => !isCamera(cutscene, +track),
+      ([track]) => !isNew(track) && !isCamera(cutscene, +track),
     ),
-    edit?.bindings,
+    Object.entries(edit?.bindings ?? {}).filter(([track]) => !isNew(track)),
     contentKey(cutscene, isOffStage),
     // The objects are where the cutscene before it leaves them.
     Object.entries(edited).filter(
       ([id, { kind }]) => kind === "cutscene" && id !== script.id,
     ),
   ]);
+};
 
 /** Its rows, with the names and recordings as the project has them. */
 export function timelineOf(

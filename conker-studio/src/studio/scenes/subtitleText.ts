@@ -36,7 +36,7 @@ const PICTURE_CODE = /^[\xa1-\xbb]$/;
 /** The game copies each line to a place for 80 characters (1516C934). */
 const LONGEST_LINE = 79;
 /** It counts the pages of a text in a signed byte. */
-const MOST_PAGES = 126;
+export const MOST_PAGES = 126;
 const captionLimits = {
   /** The one that is typed gets a prompt before it. */
   line: (style: number) => (style === 18 ? 57 : 63),
@@ -53,11 +53,12 @@ export interface SubtitleText {
 export function readText(text: string): SubtitleText {
   return {
     shape: shapeOf(text),
-    pages: pagesOf(text).map((page) =>
-      page.replace(/[^\n -z|~\xbc-\xff]/g, nameOf),
-    ),
+    pages: pagesOf(text).map(readPage),
   };
 }
+/** One stored page, without the code for its shape. */
+export const readPage = (page: string) =>
+  page.replace(/[^\n -z|~\xbc-\xff]/g, nameOf);
 const nameOf = (code: string) =>
   `{${names[code] ?? "x" + code.charCodeAt(0).toString(16).padStart(2, "0")}}`;
 
@@ -68,13 +69,13 @@ function codeOf(name: string) {
     ? String.fromCharCode(parseInt(name.slice(1), 16))
     : undefined;
 }
-const readCodes = (page: string) =>
+export const writePage = (page: string) =>
   page.replace(CODE, (all, name) => codeOf(name) ?? all);
 
 /** The text as the game stores it. */
 export const writeText = ({ shape, pages }: SubtitleText) =>
   (shape === "speech" ? "" : bubbleCodes[shape]) +
-  pages.map(readCodes).join(PAGE_END);
+  pages.map(writePage).join(PAGE_END);
 
 /** Why the game cannot show a page that was typed, or null if it can. */
 export function pageProblem(page: string, index: number) {
@@ -87,7 +88,7 @@ export function pageProblem(page: string, index: number) {
     return index
       ? "Only the first page can be empty. Enter a space instead."
       : "Enter some text, or a space.";
-  return lettersProblem(readCodes(page));
+  return lettersProblem(writePage(page));
 }
 
 function lettersProblem(page: string) {
@@ -124,5 +125,20 @@ export function captionProblem(text: string | undefined, style: number) {
       page.split("\n").some((line) => line.length > longest),
   )
     ? `has a line over ${longest} characters in a caption`
+    : null;
+}
+
+/** Why the game cannot show a page that was typed for a caption. */
+export function captionPageProblem(page: string, style: number) {
+  const unknown = [...page].find((letter) => !LETTERS.test(letter)),
+    longest = captionLimits.line(style);
+  // The game takes these for places to fill in.
+  if (/[%#]/.test(page)) return "A caption cannot have a % or #.";
+  if (/[{}]/.test(page)) return "A caption has no codes, so leave out braces.";
+  if (unknown) return `The game has no letter “${unknown}”.`;
+  if (page.split("\n").some((line) => line.length > longest))
+    return `A line can have ${longest} characters. Start a new one.`;
+  return page.length > captionLimits.page
+    ? `A page can have ${captionLimits.page} characters.`
     : null;
 }

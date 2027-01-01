@@ -14,7 +14,7 @@ import {
 /** What an event of a looping sound does, by its first argument. */
 const action = { start: 0, end: 1, endOfFadeIn: 2, startOfFadeOut: 3 };
 /** The stored time of a sound that plays until something stops it. */
-const HELD = 0xffffffff;
+export const HELD = 0xffffffff;
 /** Set in the key range of a sound that changes its pitch as it plays. */
 const GLIDES = 0x20;
 /** The largest step of the game's resampler. */

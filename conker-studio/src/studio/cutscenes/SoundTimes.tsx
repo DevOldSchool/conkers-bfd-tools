@@ -1,9 +1,11 @@
+import { Button } from "../../components/Button/Button.tsx";
 import { Checkbox } from "../../components/Checkbox/Checkbox.tsx";
 import { ExpandableList } from "../../components/ExpandableList/ExpandableList.tsx";
-import { eventKind } from "../scenes/cutscene.ts";
+import { clock, eventKind } from "../scenes/cutscene.ts";
 import { trackLabel } from "../scenes/cutsceneEvents.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
+import { takePart } from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
 import { MovableTime } from "./MovableTime.tsx";
 import type { TimelineRow } from "./timelineRows.ts";
@@ -24,10 +26,13 @@ export function SoundTimes({
   script,
   opened,
   groups,
+  onRemoved,
 }: {
   script: Asset;
   opened: OpenCutscene;
   groups: TimelineRow["groups"];
+  /** The focus needs another place, because the button is gone. */
+  onRemoved: (isLast: boolean) => void;
 }) {
   const studio = useStudio(),
     { tracks } = opened.cutscene,
@@ -86,6 +91,22 @@ export function SoundTimes({
                     {actions[event.record[3]] ?? "Event"}
                   </MovableTime>
                 ))}
+              <Button
+                icon="Trash2"
+                aria-label={`Remove ${name.toLowerCase()} at ${clock(group.time)}`}
+                title={
+                  isSpeech
+                    ? "Its subtitles stay. The mouth movement that the script stores for it goes too"
+                    : "You can put it back below if the original has it"
+                }
+                disabled={studio.busy || studio.readOnly}
+                onClick={async () => {
+                  if (await takePart(studio, script, opened, events[0]))
+                    onRemoved(groups.length === 1);
+                }}
+              >
+                Remove
+              </Button>
             </div>
           );
         }}

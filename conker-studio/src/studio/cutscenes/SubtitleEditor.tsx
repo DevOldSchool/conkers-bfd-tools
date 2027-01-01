@@ -1,8 +1,10 @@
 import { useMemo, useRef } from "react";
+import { Button } from "../../components/Button/Button.tsx";
 import { PropertyRow } from "../../components/PropertyRow/PropertyRow.tsx";
 import { useRestoredFocus } from "../../components/useRestoredFocus.ts";
+import { displayText } from "../audio/dialogue.ts";
 import { pagesOutside, readFont } from "../scenes/bubbleBox.ts";
-import { eventKind } from "../scenes/cutscene.ts";
+import { clock, eventKind, toSeconds } from "../scenes/cutscene.ts";
 import {
   readBubbles,
   subtitleAction,
@@ -10,14 +12,28 @@ import {
   type Bubble,
   type BubbleShape,
 } from "../scenes/cutsceneSubtitles.ts";
-import type { EventGroup } from "../scenes/cutsceneTimes.ts";
-import { pageProblem, readText, writeText } from "../scenes/subtitleText.ts";
+import type { EventGroup, EventTime } from "../scenes/cutsceneTimes.ts";
+import { subtitlePages, type SubtitlePages } from "../scenes/subtitlePages.ts";
+import {
+  pageProblem,
+  readPage,
+  readText,
+  writeText,
+} from "../scenes/subtitleText.ts";
 import { useStudio } from "../StudioContext.ts";
 import type { Asset } from "../types.ts";
-import { changeText } from "./editTimes.ts";
+import {
+  changeText,
+  newPage,
+  putPageBack,
+  takePage,
+  takePart,
+} from "./editTimes.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
 import { MovableTime } from "./MovableTime.tsx";
 import { PageField } from "./PageField.tsx";
+import { SubtitlePlace } from "./SubtitlePlace.tsx";
+import { useCutsceneTime } from "./useCutsceneTime.ts";
 
 const shapes: Record<BubbleShape, string> = {
   speech: "Speech",
@@ -25,24 +41,27 @@ const shapes: Record<BubbleShape, string> = {
   shout: "Shout",
 };
 
-/** The words of a subtitle, and when its pages come and go. */
+/** The words and place of a subtitle, and when its pages come and go. */
 export function SubtitleEditor({
   script,
   opened,
   bubble,
   group,
+  onRemoved,
 }: {
   script: Asset;
   opened: OpenCutscene;
   bubble: Bubble;
   group: EventGroup;
+  onRemoved: () => void;
 }) {
   const studio = useStudio(),
     { cutscene, texts, stored } = opened,
     [first, ...others] = group.events,
     index = first.record[2],
     text = readText(texts[index]),
-    original = readText(stored.texts[index]),
+    ownPages = subtitlePages(stored, opened.edit, first),
+    { originals, problem: fixed } = ownPages,
     font = useMemo(() => readFont(studio.catalog.list), [studio.catalog]),
     outside = useMemo(() => pagesOutside(font, bubble), [font, bubble]),
     uses = cutscene.events.filter(
@@ -52,6 +71,7 @@ export function SubtitleEditor({
         value === index,
     ).length;
   const isLocked = studio.busy || studio.readOnly,
+    pagesTitle = useRef<HTMLHeadingElement>(null),
     shapeField = useRef<HTMLSelectElement>(null);
   useRestoredFocus(shapeField, isLocked);
   const change = (next: Partial<typeof text>) =>
@@ -73,7 +93,7 @@ export function SubtitleEditor({
       page > bubble.turns.length ? [page + 1] : [],
     );
   return (
-    <div>
+    <div className="subtitle-editor">
       <PropertyRow label="Shape">
         <select
           ref={shapeField}
@@ -100,6 +120,9 @@ export function SubtitleEditor({
           label="Whole subtitle"
         />
       )}
+      <h4 ref={pagesTitle} tabIndex={-1}>
+        Pages · {text.pages.length}
+      </h4>
       {text.pages.map((page, i) => {
         const event = i ? turns[i - 1] : first,
           name = `Page ${i + 1}`;
@@ -118,11 +141,29 @@ export function SubtitleEditor({
             <PageField
               label={`Text of page ${i + 1}`}
               value={page}
-              original={original.pages[i]}
+              original={originalOf(originals[i])}
               problem={(value) => pageProblem(value, i)}
               onFocus={() => show(i)}
               onCommit={(value) => change({ pages: text.pages.with(i, value) })}
             />
+            {text.pages.length > 1 && !fixed && (
+              <Button
+                icon="Trash2"
+                aria-label={`Remove page ${i + 1}`}
+                title={
+                  i
+                    ? "The page before it stays until the next one"
+                    : "The next page opens the subtitle"
+                }
+                disabled={isLocked}
+                onClick={() => {
+                  pagesTitle.current?.focus({ preventScroll: true });
+                  return takePage(studio, script, opened, first, i);
+                }}
+              >
+                Remove page
+              </Button>
+            )}
           </div>
         );
       })}
@@ -135,6 +176,33 @@ export function SubtitleEditor({
           label="Closes"
         />
       ))}
+      <PageTools
+        script={script}
+        opened={opened}
+        first={first}
+        pages={ownPages}
+        focusTitle={() => pagesTitle.current?.focus({ preventScroll: true })}
+      />
+      <SubtitlePlace
+        script={script}
+        opened={opened}
+        bubble={bubble}
+        first={first}
+      />
+      <Button
+        icon="Trash2"
+        disabled={isLocked}
+        title={
+          group.isNew
+            ? "Undo brings it back"
+            : "You can put it back below, with its original words"
+        }
+        onClick={async () => {
+          if (await takePart(studio, script, opened, first)) onRemoved();
+        }}
+      >
+        Remove subtitle
+      </Button>
       <Notes
         isHeldOpen={isHeldOpen(opened, bubble)}
         unseen={unseen}
@@ -152,6 +220,83 @@ export function SubtitleEditor({
         </p>
       </details>
     </div>
+  );
+}
+
+const originalOf = (page: string | null | undefined) =>
+  page == null ? null : readPage(page);
+
+/** Adds a page at the time of the picture, and puts back those that are gone. */
+function PageTools({
+  script,
+  opened,
+  first,
+  pages: { room, removed, problem },
+  focusTitle,
+}: {
+  script: Asset;
+  opened: OpenCutscene;
+  first: EventTime;
+  pages: SubtitlePages;
+  /** For a button that goes away. */
+  focusTitle: () => void;
+}) {
+  const studio = useStudio(),
+    now = useCutsceneTime(opened.cutscene),
+    isLocked = studio.busy || studio.readOnly,
+    hasRoom = room.some(([min, max]) => now >= min && now <= max);
+  if (problem) return <small>{problem}.</small>;
+  return (
+    <>
+      <Button
+        icon="Plus"
+        disabled={isLocked || !hasRoom}
+        title={
+          hasRoom
+            ? "The page before it turns to it then"
+            : room.length
+              ? `Go to ${room.map(([min, max]) => `${clock(min)} to ${clock(max)}`).join(" or ")}, so that each page can be read`
+              : "There is no time for another page. Close the subtitle later first"
+        }
+        onPointerDownCapture={() => studio.stopAudio?.()}
+        onFocus={() => studio.stopAudio?.()}
+        onClick={() => {
+          // There is a page now, so the button turns off.
+          focusTitle();
+          return newPage(studio, script, opened, first, now);
+        }}
+      >
+        New page at {clock(now)}
+      </Button>
+      {!hasRoom && room.length > 0 && (
+        <small>
+          A new page can start from{" "}
+          {room
+            .map(([min, max]) => `${toSeconds(min)} to ${toSeconds(max)}`)
+            .join(" or ")}{" "}
+          s.
+        </small>
+      )}
+      {removed.length > 0 && (
+        <section aria-label="Removed pages">
+          <small>Removed pages</small>
+          {removed.map(({ page, text, problem }) => (
+            <PropertyRow key={page} label={displayText(text) || "Empty"}>
+              <Button
+                icon="RotateCcw"
+                aria-label={`Put back the original page ${page + 1}`}
+                title={problem ?? "Put this page back"}
+                disabled={isLocked || !!problem}
+                onClick={() => {
+                  focusTitle();
+                  return putPageBack(studio, script, opened, first, page);
+                }}
+              />
+            </PropertyRow>
+          ))}
+        </section>
+      )}
+    </>
   );
 }
 

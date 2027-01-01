@@ -19,12 +19,17 @@ import {
   lookMode,
   trackKind,
 } from "../src/studio/scenes/cutscene.ts";
-import { movePoint, resetPoint } from "../src/studio/scenes/cutsceneCameras.ts";
+import {
+  isPointMoved,
+  movePoint,
+  resetPoint,
+} from "../src/studio/scenes/cutsceneCameras.ts";
 import {
   checkCutsceneEdit,
   editedCutscene,
   type CutsceneLists,
 } from "../src/studio/scenes/cutsceneEdit.ts";
+import type { Vector } from "../src/studio/scenes/cutscenePath.ts";
 import type { Asset, CutsceneEdit } from "../src/studio/types.ts";
 
 const { yaw, pitch, progress } = channel,
@@ -234,6 +239,85 @@ assert.equal(movePoint(stored, alone, point, [0, 0, 0], true), null);
 const kept = set("yaw", 30, "camera", 70)!,
   slid = movePoint(stored, kept, point, [0, 90, 60], false)!;
 assert.deepEqual(resetPoint(stored, slid, point), kept);
+
+// What was set by hand and what came with the path go back in any order, also
+// where the move changed the tilt of a camera that was only turned.
+{
+  const turned10 = set("yaw", 30, "shot", read(null, "yaw", 30) + 10)!,
+    away = movePoint(stored, turned10, point, [0, 90, 60], true)!;
+  assert.deepEqual(changes(away), ["yaw"]);
+  assert.equal(resetPoint(stored, reset(away)!, point), null);
+  assert.equal(reset(resetPoint(stored, away, point)), null);
+  // The tilt was not set by hand, so it goes back with the point.
+  assert.deepEqual(changes(resetPoint(stored, away, point)), ["yaw"]);
+  // The edit says so, and one without that still goes back step by step.
+  assert.deepEqual(away.aims, {
+    [turned]: { followsPath: true, byHand: ["yaw"] },
+  });
+  const { aims: _, ...older } = away;
+  checkCutsceneEdit(row.id, stored, older);
+  assert(changes(older).includes("yaw"));
+  assert.equal(resetPoint(stored, reset(reset(older), "pitch")!, point), null);
+  for (const aims of [
+    {},
+    { [following]: { followsPath: true, byHand: [] } },
+    { [turned]: { followsPath: 1, byHand: [] } },
+    { [turned]: { followsPath: true, byHand: ["roll"] } },
+    { [turned]: { followsPath: true, byHand: ["yaw", "yaw"] } },
+    { [turned]: { followsPath: true, byHand: [], other: 1 } },
+    { [turned]: null },
+  ])
+    assert.throws(() =>
+      checkCutsceneEdit(row.id, stored, { ...away, aims } as CutsceneEdit),
+    );
+}
+// Whatever a few changes left, putting back what is marked leaves no edit.
+{
+  let seed = 1;
+  const random = (below: number) =>
+      (seed = (seed * 48271) % 0x7fffffff) % below,
+    points = [point, { track: turned, point: 1 }];
+  for (let run = 0; run < 300; run++) {
+    let edit: CutsceneEdit | undefined;
+    for (let step = 0; step < 5; step++) {
+      const place = points[random(2)],
+        name = (["yaw", "pitch"] as const)[random(2)],
+        time = random(80);
+      edit =
+        (random(5) < 3
+          ? movePoint(
+              stored,
+              edit,
+              place,
+              random(4)
+                ? [random(300), random(200) - 100, random(300)]
+                : (stored.paths[turned][place.point].slice(0, 3) as Vector),
+              random(3) > 0,
+            )
+          : set(
+              name,
+              time,
+              (["shot", "camera", "moment"] as const)[random(3)],
+              read(edit, name, time) + random(40) - 20,
+              edit,
+            )) ?? undefined;
+    }
+    if (edit) checkCutsceneEdit(row.id, stored, edit);
+    const marked = [
+      ...changes(edit ?? null).map(
+        (name) => (edit: CutsceneEdit) => reset(edit, name),
+      ),
+      ...points
+        .filter((place) => isPointMoved(stored, edit, place))
+        .map(
+          (place) => (edit: CutsceneEdit) => resetPoint(stored, edit, place),
+        ),
+    ];
+    while (marked.length && edit)
+      edit = marked.splice(random(marked.length), 1)[0](edit) ?? undefined;
+    assert.equal(edit, undefined, `Run ${run}`);
+  }
+}
 
 // Whatever the time, a key that is added holds the picture, a moment leaves
 // the other shot alone, and without its key all is as before.

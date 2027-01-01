@@ -1,8 +1,7 @@
-import type { CutsceneEdit } from "../types.ts";
+import type { CameraAim, CutsceneEdit } from "../types.ts";
 import {
   channel,
   fieldOfView,
-  lookMode,
   readTrack,
   shotsOf,
   trackKind,
@@ -13,7 +12,14 @@ import {
   type CutsceneTrack,
   type StoredKey,
 } from "./cutscene.ts";
-import { cutsceneOf, isTurnedByKeys, ownAim } from "./cutsceneCameras.ts";
+import {
+  aimOf,
+  cutsceneOf,
+  directions,
+  isTurnedByKeys,
+  originalAim,
+  withAim,
+} from "./cutsceneCameras.ts";
 import {
   cutsceneEditOf,
   withCutsceneEdit,
@@ -31,7 +37,6 @@ import {
   readKeys,
   setKey,
   shiftKeys,
-  strangeness,
   withKeys,
   type Stretch,
 } from "./cutsceneKeys.ts";
@@ -124,52 +129,21 @@ export function valueRange(
   return [now + Math.max(down, -MOST_TURNS), now + Math.min(up, MOST_TURNS)];
 }
 
-const isDirection = (name: CameraValue) => name === "yaw" || name === "pitch";
+const isDirection = (name: CameraValue): name is CameraAim["byHand"][number] =>
+  directions.some((each) => each === name);
 const romKeys = (stored: CutsceneLists, track: number, name: CameraValue) =>
   keysOf(stored.keys[track] ?? [], cameraValues[name]);
-/** With which a camera on another path looks at what the ROM shows there. */
-const aimedKeys = (
+/** The keys to go back to, which turn with a path if the camera did. */
+const originalKeys = (
   stored: CutsceneLists,
   lists: CutsceneLists,
   track: number,
   name: CameraValue,
+  aim: CameraAim,
 ) =>
-  isDirection(name) && lists.bindings[track]?.[1] === lookMode.angles
-    ? keysOf(ownAim(stored, lists, track), cameraValues[name])
+  isDirection(name)
+    ? keysOf(originalAim(stored, lists, track, aim), cameraValues[name])
     : romKeys(stored, track, name);
-/**
- * The keys to go back to. An edit does not say whether the camera turned with
- * its path, but the shape of its turn and tilt does.
- */
-function originalKeys(
-  stored: CutsceneLists,
-  lists: CutsceneLists,
-  all: Stretch[],
-  track: number,
-  name: CameraValue,
-) {
-  const directions = (["yaw", "pitch"] as const).map((each) => ({
-      each,
-      id: cameraValues[each],
-      now: keysOf(lists.keys[track] ?? [], cameraValues[each]),
-      rom: romKeys(stored, track, each),
-      aimed: aimedKeys(stored, lists, track, each),
-    })),
-    own = directions.find(({ each }) => each === name);
-  if (!own) return romKeys(stored, track, name);
-  // One that nobody changed since tells it for sure.
-  const known = directions.find(
-    ({ now, rom, aimed }) => isSame(now, rom) !== isSame(now, aimed),
-  );
-  if (known) return isSame(known.now, known.aimed) ? own.aimed : own.rom;
-  const [rom, aimed] = (["rom", "aimed"] as const).map((from) =>
-    directions.reduce(
-      (sum, each) => sum + strangeness(each.now, each[from], each.id, all),
-      0,
-    ),
-  );
-  return aimed <= rom ? own.aimed : own.rom;
-}
 
 function open(
   stored: CutsceneLists,
@@ -184,12 +158,30 @@ function open(
     keys = lists.keys[track],
     own = stored.keys[track] ?? [],
     all = stretchesOf(cutscene, track),
-    original = originalKeys(stored, lists, all, track, name);
-  const put = (next: StoredKey[]) =>
-    cutsceneEditOf(stored, {
-      ...lists,
-      keys: lists.keys.with(track, withKeys(keys, id, next, own)),
-    });
+    aim = aimOf(stored, lists, track),
+    original = originalKeys(stored, lists, track, name, aim);
+  function put(next: StoredKey[]) {
+    const changed = withKeys(keys, id, next, own);
+    if (!isDirection(name))
+      return cutsceneEditOf(stored, {
+        ...lists,
+        keys: lists.keys.with(track, changed),
+      });
+    const byHand = directions.filter((each) =>
+      each === name ? !isSame(next, original) : aim.byHand.includes(each),
+    );
+    return cutsceneEditOf(
+      stored,
+      // What only came along when a path moved goes back with the last of them.
+      byHand.length
+        ? {
+            ...lists,
+            keys: lists.keys.with(track, changed),
+            aims: { ...lists.aims, [track]: { ...aim, byHand } },
+          }
+        : withAim(stored, lists, track, changed, { ...aim, byHand }),
+    );
+  }
   return {
     cutscene,
     all,
@@ -198,25 +190,18 @@ function open(
     now: keysOf(keys, id),
     put,
     /**
-     * One that looks like an original is that one, unless it has keys that the
+     * One that looks like the original is that one, unless it has keys that the
      * original does not have. They were added for later.
      */
-    settle: (next: StoredKey[], time?: number) =>
-      put(
-        [
-          original,
-          romKeys(stored, track, name),
-          aimedKeys(stored, lists, track, name),
-        ].find((list) => {
-          const known = new Set(list.map(([at]) => at));
-          return (
-            next.every(
-              (key) =>
-                !isTurningPoint(key) || key[0] === time || known.has(key[0]),
-            ) && isSameView(next, list, id, all)
-          );
-        }) ?? next,
-      ),
+    settle(next: StoredKey[], time?: number) {
+      const known = new Set(original.map(([at]) => at)),
+        isOwn =
+          next.every(
+            (key) =>
+              !isTurningPoint(key) || key[0] === time || known.has(key[0]),
+          ) && isSameView(next, original, id, all);
+      return put(isOwn ? original : next);
+    },
   };
 }
 
@@ -314,15 +299,17 @@ export function handmadeValues(
       changed,
       track,
     ),
-    all = stretchesOf(cutsceneOf(lists), track);
+    aim = aimOf(stored, lists, track);
   for (const name of valuesOf(camera)) {
     const id = cameraValues[name],
-      now = keysOf(changed, id),
-      stay = romKeys(stored, track, name);
-    if (isSame(now, stay)) continue;
-    if (isSame(now, aimedKeys(stored, lists, track, name))) continue;
-    const keys = originalKeys(stored, lists, all, track, name),
-      values = new Map(camera.values);
+      keys = originalKeys(stored, lists, track, name, aim);
+    if (
+      isDirection(name)
+        ? !aim.byHand.includes(name)
+        : isSame(keysOf(changed, id), keys)
+    )
+      continue;
+    const values = new Map(camera.values);
     if (keys.length) values.set(id, keys);
     else values.delete(id);
     found.set(name, { ...camera, values });

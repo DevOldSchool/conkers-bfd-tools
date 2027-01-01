@@ -42,7 +42,11 @@ import {
   shotsOf,
   trackKind,
 } from "../src/studio/scenes/cutscene.ts";
-import { FARTHEST, movePoint } from "../src/studio/scenes/cutsceneCameras.ts";
+import {
+  FARTHEST,
+  movePoint,
+  resetPoint,
+} from "../src/studio/scenes/cutsceneCameras.ts";
 import {
   editedCutscene,
   setText,
@@ -56,10 +60,10 @@ import {
   spokenSeconds,
   type SpokenPart,
 } from "../src/studio/scenes/cutsceneSpeech.ts";
-import type { BubbleShape } from "../src/studio/scenes/cutsceneSubtitles.ts";
 import {
   addCut,
   cutsceneTimes,
+  isNewId,
   listedCuts,
   lengthRange,
   movableCuts,
@@ -89,9 +93,17 @@ import type {
   CutsceneRecord,
   Project,
 } from "../src/studio/types.ts";
+import {
+  changeParts,
+  describeCaptions,
+  describeSubtitle,
+  isPartStep,
+  partSteps,
+  removedPart,
+  restoredPart,
+  shapes,
+} from "./cutsceneParts.ts";
 import { index, text } from "./toolSchemas.ts";
-
-const shapes = ["speech", "thought", "shout"] as const satisfies BubbleShape[];
 
 const coordinate = z.number().int().min(-FARTHEST).max(FARTHEST);
 /** One change to a cutscene. Times are in ticks. */
@@ -111,7 +123,7 @@ const step = z.union([
   z.strictObject({ cutTo: index, at: index }),
   /** Another camera for the shot that a cut starts. */
   z.strictObject({ cut: text, camera: index }),
-  /** Takes away a cut or animation, and the one before it goes on. */
+  /** Takes away a cut, animation, subtitle, recording or sound. */
   z.strictObject({ remove: text }),
   /** A new animation of a character, which repeats at normal speed. */
   z.strictObject({ character: index, play: index, at: index }),
@@ -124,7 +136,7 @@ const step = z.union([
     /** How long one run takes, or as long as at normal speed. */
     ticks: index.min(1).optional(),
   }),
-  /** Puts back an animation of the original that is gone. */
+  /** Puts back what the original has and is gone. Cuts go back with cutTo. */
   z.strictObject({ restore: text }),
   z.strictObject({
     text: index,
@@ -134,7 +146,8 @@ const step = z.union([
   z.strictObject({
     camera: index,
     point: index,
-    to: z.tuple([coordinate, coordinate, coordinate]),
+    /** Null puts it back, with what turned along and nobody set since. */
+    to: z.tuple([coordinate, coordinate, coordinate]).nullable(),
     /** Whether it turns to look at the same things from there. */
     aim: z.enum(["keep", "leave"]).default("keep"),
   }),
@@ -149,6 +162,7 @@ const step = z.union([
     at: index,
     scope: z.enum(valueScopes).default("shot"),
   }),
+  ...partSteps,
 ]);
 export const cutsceneSteps = z.array(step).min(1).max(512);
 type Step = z.output<typeof step>;
@@ -196,11 +210,9 @@ const rangeOf = (
 };
 
 /** The times and texts of a cutscene, and how far each can move. */
-export function describeCutscene(
-  { catalog, script, stored, spoken }: ProjectCutscene,
-  edit?: CutsceneEdit,
-) {
-  const times = cutsceneTimes(stored, edit),
+export function describeCutscene(opened: ProjectCutscene, edit?: CutsceneEdit) {
+  const { catalog, script, stored, spoken } = opened,
+    times = cutsceneTimes(stored, edit),
     { texts } = edit ? withCutsceneEdit(stored, edit) : stored,
     names = cutsceneNames(catalog, script),
     [shortest, longest] = lengthRange(times);
@@ -213,7 +225,7 @@ export function describeCutscene(
     id,
     label: labelOf(record),
     time,
-    original,
+    original: isNewId(id) ? null : original,
     min,
     max,
   });
@@ -233,12 +245,15 @@ export function describeCutscene(
       id,
       kind: groupNames[kind],
       ...(kind === eventKind.subtitle
-        ? { text: textOf(value) }
+        ? {
+            text: textOf(value),
+            ...describeSubtitle(opened, edit, events[0], time),
+          }
         : isSpeech
           ? { stream: value, name: names.speech(value).name }
           : { sound: value, name: names.effect(value).name }),
       time,
-      original,
+      original: group.isNew ? null : original,
       min,
       max,
       ...(isSpeech && {
@@ -307,7 +322,7 @@ export function describeCutscene(
     index,
     ...readText(texts[index] ?? ""),
     ...(texts[index] !== stored.texts[index] && {
-      original: readText(stored.texts[index] ?? ""),
+      original: index in stored.texts ? readText(stored.texts[index]) : null,
     }),
   });
   /** Some follow a track that has no place. A cut to those does nothing. */
@@ -365,7 +380,28 @@ export function describeCutscene(
     characters: cutscene.tracks
       .filter((track) => track.kind === trackKind.actor && isPlaced(track))
       .map(({ index }) => character(index)),
+    captions: describeCaptions(opened, edit),
     parts: times.groups.map(part).sort((a, b) => a.time - b.time),
+    /** Subtitles, recordings and sounds of the original that are gone. */
+    removedParts: times.removedParts.map(
+      ({ id, track, time, record, problem }) => ({
+        id,
+        track,
+        kind: groupNames[record[0]],
+        time,
+        // Its words are those of the original again.
+        label: labelOf(record),
+        canGoBack: !problem,
+      }),
+    ),
+    /** New ones that a shorter cutscene no longer reaches. */
+    lateParts: times.lateParts.map(({ id, track, time, record }) => ({
+      id,
+      track,
+      kind: groupNames[record[0]],
+      time,
+      label: labelOf(record),
+    })),
     /** Events that a shorter cutscene no longer reaches. */
     lost: passed(times.lost),
     /** Events that only a longer one reaches. */
@@ -383,6 +419,7 @@ export function describeCutsceneEdit(
       cameras,
       characters,
       parts,
+      captions,
       lengthRange: _,
       ...rest
     } = describeCutscene(opened, edit),
@@ -409,8 +446,11 @@ export function describeCutsceneEdit(
       .filter(({ animations, removed }) => animations.length || removed.length),
     parts: parts.filter(
       (part) =>
-        ("text" in part && part.text.original) || part.events.some(hasMoved),
+        ("text" in part &&
+          ("original" in part.text || "originalPlace" in part)) ||
+        part.events.some(hasMoved),
     ),
+    captions: captions.filter((caption) => "original" in caption),
   };
 }
 
@@ -437,9 +477,16 @@ export function changeCutscene(
   const { script, stored, spoken } = opened;
   return steps.reduce<CutsceneEdit | null>((current, step) => {
     const edit = current ?? undefined;
+    if (isPartStep(step)) return changeParts(opened, edit, step);
+    if ("restore" in step) {
+      const part = restoredPart(opened, edit, step.restore);
+      if (part) return part.edit;
+    }
     if ("play" in step || "run" in step || "restore" in step)
       return changeAnimations(opened, edit, step);
     if ("remove" in step) {
+      const part = removedPart(opened, edit, step.remove);
+      if (part) return part.edit;
       const one = cutsceneTimes(stored, edit).animations.find(
         ({ id }) => id === step.remove,
       );
@@ -500,7 +547,7 @@ function changeAnimations(
       gone = times.removedAnimations.find((one) => one.id === id);
     requireThat(
       gone,
-      `There is no removed animation with the ID ${id}`,
+      `Nothing with the ID ${id} was removed`,
       "NOT_FOUND",
       "restore",
     );
@@ -628,7 +675,9 @@ function changeCuts(
     cut = times.cuts.find((cut) => cut.id === id && !cut.isEcho);
   requireThat(
     cut,
-    `There is no cut${field === "cut" ? "" : " or animation"} with the ID ${id}`,
+    field === "cut"
+      ? `There is no cut with the ID ${id}`
+      : `Nothing with the ID ${id} can be removed`,
     "NOT_FOUND",
     field,
   );
@@ -657,7 +706,10 @@ function changeCamera(
     "NOT_FOUND",
     "camera",
   );
-  return movePoint(stored, edit, { track: camera, point }, to, aim === "keep");
+  const place = { track: camera, point };
+  return to
+    ? movePoint(stored, edit, place, to, aim === "keep")
+    : resetPoint(stored, edit, place);
 }
 
 function changeValue(
@@ -740,7 +792,7 @@ function changeText(
   // The events that turn them stay as they are.
   requireThat(
     !pages || pages.length === now.pages.length,
-    `Text ${index} has ${now.pages.length} pages, and that cannot change`,
+    `Text ${index} has ${now.pages.length} pages, and this cannot change that. Use addPageTo or removePageOf`,
   );
   pages?.forEach((page, i) => {
     const problem = pageProblem(page, i);

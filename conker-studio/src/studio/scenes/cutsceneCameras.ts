@@ -1,4 +1,4 @@
-import type { CutsceneEdit } from "../types.ts";
+import type { CameraAim, CutsceneEdit } from "../types.ts";
 import {
   AHEAD,
   DEGREE,
@@ -6,7 +6,6 @@ import {
   directionOf,
   isPlaced,
   lookMode,
-  readTrack,
   shotsOf,
   trackKind,
   trackPosition,
@@ -26,10 +25,9 @@ import {
 import {
   filler,
   isSame,
-  isSameView,
   keysOf,
+  strangeness,
   withKeys,
-  type Stretch,
 } from "./cutsceneKeys.ts";
 import { measurePath, type StoredPoint, type Vector } from "./cutscenePath.ts";
 
@@ -163,18 +161,10 @@ function depthsOf(
   };
 }
 
-const turns: number[] = [channel.yaw, channel.pitch];
-const isTurn = (id: number) => turns.includes(id);
-
-/** Keys with the direction of others. What else they change stays. */
-const withDirection = (
-  keys: StoredKey[],
-  from: StoredKey[],
-  own: StoredKey[],
-) =>
-  turns.reduce((list, id) => withKeys(list, id, keysOf(from, id), own), keys);
-const hasDirection = (keys: StoredKey[], from: StoredKey[], all: Stretch[]) =>
-  turns.every((id) => isSameView(keysOf(keys, id), keysOf(from, id), id, all));
+/** What turns a camera up, down and around. */
+export const directions = ["yaw", "pitch"] as const;
+type Direction = CameraAim["byHand"][number];
+const isTurn = (id: number) => directions.some((name) => channel[name] === id);
 
 /** Adds a key in the order of time. */
 function withKey(keys: StoredKey[], key: StoredKey) {
@@ -303,6 +293,95 @@ export function ownAim(
     ? own
     : aimedAlong(stored, track, path, shotsOf(cutsceneOf(lists), track));
 }
+const isPathOwn = (
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+  track: number,
+) => isSame(lists.paths[track], stored.paths[track]);
+
+/** How a camera looks without what was set by hand. */
+export function originalAim(
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+  track: number,
+  { followsPath }: Pick<CameraAim, "followsPath">,
+) {
+  return followsPath && lists.bindings[track]?.[1] === lookMode.angles
+    ? ownAim(stored, lists, track)
+    : (stored.keys[track] ?? []);
+}
+/** Whether two lists turn a camera in the same way. */
+const isSameTurn = (a: StoredKey[], b: StoredKey[], name: Direction) =>
+  isSame(keysOf(a, channel[name]), keysOf(b, channel[name]));
+
+/** Why a camera looks where it does, as far as the project says. */
+export function aimOf(
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+  track: number,
+): CameraAim {
+  const own = stored.keys[track] ?? [],
+    keys = lists.keys[track] ?? [];
+  if (isPathOwn(stored, lists, track))
+    return {
+      followsPath: false,
+      byHand: directions.filter((name) => !isSameTurn(keys, own, name)),
+    };
+  return lists.aims?.[track] ?? guessAim(stored, lists, track);
+}
+/**
+ * Projects from before this was stored do not say whether a camera turned with
+ * its path, but the shape of its turn and tilt does.
+ */
+function guessAim(
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+  track: number,
+): CameraAim {
+  const own = stored.keys[track] ?? [],
+    keys = lists.keys[track] ?? [],
+    aimed = originalAim(stored, lists, track, { followsPath: true }),
+    byHand = directions.filter(
+      (name) => !isSameTurn(keys, own, name) && !isSameTurn(keys, aimed, name),
+    );
+  // One that nobody changed since tells it for sure.
+  const known = directions.find(
+    (name) => isSameTurn(keys, own, name) !== isSameTurn(keys, aimed, name),
+  );
+  if (known) return { followsPath: isSameTurn(keys, aimed, known), byHand };
+  const all = shotsOf(cutsceneOf(lists), track);
+  const [still, turned] = [own, aimed].map((from) =>
+    directions.reduce((sum, name) => {
+      const id = channel[name];
+      return sum + strangeness(keysOf(keys, id), keysOf(from, id), id, all);
+    }, 0),
+  );
+  return { followsPath: turned <= still, byHand };
+}
+
+/** Gives a camera new keys, and the original ones for what is not by hand. */
+export function withAim(
+  stored: CutsceneLists,
+  lists: CutsceneLists,
+  track: number,
+  keys: StoredKey[],
+  aim: CameraAim,
+): CutsceneLists {
+  const own = stored.keys[track] ?? [],
+    original = originalAim(stored, lists, track, aim),
+    next = directions
+      .filter((name) => !aim.byHand.includes(name))
+      .reduce((list, name) => {
+        const id = channel[name];
+        return withKeys(list, id, keysOf(original, id), own);
+      }, keys);
+  return {
+    ...lists,
+    keys: lists.keys.with(track, next),
+    aims: { ...lists.aims, [track]: aim },
+  };
+}
+
 /** Keys for new shots. What turned with a path still does, all through them. */
 export function keysForShots(
   stored: CutsceneLists,
@@ -314,69 +393,93 @@ export function keysForShots(
     if (
       kind !== trackKind.camera ||
       look !== lookMode.angles ||
-      isSame(after.paths[track], stored.paths[track])
+      isPathOwn(stored, after, track)
     )
       return list;
+    const { followsPath, byHand } = aimOf(stored, before, track);
+    if (!followsPath) return list;
     const own = stored.keys[track] ?? [],
       old = ownAim(stored, before, track),
-      now = ownAim(stored, after, track),
-      isLike = (keys: StoredKey[]) => (id: number) =>
-        isSame(keysOf(list, id), keysOf(keys, id)),
-      aimed = turns.filter(isLike(old));
-    // One that is as in the ROM can be so because the camera was not turned.
-    const turning =
-      aimed.length === turns.length
-        ? aimed
-        : aimed.filter((id) => !isLike(own)(id));
-    return turning.reduce(
-      (keys, id) => withKeys(keys, id, keysOf(now, id), own),
-      list,
-    );
+      now = ownAim(stored, after, track);
+    return directions
+      .filter((name) => !byHand.includes(name) && isSameTurn(list, old, name))
+      .reduce((keys, name) => {
+        const id = channel[name];
+        return withKeys(keys, id, keysOf(now, id), own);
+      }, list);
   });
 }
 
-/**
- * Moves one point of a camera's path. A camera that is turned by its own
- * values can go on looking at the same things. With "own" it only does so if
- * nobody turned it by hand.
- */
-export function movePoint(
+interface CameraPath {
+  lists: CutsceneLists;
+  path: StoredPoint[];
+  /** Null for a camera that turns by itself. */
+  keys: StoredKey[] | null;
+}
+/** Finds a camera, and gives the lists with one of its points elsewhere. */
+function withPoint(
   stored: CutsceneLists,
   edit: CutsceneEdit | undefined,
   { track, point }: CameraPoint,
   [x, y, z]: Vector,
-  keepsAim: boolean | "own",
-): CutsceneEdit | null {
+): CameraPath & { changed: CutsceneLists } {
   const lists = edit ? withCutsceneEdit(stored, edit) : stored,
     path = lists.paths[track],
     old = path?.[point];
   if (!old || lists.bindings[track]?.[0] !== trackKind.camera)
     throw Error("This point is no longer there");
   const moved = path.with(point, [x, y, z, old[3]]),
-    changed = { ...lists, paths: lists.paths.with(track, moved) };
-  const isTurned = isTurnedByKeys(
-    readTrack(lists.bindings[track], path, lists.keys[track], track),
-  );
-  if (keepsAim && isTurned && track in lists.keys) {
-    const keys = lists.keys[track],
-      own = stored.keys[track] ?? [];
-    const all = shotsOf(cutsceneOf(lists), track);
-    // From the ROM's own aim, so that a point that goes back leaves no change.
-    // A direction that something else set is the one to keep.
-    const isOwn =
-        stored.paths[track]?.length === path.length &&
-        hasDirection(keys, ownAim(stored, lists, track), all),
-      isBack =
-        isSame(moved, stored.paths[track]) && hasDirection(keys, own, all);
-    const next =
-      isOwn || isBack
-        ? withDirection(keys, ownAim(stored, changed, track), own)
-        : keepsAim === "own"
-          ? keys
-          : aimedAlong(lists, track, moved);
-    changed.keys = lists.keys.with(track, next);
+    keys = lists.keys[track];
+  return {
+    lists,
+    path: moved,
+    keys: keys && lists.bindings[track][1] === lookMode.angles ? keys : null,
+    changed: { ...lists, paths: lists.paths.with(track, moved) },
+  };
+}
+
+/**
+ * Moves one point of a camera's path. A camera that is turned by its own
+ * values can go on looking at the same things.
+ */
+export function movePoint(
+  stored: CutsceneLists,
+  edit: CutsceneEdit | undefined,
+  place: CameraPoint,
+  to: Vector,
+  keepsAim: boolean,
+): CutsceneEdit | null {
+  const { track } = place,
+    { lists, path, keys, changed } = withPoint(stored, edit, place, to);
+  if (!keys) return cutsceneEditOf(stored, changed);
+  const aim = aimOf(stored, lists, track),
+    isAtHome = isPathOwn(stored, changed, track),
+    // Without a turn before, or with the same choice as for the last move.
+    isLikeBefore =
+      aim.followsPath === keepsAim || isPathOwn(stored, lists, track),
+    now = { followsPath: keepsAim, byHand: aim.byHand };
+  // From the ROM's own aim, so that a point that goes back leaves no change.
+  if (!aim.byHand.length && (isLikeBefore || (isAtHome && keepsAim)))
+    return cutsceneEditOf(stored, withAim(stored, changed, track, keys, now));
+  // A direction that something else set is the one to keep.
+  const next = keepsAim ? aimedAlong(lists, track, path) : keys;
+  if (!isLikeBefore) {
+    // What an earlier move left behind stays until it is put back.
+    const original = originalAim(stored, changed, track, now);
+    now.byHand = directions.filter(
+      (name) => aim.byHand.includes(name) || !isSameTurn(next, original, name),
+    );
   }
-  return cutsceneEditOf(stored, changed);
+  return cutsceneEditOf(
+    stored,
+    isAtHome
+      ? withAim(stored, changed, track, next, now)
+      : {
+          ...changed,
+          keys: lists.keys.with(track, next),
+          aims: { ...lists.aims, [track]: now },
+        },
+  );
 }
 
 /** Whether a point is somewhere else than in the ROM. */
@@ -398,10 +501,17 @@ export function resetPoint(
   edit: CutsceneEdit | undefined,
   place: CameraPoint,
 ): CutsceneEdit | null {
-  const own = stored.paths[place.track]?.[place.point];
+  const { track, point } = place,
+    own = stored.paths[track]?.[point];
   if (!own) throw Error("The original has no such point");
-  const [x, y, z] = own;
-  return movePoint(stored, edit, place, [x, y, z], "own");
+  const [x, y, z] = own,
+    { lists, keys, changed } = withPoint(stored, edit, place, [x, y, z]);
+  return cutsceneEditOf(
+    stored,
+    keys
+      ? withAim(stored, changed, track, keys, aimOf(stored, lists, track))
+      : changed,
+  );
 }
 
 /** Puts back the path and the values of a camera. */

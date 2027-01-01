@@ -17,9 +17,11 @@ import { AnimationEditor } from "./AnimationEditor.tsx";
 import { chosenCamera } from "./cameraPoints.ts";
 import { CameraPath } from "./CameraPath.tsx";
 import { CameraValues } from "./CameraValues.tsx";
+import { Captions } from "./Captions.tsx";
 import { CutsceneLinks } from "./CutsceneLinks.tsx";
 import { CutsceneTiming } from "./CutsceneTiming.tsx";
 import { timelineOf, useCutscene, type OpenCutscene } from "./loadCutscene.ts";
+import { NewParts } from "./NewParts.tsx";
 import { SoundTimes } from "./SoundTimes.tsx";
 import { SubtitleEditor } from "./SubtitleEditor.tsx";
 import { trackRow, type TimelineRow } from "./timelineRows.ts";
@@ -125,7 +127,9 @@ function ChosenRow({
   }, [row.id]);
   return (
     <section className="cutscene-chosen" aria-label="Chosen row">
-      <h3 ref={name}>{row.name}</h3>
+      <h3 ref={name} tabIndex={-1}>
+        {row.name}
+      </h3>
       {row.detail && <small>{row.detail}</small>}
       {row.look && <small>Looks like: {row.look.toLowerCase()}</small>}
       {row.asset && <AssetLink id={row.asset} />}
@@ -157,9 +161,17 @@ function ChosenRow({
               opened={opened}
               bubble={subtitle}
               group={groups[0]}
+              onRemoved={clear}
             />
           ) : (
-            <SoundTimes script={script} opened={opened} groups={groups} />
+            <SoundTimes
+              script={script}
+              opened={opened}
+              groups={groups}
+              onRemoved={(isLast) =>
+                isLast ? clear() : name.current?.focus({ preventScroll: true })
+              }
+            />
           )}
         </section>
       )}
@@ -205,6 +217,10 @@ function Contents({ script, opened }: { script: Asset; opened: OpenCutscene }) {
         />
       )}
       <CutsceneTiming script={script} opened={opened} />
+      <section className="cutscene-timing" aria-label="Words and sounds">
+        <NewParts script={script} opened={opened} />
+        <Captions script={script} opened={opened} />
+      </section>
       {!row && (
         <p ref={hint} tabIndex={-1}>
           Choose a row of the timeline, or click a character, object or camera,
