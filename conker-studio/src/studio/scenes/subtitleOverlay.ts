@@ -1,136 +1,47 @@
-import * as THREE from "three";
-import type { ViewerTexture } from "../../viewer/viewerTypes.ts";
-import type { StudioController } from "../controller/StudioController.ts";
-import { modelViewer } from "../desktopViewer.ts";
-import { boxSize, picture, placeBox, readFont } from "./bubbleBox.ts";
-import {
-  iconResources,
-  layPage,
-  measurePage,
-  type TextColor,
-  type TextItem,
-} from "./bubbleText.ts";
+import type * as THREE from "three";
+import { boxSize, placeBox } from "./bubbleBox.ts";
+import { layPage, measurePage } from "./bubbleText.ts";
 import {
   bubbleAt,
   type Bubble,
   type BubbleState,
 } from "./cutsceneSubtitles.ts";
+import {
+  BLACK,
+  resource,
+  WHITE,
+  type Color,
+  type GameLetters,
+} from "./gameLetters.ts";
+import { createPictureCanvas } from "./pictureCanvas.ts";
 
-type Color = [number, number, number];
-const { width: WIDTH, height: HEIGHT } = picture;
-/** It leaves out the outermost columns. */
-const EDGE = 2;
-
-const resource = (native: number) => `flat-${native}-0.png`;
 const box = resource(0x1047);
 const cloud = resource(0x1048);
 const tail = resource(0x1049);
 const circle = resource(0x104a);
 const jaggedTail = resource(0x4b4);
-const pictures = [
-  box,
-  cloud,
-  tail,
-  circle,
-  jaggedTail,
-  ...iconResources.map(resource),
-];
+/** What a bubble needs besides letters. */
+export const bubblePictures = [box, cloud, tail, circle, jaggedTail];
 
-const BLACK: Color = [0, 0, 0];
-const WHITE: Color = [255, 255, 255];
+/** Which of the colors has white text. */
 const DARK = 2;
 const bubbleColors: Color[] = [WHITE, [255, 255, 160], [60, 60, 60]];
-const textColors: Record<Exclude<TextColor, "text">, Color> = {
-  red: [255, 0, 0],
-  green: [0, 255, 0],
-  blue: [0, 0, 255],
-  yellow: [255, 255, 0],
-};
 /** Marks what is chosen, as in the rest of the scene. */
 const CHOSEN = "#ffa057";
 const SHADOW = 64 / 255;
 const THOUGHT = 170 / 255;
-/** Ticks for each frame of a sign, and for the pulse of a text. */
-const SIGN_FRAME = 4;
-const PULSE = 32;
 const PULSE_CODE = "\xa6";
 /** A page with a pulse or a sign changes all the time. */
-const MOVING = /[\xa6\xb2-\xb5]/;
-/** Finer than this is not visible, and takes long to draw. */
-const LARGEST_SCALE = 3;
-
+const MOVING = /[\xa6\xb2-\xb5\xbb]/;
 /** Steps that the large circle of a thought has moved, until it is there. */
 const slideOf = (bubble: Bubble, time: number) =>
   Math.min(20, Math.max(0, Math.floor((time - bubble.from) / 2)));
 
 /** Draws subtitles over the picture of a cutscene, as the game does. */
-export function createSubtitleOverlay(
-  { catalog }: StudioController,
-  changed: () => void,
-) {
-  const canvas = document.createElement("canvas"),
-    ctx = canvas.getContext("2d")!,
-    map = new THREE.CanvasTexture(canvas),
-    material = new THREE.MeshBasicMaterial({
-      map,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    }),
-    plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material),
-    lens = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
-    sources = new Map<string, { texture: ViewerTexture; flipped: boolean }>(),
-    stamps = new Map<string, HTMLCanvasElement>(),
-    font = readFont(catalog.list);
-  // Three.js leaves a flip turned on, and WebGL then refuses its 3D textures.
-  map.flipY = false;
-  map.repeat.y = -1;
-  map.offset.y = 1;
-  plane.frustumCulled = false;
-  let loading: Promise<void> | null = null,
-    ready = false,
-    /** What the canvas holds, as sending it to the graphics card is slow. */
-    drawn: { bubbles: Bubble[]; look: string } | null = null;
+export function createSubtitleOverlay(letters: GameLetters) {
+  const { ctx, draw, close } = createPictureCanvas(),
+    { font, stamp } = letters;
 
-  async function load() {
-    const glyphs = catalog.list.filter((row) => row.family === "font");
-    await Promise.all(
-      [...glyphs.map(({ image }) => image), ...pictures].map(async (image) => {
-        const texture = await modelViewer().texture(image),
-          row = catalog.records.get("texture:" + image.replace(".png", ""));
-        if (texture) sources.set(image, { texture, flipped: !!row?.bottom });
-      }),
-    );
-    ready = true;
-    changed();
-  }
-
-  /** A picture in a color. A glyph has its shape in its gray value. */
-  function stamp(image: string, color: Color, isShape: boolean) {
-    const key = [image, isShape, ...color].join(),
-      source = sources.get(image);
-    if (stamps.has(key) || !source) return stamps.get(key);
-    const { w, h, data } = source.texture,
-      drawn = document.createElement("canvas"),
-      isGlyph = image.startsWith("glyph-"),
-      pixels = new ImageData(w, h);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        // The game keeps these rows from the bottom up, and so draws them.
-        const from = 4 * ((source.flipped ? h - 1 - y : y) * w + x),
-          to = 4 * (y * w + x);
-        for (let part = 0; part < 3; part++)
-          pixels.data[to + part] = isShape
-            ? color[part]
-            : (data[from + part] * color[part]) / 255;
-        pixels.data[to + 3] = data[from + (isGlyph ? 0 : 3)];
-      }
-    drawn.width = w;
-    drawn.height = h;
-    drawn.getContext("2d")!.putImageData(pixels, 0, 0);
-    stamps.set(key, drawn);
-    return drawn;
-  }
   function sprite(
     image: string,
     [x, y]: number[],
@@ -151,40 +62,6 @@ export function createSubtitleOverlay(
     if (mirrored) ctx.scale(-1, 1);
     ctx.drawImage(drawn, 0, 0, wide, high);
     ctx.restore();
-  }
-
-  function drawText(
-    items: TextItem[],
-    [left, top]: number[],
-    own: Color,
-    opacity: number,
-    time: number,
-    pulse: number,
-  ) {
-    const wave = (Math.cos((2 * Math.PI * time) / pulse) + 1) / 2,
-      low = Math.min(opacity, 127 / 255);
-    for (const { x, y, glyph, icon, color, pulses } of items) {
-      const image =
-          glyph?.image ??
-          resource(
-            icon!.frames[Math.floor(time / SIGN_FRAME) % icon!.frames.length],
-          ),
-        rgb = color === "text" ? own : textColors[color],
-        drawn = stamp(
-          image,
-          icon?.tinted === false ? WHITE : rgb,
-          !icon || icon.tinted,
-        );
-      if (!drawn) continue;
-      ctx.globalAlpha = pulses ? low + (opacity - low) * wave : opacity;
-      // The game skips the first row and column of an icon.
-      ctx.drawImage(
-        drawn,
-        left + x - (icon ? drawn.width / 2 + 1 : 0),
-        top + y - (icon ? drawn.height / 2 + 1 : 0),
-      );
-    }
-    ctx.globalAlpha = 1;
   }
 
   function drawBubble(
@@ -264,7 +141,8 @@ export function createSubtitleOverlay(
     const page = bubble.pages[state.page],
       room = measurePage(font, page);
     // The text stays where the full box has its middle.
-    drawText(
+    letters.drawText(
+      ctx,
       layPage(font, page),
       [
         Math.trunc(over[0] - Math.trunc(w / 16)) -
@@ -275,8 +153,7 @@ export function createSubtitleOverlay(
       state.color === DARK ? WHITE : BLACK,
       state.text,
       time,
-      // Each code for a pulse on the page moves it on once more.
-      PULSE / Math.max(1, page.split(PULSE_CODE).length - 1),
+      page.split(PULSE_CODE).length - 1,
     );
     if (!isChosen) return;
     ctx.strokeStyle = CHOSEN;
@@ -288,30 +165,6 @@ export function createSubtitleOverlay(
     );
   }
 
-  function redraw(
-    size: number[],
-    shown: { bubble: Bubble; state: BubbleState }[],
-    chosen: Bubble | null,
-    time: number,
-  ) {
-    if (canvas.width !== size[0] || canvas.height !== size[1]) {
-      [canvas.width, canvas.height] = size;
-      // A texture keeps the size it was first sent with.
-      map.dispose();
-    }
-    ctx.setTransform(size[0] / WIDTH, 0, 0, size[1] / HEIGHT, 0, 0);
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(EDGE, 0, WIDTH - 2 * EDGE, HEIGHT);
-    ctx.clip();
-    // The older of two is on top.
-    for (const { bubble, state } of shown.toReversed())
-      drawBubble(bubble, state, time, bubble === chosen);
-    ctx.restore();
-    map.needsUpdate = true;
-  }
-
   return {
     /** Draws into the part of the view that holds the picture. */
     draw(
@@ -319,45 +172,29 @@ export function createSubtitleOverlay(
       bubbles: Bubble[],
       chosen: Bubble | null,
       time: number,
-      [, , width, height]: readonly number[],
+      area: readonly number[],
     ) {
-      if (!bubbles.length) return;
-      loading ??= load();
+      if (!bubbles.length || !letters.ready()) return;
       const shown = bubbles.flatMap((bubble) => {
         const state = bubbleAt(bubble, time);
         return state ? [{ bubble, state }] : [];
       });
-      if (!ready || !shown.length) return;
-      const ratio = renderer.getPixelRatio(),
-        size = [
-          Math.min(width * ratio, LARGEST_SCALE * WIDTH),
-          Math.min(height * ratio, LARGEST_SCALE * HEIGHT),
-        ].map((side) => Math.max(1, Math.round(side))),
-        // The game draws a new picture every two ticks.
-        tick = Math.floor(time / 2) * 2,
-        look = JSON.stringify([
-          size,
-          shown.map(({ bubble, state }) => [
-            bubbles.indexOf(bubble),
-            state,
-            bubble === chosen,
-            bubble.shape === "thought" && slideOf(bubble, tick),
-            MOVING.test(bubble.pages[state.page]) && tick,
-          ]),
+      if (!shown.length) return;
+      // The game draws a new picture every two ticks.
+      const tick = Math.floor(time / 2) * 2,
+        look = shown.map(({ bubble, state }) => [
+          bubbles.indexOf(bubble),
+          state,
+          bubble === chosen,
+          bubble.shape === "thought" && slideOf(bubble, tick),
+          MOVING.test(bubble.pages[state.page]) && tick,
         ]);
-      if (drawn?.bubbles !== bubbles || drawn.look !== look) {
-        redraw(size, shown, chosen, tick);
-        drawn = { bubbles, look };
-      }
-      const { autoClear } = renderer;
-      renderer.autoClear = false;
-      renderer.render(plane, lens);
-      renderer.autoClear = autoClear;
+      draw(renderer, area, bubbles, look, () => {
+        // The older of two is on top.
+        for (const { bubble, state } of shown.toReversed())
+          drawBubble(bubble, state, tick, bubble === chosen);
+      });
     },
-    close() {
-      map.dispose();
-      material.dispose();
-      plane.geometry.dispose();
-    },
+    close,
   };
 }

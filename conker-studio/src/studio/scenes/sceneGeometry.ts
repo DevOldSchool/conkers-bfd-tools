@@ -2,8 +2,9 @@ import type { Asset, Part } from "../types.ts";
 import * as THREE from "three";
 import { triggerGeometry } from "./volumes.ts";
 
+export const REPEAT = 10497;
 const wrap = (mode: number) =>
-  mode === 10497
+  mode === REPEAT
     ? THREE.RepeatWrapping
     : mode === 33648
       ? THREE.MirroredRepeatWrapping

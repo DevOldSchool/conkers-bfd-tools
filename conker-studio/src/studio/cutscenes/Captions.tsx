@@ -1,5 +1,5 @@
 import { Button } from "../../components/Button/Button.tsx";
-import { captionsOf, type Caption } from "../scenes/captions.ts";
+import type { Caption } from "../scenes/captions.ts";
 import { clock } from "../scenes/cutscene.ts";
 import { captionPageProblem } from "../scenes/subtitleText.ts";
 import { useStudio } from "../StudioContext.ts";
@@ -16,7 +16,7 @@ export function Captions({
   script: Asset;
   opened: OpenCutscene;
 }) {
-  const captions = captionsOf(opened.stored, opened.edit);
+  const { captions } = opened;
   if (!captions.length) return null;
   return (
     <details open>

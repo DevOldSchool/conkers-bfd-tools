@@ -18,13 +18,15 @@ export interface Caption {
   originals: string[];
   /** When each page after the first comes. Some never do. */
   turns: number[];
+  /** When it goes. */
+  until: number;
 }
 
 export function captionsOf(
   stored: CutsceneLists,
   edit: CutsceneEdit | undefined,
 ): Caption[] {
-  const { events, lists } = open(stored, edit);
+  const { events, lists, end } = open(stored, edit);
   return events
     .flatMap((own, track) =>
       inOrder(own).flatMap(({ record, time }, i, all) => {
@@ -59,6 +61,7 @@ export function captionsOf(
               .slice(0, ends < 0 ? others.length : ends)
               .slice(0, pages.length - 1)
               .map(({ time }) => time),
+            until: ends < 0 ? end : others[ends].time,
           },
         ];
       }),

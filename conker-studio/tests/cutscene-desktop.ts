@@ -189,16 +189,66 @@ try {
   await openCutscene(sung);
   assert.equal(await editOf(sung), undefined);
   const words = await field("Text of caption page 2").inputValue();
-  await change(sung, /Caption text/, () =>
-    write("Text of caption page 2", "la la la"),
+  const sings = 2100;
+  await change(
+    sung,
+    /Caption text/,
+    () => write("Text of caption page 2", "la la la"),
+    sings,
   );
-  await change(sung, /Caption text/, () =>
-    click("Text of caption page 2: back to the original"),
+  await change(
+    sung,
+    /Caption text/,
+    () => click("Text of caption page 2: back to the original"),
+    sings,
   );
   assert.equal(await editOf(sung), undefined);
   assert.equal(await field("Text of caption page 2").inputValue(), words);
   await write("Text of caption page 2", "la la la");
   await page.waitForFunction((id) => !!studio.edited[id], sung);
+  // From outside, its words are below the picture.
+  await click("Outside");
+  assert.equal(await field("Subtitle").innerText(), "la la la");
+  await click("Camera");
+
+  // Prune juice pours from the barrel soon after the start.
+  const pours = "script:0:2";
+  await openCutscene(pours);
+  /** How much of the picture is juice, and what shows through a row of it. */
+  const juiceAt = async (time: number) =>
+    page.evaluate(
+      async (url) => {
+        const image = await createImageBitmap(await (await fetch(url)).blob()),
+          { width, height } = image,
+          context = new OffscreenCanvas(width, height).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, width, height),
+          isJuice = (at: number) =>
+            data[at] > 60 && data[at + 1] < 40 && data[at + 2] > 60;
+        let count = 0;
+        for (let at = 0; at < data.length; at += 4) if (isJuice(at)) count++;
+        const row = Array.from(
+            { length: width },
+            (_, x) => 4 * (Math.round(height * 0.4) * width + x),
+          ),
+          stream = row.slice(
+            row.findIndex(isJuice),
+            row.findLastIndex(isJuice),
+          );
+        return {
+          share: count / (width * height),
+          gaps: stream.filter(
+            (at) => data[at + 1] >= Math.min(data[at], data[at + 2]),
+          ).length,
+        };
+      },
+      await picture(time),
+    );
+  assert((await juiceAt(0)).share < 0.001);
+  const juice = await juiceAt(120);
+  assert(juice.share > 0.02, `Juice: ${juice.share}`);
+  assert.equal(juice.gaps, 0, "It is a single stream");
+  assert((await juiceAt(0)).share < 0.001);
 
   // It is all there when the project opens again.
   const saved = [await editOf(script), await editOf(sung)];

@@ -17,6 +17,7 @@ import {
 } from "../scenes/cutsceneEdit.ts";
 import { loadMusic, type Score } from "../scenes/cutsceneMusic.ts";
 import { streamsOf } from "../scenes/cutsceneSpeech.ts";
+import { captionsOf, type Caption } from "../scenes/captions.ts";
 import { readBubbles, type Bubble } from "../scenes/cutsceneSubtitles.ts";
 import { cutsceneTimes, type CutsceneTimes } from "../scenes/cutsceneTimes.ts";
 import { useStudio } from "../StudioContext.ts";
@@ -39,6 +40,7 @@ export interface OpenCutscene {
   times: CutsceneTimes;
   scores: Map<number, Score>;
   bubbles: Bubble[];
+  captions: Caption[];
   /** What its subtitles say in the project. */
   texts: string[];
 }
@@ -78,6 +80,7 @@ async function load(
     times: cutsceneTimes(stored, edit),
     scores,
     bubbles: readBubbles(cutscene, texts),
+    captions: captionsOf(stored, edit),
     texts,
   };
 }

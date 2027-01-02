@@ -8,7 +8,7 @@ import {
 } from "./collision.ts";
 import type { StudioController } from "../controller/StudioController.ts";
 import type { Tab, Asset, CutsceneEdit, Part } from "../types.ts";
-import type { ViewerModel } from "../../viewer/viewerTypes.ts";
+import type { ViewerModel, ViewerTexture } from "../../viewer/viewerTypes.ts";
 import { scrollTile, spin, loadSequences } from "./scenery-motion.ts";
 import { sequenceFrame, deformation } from "./liquids.ts";
 import {
@@ -29,6 +29,7 @@ import {
   createSceneTexture,
   createSceneMarker,
   disposeSceneResources,
+  REPEAT,
 } from "./sceneGeometry.ts";
 import {
   addedLater,
@@ -75,9 +76,12 @@ import {
   skyRows,
   type SkyChanges,
 } from "./cutsceneSky.ts";
+import { createCaptionOverlay } from "./captionOverlay.ts";
+import { createGameLetters } from "./gameLetters.ts";
+import { createLiquidRibbons } from "./liquidRibbons.ts";
 import { createFadeOverlay } from "./fadeOverlay.ts";
 import { createSkyOverlay } from "./skyOverlay.ts";
-import { createSubtitleOverlay } from "./subtitleOverlay.ts";
+import { bubblePictures, createSubtitleOverlay } from "./subtitleOverlay.ts";
 import {
   createCutsceneStage,
   type Body,
@@ -142,7 +146,9 @@ export function createSceneRenderer(
     camera = new THREE.PerspectiveCamera(45, 1, 1, 120000),
     lens = camera.clone(),
     cameras = createCutsceneOverlay();
-  const subtitles = createSubtitleOverlay(studio, () => draw()),
+  const letters = createGameLetters(studio, bubblePictures, () => draw()),
+    subtitles = createSubtitleOverlay(letters),
+    captions = createCaptionOverlay(letters),
     fades = createFadeOverlay();
   let cutsceneFrame: CutsceneFrame | null = null,
     skyBefore: SkyChanges | undefined;
@@ -225,18 +231,27 @@ export function createSceneRenderer(
     if (!surfaces.has(image)) surfaces.set(image, { uses: [], original });
     surfaces.get(image)!.uses.push({ ...use, stamp: "Original" });
   }
-  const sky = createSkyOverlay(
-    async (image, create) => {
+  /** Makes a material for a picture, which the project can have edited. */
+  const pictureMaterial =
+    (wrap: number[]) =>
+    async (
+      image: string,
+      create: (original: ViewerTexture) => THREE.MeshBasicMaterial,
+    ) => {
       const original = await modelViewer().texture(image);
       if (!original || closed) return null;
       const material = create(original),
-        part = { wrap: [], isSmooth: true };
+        part = { wrap, isSmooth: true };
       material.map = createSceneTexture(part, original);
       addSurface(image, original, { material, part });
       return material;
-    },
-    () => void refresh().catch(studio.fail),
-  );
+    };
+  const sky = createSkyOverlay(
+      pictureMaterial([]),
+      () => void refresh().catch(studio.fail),
+    ),
+    ribbons = createLiquidRibbons(pictureMaterial([REPEAT, REPEAT]));
+  scene.add(ribbons.group);
   const cullable = new Set<THREE.MeshBasicMaterial>();
   // Every clone of a model uses the same material. Replace its texture once,
   // leaving unrelated buffers, draw order, camera and sibling instances intact.
@@ -481,6 +496,7 @@ export function createSceneRenderer(
     skyBefore = undefined;
     studio.stagedCutscene = null;
     stage.close();
+    ribbons.clear();
     for (const [id, object] of replaced) entries.set(id, object);
     replaced.clear();
     moved.clear();
@@ -585,6 +601,8 @@ export function createSceneRenderer(
     }
     markTracks();
     sync();
+    await ribbons.open(cutscene, rows);
+    if (staging !== own) return;
     if (!(await stage.open(id, cutscene, rows[0]?.scene)) || staging !== own)
       return;
     for (const { id: actor, object, parts } of stage.objects()) {
@@ -633,6 +651,7 @@ export function createSceneRenderer(
       switches = objectSwitches(cutscene, time),
       everyone = showsEveryone(cutscene, time);
     stage.pose(time, !!tab.layers.character);
+    ribbons.pose(time);
     for (const [id, object] of entries) {
       const source = studio.catalog.records.get(id),
         track = moved.get(id),
@@ -757,6 +776,7 @@ export function createSceneRenderer(
     if (!renderPicture(cutsceneFrame, live, area)) return false;
     subtitles.draw(renderer, bubbles, chosenSubtitle, time, area);
     fades.draw(renderer, fadeAt(cutsceneFrame.cutscene, time));
+    captions.draw(renderer, cutsceneFrame.captions, time, area);
     useWholeCanvas(width, height);
     return true;
   }
@@ -1280,7 +1300,9 @@ export function createSceneRenderer(
       staging = null;
       studio.stagedCutscene = null;
       stage.close();
+      ribbons.clear();
       subtitles.close();
+      captions.close();
       fades.close();
       sky.close();
       controls.dispose();

@@ -9,6 +9,7 @@ import { Button } from "../../components/Button/Button.tsx";
 import { Toolbar } from "../../components/Toolbar/Toolbar.tsx";
 import { ZoomControls } from "../../components/ZoomControls/ZoomControls.tsx";
 import { displayText } from "../audio/dialogue.ts";
+import { captionPageAt } from "../scenes/captionLook.ts";
 import {
   clock,
   liveCamera,
@@ -57,7 +58,7 @@ export function CutsceneTimeline({
 }) {
   const studio = useStudio(),
     tab = studio.tab,
-    { cutscene, bubbles } = opened,
+    { cutscene, bubbles, captions } = opened,
     { start, length, tracks } = cutscene,
     playback = useCutscenePlayback(script, opened),
     { playing, ready, silent, jump } = playback,
@@ -105,6 +106,7 @@ export function CutsceneTimeline({
         live: liveCamera(shown, tick),
         through,
         subtitles: bubbles,
+        captions,
         chosen: chosen?.tracks ?? [],
         chosenSubtitle: chosen?.subtitle ?? null,
         chosenCamera: picked?.camera.index ?? null,
@@ -112,7 +114,7 @@ export function CutsceneTimeline({
         dragPoint: isLocked ? null : dragPoint,
       }),
     [
-      ...[cutscene, edits, tick, through, bubbles, chosen, moved],
+      ...[cutscene, edits, tick, through, bubbles, captions, chosen, moved],
       ...[draft, picked?.point, isLocked],
     ],
   );
@@ -329,7 +331,7 @@ export function CutsceneTimeline({
         dragEvent={isLocked ? null : dragEvent}
         draggedTo={draggedTo}
       />
-      {/* Through the camera, the picture has the game's own bubbles. */}
+      {/* Through the camera, the picture has the game's own text. */}
       {!through && (
         <p className="cutscene-subtitle" role="group" aria-label="Subtitle">
           {bubbles.map((bubble, index) => {
@@ -339,6 +341,11 @@ export function CutsceneTimeline({
                 <span key={index}>{displayText(bubble.pages[state.page])}</span>
               )
             );
+          })}
+          {captions.map((caption, index) => {
+            const shown = captionPageAt(caption, tick),
+              words = shown && displayText(caption.pages[shown.page]);
+            return words && <span key={`caption ${index}`}>{words}</span>;
           })}
         </p>
       )}
