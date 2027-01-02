@@ -37,11 +37,13 @@ import {
   resetPoint,
   type CameraPoint,
 } from "../scenes/cutsceneCameras.ts";
+import { setCaption } from "../scenes/captions.ts";
 import { setText } from "../scenes/cutsceneEdit.ts";
 import type { Vector } from "../scenes/cutscenePath.ts";
 import { spokenParts, spokenSeconds } from "../scenes/cutsceneSpeech.ts";
 import {
   addCut,
+  cutsceneTimes,
   moveCut,
   moveEvents,
   movableCuts,
@@ -51,10 +53,28 @@ import {
   setLength,
   type CutTime,
   type CutsceneTimes,
+  type EventPlace,
+  type EventTime,
   type Movement,
   type Moving,
+  type RemovedPart,
+  type TimedRecord,
 } from "../scenes/cutsceneTimes.ts";
 import type { Asset, CutsceneEdit } from "../types.ts";
+import {
+  addSound,
+  addSpeech,
+  addSubtitle,
+  removePart,
+  restorePart,
+  type NewSound,
+} from "../scenes/partEdits.ts";
+import {
+  addPage,
+  placeSubtitle,
+  removePage,
+  restorePage,
+} from "../scenes/subtitlePages.ts";
 import type { OpenCutscene } from "./loadCutscene.ts";
 
 export const toTicks = (seconds: number) =>
@@ -180,12 +200,18 @@ export function movementFor(
 /** What a change is called in the history. */
 function movedName(moving: Moving) {
   if ("animation" in moving) return `Animation ${moving.animation}`;
-  const { record } = "events" in moving ? moving.events[0] : moving;
-  if (record[0] === eventKind.subtitle)
-    return "events" in moving ? "Subtitle" : "Subtitle event";
-  return record[0] === eventKind.speech
-    ? `Speech ${record[2]}`
-    : `Sound effect ${record[2]}`;
+  if ("events" in moving) return partName(moving.events[0]);
+  const { record } = moving;
+  return record[0] === eventKind.subtitle
+    ? "Subtitle event"
+    : partName({ record });
+}
+/** What a subtitle, recording or sound is called there. */
+function partName({ record: [kind, , value] }: Pick<TimedRecord, "record">) {
+  if (kind === eventKind.subtitle) return "Subtitle";
+  return kind === eventKind.speech
+    ? `Speech ${value}`
+    : `Sound effect ${value}`;
 }
 /** Moves something, and what goes with it, so that it is at a time. */
 export const moveTo = (
@@ -398,4 +424,171 @@ export const changeText = (
     opened,
     `Subtitle text ${index}`,
     setText(opened.stored, opened.edit, index, text),
+  );
+export const changeCaption = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  index: number,
+  pages: string[],
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Caption text ${index}`,
+    setCaption(opened.stored, opened.edit, index, pages),
+  );
+
+/** What a new subtitle or page says until the user types its words. */
+const PLACEHOLDER = "...";
+/** Adds something, and gives the ID of what is new if the project has it. */
+async function addNew(
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  label: string,
+  value: CutsceneEdit | null,
+) {
+  const idsOf = ({ groups }: CutsceneTimes) =>
+      groups.map(({ events: [first] }) => first.id),
+    before = new Set(idsOf(opened.times)),
+    isAdded = await change(studio, script, opened, label, value);
+  if (!isAdded) return null;
+  const now = cutsceneTimes(opened.stored, value ?? undefined);
+  return idsOf(now).find((id) => !before.has(id)) ?? null;
+}
+export const newSubtitle = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  time: number,
+) =>
+  addNew(
+    studio,
+    script,
+    opened,
+    `New subtitle at ${clock(time)}`,
+    addSubtitle(opened.stored, opened.edit, { time, text: PLACEHOLDER }),
+  );
+export const newSound = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  sound: NewSound,
+  /** Whether it plays until something stops it. */
+  isHeld: boolean,
+) =>
+  addNew(
+    studio,
+    script,
+    opened,
+    `New sound effect ${sound.sound} at ${clock(sound.time)}`,
+    addSound(opened.stored, opened.edit, sound, isHeld),
+  );
+export const newSpeech = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  speech: { track: number; time: number; stream: number },
+) =>
+  addNew(
+    studio,
+    script,
+    opened,
+    `New speech ${speech.stream} at ${clock(speech.time)}`,
+    addSpeech(opened.stored, opened.edit, speech),
+  );
+/** Takes away a subtitle, recording or sound, by what starts it. */
+export const takePart = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  first: EventPlace & TimedRecord,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `${partName(first)} at ${clock(first.time)} removed`,
+    removePart(
+      opened.stored,
+      opened.edit,
+      first,
+      spokenParts(
+        opened.original,
+        spokenSeconds(studio.catalog.records, studio.edited),
+      ),
+    ),
+  );
+export const putPartBack = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  part: RemovedPart,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `${partName(part)} at ${clock(part.time)} put back`,
+    restorePart(opened.stored, opened.edit, part.id),
+  );
+export const newPage = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  subtitle: EventPlace,
+  time: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `New page of a subtitle at ${clock(time)}`,
+    addPage(opened.stored, opened.edit, subtitle, { time, text: PLACEHOLDER }),
+  );
+export const takePage = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  subtitle: EventPlace,
+  page: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Page ${page + 1} of a subtitle removed`,
+    removePage(opened.stored, opened.edit, subtitle, page),
+  );
+export const putPageBack = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  subtitle: EventPlace,
+  page: number,
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    "Page of a subtitle put back",
+    restorePage(opened.stored, opened.edit, subtitle, page),
+  );
+/** Moves a bubble. Nothing puts it back to where the ROM has it. */
+export const changePlace = (
+  studio: StudioController,
+  script: Asset,
+  opened: OpenCutscene,
+  { track, position, time: from }: EventTime,
+  time: number,
+  to: Parameters<typeof placeSubtitle>[4],
+) =>
+  change(
+    studio,
+    script,
+    opened,
+    `Place of the subtitle at ${clock(from)}${to ? "" : " back to the original"}`,
+    placeSubtitle(opened.stored, opened.edit, { track, position }, time, to),
   );

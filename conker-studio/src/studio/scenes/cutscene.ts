@@ -109,6 +109,8 @@ export const command = {
 };
 /** The effect that switches between day and night. */
 export const SUNLIGHT = 4;
+/** The effects that start and stop a liquid that pours down. */
+export const columnAction = { start: 6, stop: 18 };
 /** Uses of the caption command that show a text. Others do something else. */
 export const captionStyles = [17, 18, 21];
 /**

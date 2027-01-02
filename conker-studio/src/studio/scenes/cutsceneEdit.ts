@@ -32,13 +32,17 @@ export interface CutsceneLists {
   keys: StoredKey[][];
   events: CutsceneRecord[][];
   texts: string[];
+  /** What the project keeps of its cameras. It is no part of the script. */
+  aims?: CutsceneEdit["aims"];
+  /** What the project took away. It is no part of the script either. */
+  removed?: CutsceneEdit["removed"];
 }
 
 const WORD = 8;
 /** Offsets in a script mod are 16-bit numbers. */
 const MAX_BYTES = 0xffff;
 /** The game's own tables have this many places for each cutscene. */
-const MAX_LISTS = 30;
+export const MAX_LISTS = 30;
 /** With more, the game can lose its place on a curve that turns back. */
 const MAX_POINTS = 256;
 /** More than any stored one. The largest has 706. */
@@ -99,6 +103,8 @@ export function withCutsceneEdit(
   edit: CutsceneEdit,
 ): CutsceneLists {
   const changed = { ...lists };
+  if (edit.aims) changed.aims = edit.aims;
+  if (edit.removed) changed.removed = edit.removed;
   for (const field of fields)
     Object.assign(changed, {
       [field]: Object.assign([...lists[field]], edit[field]),
@@ -209,6 +215,14 @@ export function cutsceneEditOf(
     if (changed.length)
       Object.assign(edit, { [field]: Object.fromEntries(changed) });
   }
+  const aims = Object.entries(lists.aims ?? {}).filter(
+    ([track]) => edit.paths?.[track],
+  );
+  if (aims.length) edit.aims = Object.fromEntries(aims);
+  const removed = Object.entries(lists.removed ?? {}).filter(
+    ([track, events]) => events.length && edit.events?.[track],
+  );
+  if (removed.length) edit.removed = Object.fromEntries(removed);
   return Object.keys(edit).length > 1 ? edit : null;
 }
 
@@ -429,7 +443,9 @@ export function checkCutsceneEdit(
       Object.entries(edit).every(
         ([key, lists]) =>
           key === "kind" ||
-          (fields.some((field) => field === key) &&
+          ((key === "aims" ||
+            key === "removed" ||
+            fields.some((field) => field === key)) &&
             isPlain(lists) &&
             Object.keys(lists).length > 0),
       ),
@@ -452,6 +468,38 @@ export function checkCutsceneEdit(
       if (Number(key) === next) next++;
       checkList(name, field, value);
     }
+  }
+  for (const [track, aim] of Object.entries(edit.aims ?? {}))
+    requireThat(
+      edit.paths?.[track] &&
+        isPlain(aim) &&
+        Object.keys(aim).length === 2 &&
+        typeof aim.followsPath === "boolean" &&
+        Array.isArray(aim.byHand) &&
+        new Set(aim.byHand).size === aim.byHand.length &&
+        aim.byHand.every((name) => name === "yaw" || name === "pitch"),
+      `${id} aim ${track} does not belong to a changed path`,
+      "INVALID_INPUT",
+      id,
+    );
+  for (const [track, events] of Object.entries(edit.removed ?? {})) {
+    const count = (stored.events[+track] ?? [])
+      .slice(HEADERS)
+      .filter(([kind]) => kind !== eventKind.time).length;
+    requireThat(
+      edit.events?.[track] &&
+        Array.isArray(events) &&
+        events.length > 0 &&
+        events.every(
+          (event, i) =>
+            Number.isInteger(event) &&
+            event > (events[i - 1] ?? -1) &&
+            event < count,
+        ),
+      `${id} removed events ${track} do not belong to a changed event list`,
+      "INVALID_INPUT",
+      id,
+    );
   }
   const edited = withCutsceneEdit(stored, edit);
   // A few stored scripts break a rule themselves, and the game copes.

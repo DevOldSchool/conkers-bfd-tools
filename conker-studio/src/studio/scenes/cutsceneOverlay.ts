@@ -7,6 +7,7 @@ import {
   type Cutscene,
   type CutsceneCamera,
 } from "./cutscene.ts";
+import type { Caption } from "./captions.ts";
 import type { Bubble } from "./cutsceneSubtitles.ts";
 import { disposeSceneResources, radians } from "./sceneGeometry.ts";
 import type { CameraPoint } from "./cutsceneCameras.ts";
@@ -45,6 +46,7 @@ export interface CutsceneFrame {
   /** Whether the view is the camera's own. */
   through: boolean;
   subtitles: Bubble[];
+  captions: Caption[];
   /** The tracks and the subtitle that are picked out. */
   chosen: number[];
   chosenSubtitle: Bubble | null;

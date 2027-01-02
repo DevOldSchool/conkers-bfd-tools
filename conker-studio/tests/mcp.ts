@@ -1034,7 +1034,7 @@ try {
   const by = spokenTo - speaking.time;
   for (const id of [speaking.id, ...speaking.takesAlong!]) {
     const part = partOf(id);
-    assert.equal(part.time - part.original, by, id);
+    assert.equal(part.time - part.original!, by, id);
   }
   assert.partialDeepStrictEqual(partOf(shown.id), {
     text: { shape: "shout", pages: shouted },
@@ -1156,6 +1156,150 @@ try {
     original: null,
     afterEnd: true,
   });
+  // A point of a path goes back without the numbers of the original.
+  const unmoved = await preview(
+    stepsOf(
+      { camera, point: 0, to: [x + 100, y, z] },
+      { camera, point: 0, to: null },
+    ),
+  );
+  await finish(unmoved.token, "rollback");
+  assert.deepEqual((unmoved.changes[0].value as { cameras: [] }).cameras, []);
+
+  // Subtitles, pages, recordings and sounds come and go, and captions change.
+  {
+    const talk = { ...ctx, id: "script:64:10", limit: 100 },
+      original = await call("cutscene_times", talk),
+      change = (...steps: object[]) => ({
+        op: "cutscene",
+        target: talk.id,
+        steps,
+      }),
+      [greeting, answer] = original.results.filter((part) => "text" in part),
+      [caption] = original.captions,
+      [{ track: speaker }] = original.characters,
+      [effect] = original.results.filter(({ kind }) => kind === "sound");
+    assert("text" in greeting && "text" in answer && "sound" in effect);
+    const [pageRoom] = greeting.pageRoom,
+      { events: closing } = greeting,
+      gap = closing.at(-1)!.time + 60,
+      middle = greeting.time + 30;
+    assert(gap + 130 < answer.time);
+    for (const [step, code] of [
+      [{ subtitle: "Hi", at: original.length - 5 }, "OUT_OF_RANGE"],
+      [{ subtitle: "Hi", at: gap, until: gap + 3 }, "OUT_OF_RANGE"],
+      [{ subtitle: "{pink}", at: gap }, "INVALID_INPUT"],
+      [{ addPageTo: "99:0", at: gap, words: "Hi" }, "NOT_FOUND"],
+      [{ addPageTo: greeting.id, at: gap, words: "Hi" }, "OUT_OF_RANGE"],
+      [{ removePageOf: greeting.id, page: 99 }, "INVALID_INPUT"],
+      [{ restorePageOf: greeting.id, page: 0 }, "INVALID_INPUT"],
+      [{ place: greeting.id, at: gap, to: { up: 50 } }, "INVALID_INPUT"],
+      [{ sound: 99999, track: speaker, at: gap }, "NOT_FOUND"],
+      [{ sound: effect.sound, track: 9999, at: gap }, "NOT_FOUND"],
+      [
+        { sound: effect.sound, track: speaker, at: gap, until: gap + 60 },
+        "OUT_OF_RANGE",
+      ],
+      [{ speech: 99999, track: speaker, at: gap }, "NOT_FOUND"],
+      [{ caption: 9999, pages: ["Hi"] }, "NOT_FOUND"],
+      [{ caption: caption.text, pages: ["{red}Hi"] }, "INVALID_INPUT"],
+      [{ restore: greeting.id }, "NOT_FOUND"],
+      [{ remove: "99:0" }, "NOT_FOUND"],
+    ] as const)
+      await call("changes_preview", { ...ctx, changes: [change(step)] }, code);
+    const wordsOf = (pages: string[]) => pages.map((_, i) => `Words ${i}`),
+      additions = [
+        { subtitle: "Nobody asked", at: gap, shape: "shout" },
+        { place: "subtitle:1", at: gap, to: { across: 20, up: 30, lean: 50 } },
+        { addPageTo: greeting.id, at: pageRoom.min, words: "{red}More" },
+        { place: greeting.id, at: middle, to: { across: 33 } },
+        { remove: answer.id },
+        { remove: effect.id },
+        { sound: effect.sound, track: speaker, at: gap + 7 },
+        // One that would never end stops when it is told.
+        { sound: 865, track: speaker, at: gap + 9, until: gap + 90 },
+        { caption: caption.text, pages: wordsOf(caption.pages) },
+      ],
+      added = await preview(change(...additions)),
+      summary = added.changes[0].value as {
+        parts: { id: string }[];
+        removedParts: { id: string; canGoBack: boolean }[];
+        captions: object[];
+      };
+    assert.deepEqual(
+      summary.removedParts
+        .map(({ id, canGoBack }) => [id, canGoBack])
+        .toSorted(),
+      [
+        [answer.id, true],
+        [effect.id, true],
+      ].toSorted(),
+    );
+    assert.partialDeepStrictEqual(summary.captions, [
+      { pages: wordsOf(caption.pages), original: caption.pages },
+    ]);
+    assert.deepEqual(summary.parts.map(({ id }) => id).toSorted(), [
+      greeting.id,
+      "loop:1",
+      "sound:1",
+      "subtitle:1",
+    ]);
+    await finish(added.token, "commit");
+    ctx.revision++;
+    const readTalk = () => call("cutscene_times", { ...talk, ...ctx }),
+      edited = await readTalk(),
+      editedPart = (id: string) =>
+        edited.results.find((part) => part.id === id);
+    const ofRevision = ({ revision: _, ...times }: typeof edited) => times;
+    assert.partialDeepStrictEqual(editedPart("subtitle:1"), {
+      time: gap,
+      original: null,
+      text: { shape: "shout", pages: ["Nobody asked"] },
+      place: { across: 20, up: 30, lean: 50 },
+    });
+    assert.partialDeepStrictEqual(editedPart(greeting.id), {
+      newPages: [greeting.text.pages.length > 1 ? 1 : 0],
+    } satisfies object);
+    assert.equal(editedPart(answer.id), undefined);
+    // History takes it back, and it is still there after the project closes.
+    for (const [direction, expected] of [
+      ["undo", original],
+      ["redo", edited],
+    ] as const) {
+      await call("project_history", { ...ctx, direction });
+      ctx.revision++;
+      assert.deepEqual(ofRevision(await readTalk()), ofRevision(expected));
+    }
+    await call("project_save", ctx);
+    await call("project_close", ctx);
+    ctx.revision = (await call("project_open", { source })).project!.revision;
+    assert.deepEqual(ofRevision(await readTalk()), ofRevision(edited));
+    const undone = await preview(
+      change(
+        { remove: "subtitle:1" },
+        { remove: "sound:1" },
+        { remove: "loop:1" },
+        { place: greeting.id, at: middle, to: null },
+        { removePageOf: greeting.id, page: 1 },
+        { restore: answer.id },
+        { restore: effect.id },
+        { caption: caption.text, pages: caption.pages },
+      ),
+    );
+    assert.equal(undone.changes[0].value, null);
+    await finish(undone.token, "commit");
+    ctx.revision++;
+    assert.deepEqual(ofRevision(await readTalk()), ofRevision(original));
+    // A page of the original has a way back of its own.
+    const turnedBack = await preview(
+      change(
+        { removePageOf: greeting.id, page: 1 },
+        { restorePageOf: greeting.id, page: 1 },
+      ),
+    );
+    await finish(turnedBack.token, "rollback");
+    assert.equal(turnedBack.changes[0].value, null);
+  }
   // Characters play others, in other ways and at other times.
   const acting = inRom.characters.find(
       ({ animations }) =>

@@ -101,6 +101,13 @@ export type CutsceneRecord = [
 ];
 /** Whole lists by their number. One after the last stored list adds a list. */
 export type ChangedLists<T> = Record<string, T>;
+/** Why a camera on a changed path looks where it does. */
+export interface CameraAim {
+  /** Whether it turned with its path, to go on looking at the same things. */
+  followsPath: boolean;
+  /** What no longer comes from that, because something else set it. */
+  byHand: ("yaw" | "pitch")[];
+}
 /** The lists of a scene script that the project replaces. */
 export interface CutsceneEdit {
   kind: "cutscene";
@@ -109,6 +116,17 @@ export interface CutsceneEdit {
   paths?: ChangedLists<StoredPoint[]>;
   bindings?: ChangedLists<StoredBinding>;
   texts?: ChangedLists<string>;
+  /**
+   * For cameras with a changed path, by their track. The game gets none of it.
+   * Projects from before this do not have it.
+   */
+  aims?: ChangedLists<CameraAim>;
+  /**
+   * The subtitles, speech, sounds and mouth movement that the project took
+   * away, by their track: which events of the original they are. The game gets
+   * none of this either.
+   */
+  removed?: ChangedLists<number[]>;
 }
 export interface Transform extends Pose {
   scale: number[];

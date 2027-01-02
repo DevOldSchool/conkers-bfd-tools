@@ -8,6 +8,8 @@ export interface Glyph {
 /** Pictures among the text, by their resource. */
 interface Icon {
   frames: number[];
+  /** How long each frame stays. */
+  ticks: number;
   /** The space it takes in a measured line. */
   width: number;
   height: number;
@@ -37,6 +39,7 @@ const SPACE = 4;
 const LINE = 12;
 const sign = (...frames: number[]): Icon => ({
   frames,
+  ticks: 4,
   width: 12,
   height: 16,
   lift: 2,
@@ -44,12 +47,28 @@ const sign = (...frames: number[]): Icon => ({
 });
 /** The codes that stored texts use (1506ED50). */
 const icons: Record<string, Icon> = {
-  "\xa9": { frames: [0x878], width: 32, height: 18, lift: 3.1, tinted: false },
-  "\xaf": { frames: [0xb7d], width: 46, height: 16, lift: 2, tinted: false },
+  "\xa9": {
+    frames: [0x878],
+    ticks: 4,
+    width: 32,
+    height: 18,
+    lift: 3.1,
+    tinted: false,
+  },
+  "\xaf": {
+    frames: [0xb7d],
+    ticks: 4,
+    width: 46,
+    height: 16,
+    lift: 2,
+    tinted: false,
+  },
   "\xb2": sign(0x1000, 0x1001, 0x1002, 0x1003),
   "\xb3": sign(0x10e0, 0x10e1, 0x10e2, 0x10e3),
   "\xb4": sign(0x108b, 0x108c, 0x108d, 0x108e),
   "\xb5": sign(0xbfd, 0xbfe, 0xbff, 0xc00),
+  // The cursor of a caption that is typed.
+  "\xbb": { ...sign(0x67b, 0x67c), ticks: 16 },
 };
 export const iconResources = Object.values(icons).flatMap(
   ({ frames }) => frames,

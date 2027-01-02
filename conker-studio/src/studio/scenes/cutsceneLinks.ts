@@ -91,6 +91,11 @@ export function cutsceneNames(catalog: Names, script: Asset) {
         ),
       };
     },
+    /** Nothing for one that is no character or object. */
+    ofTrack({ kind, subject }: Pick<CutsceneTrack, "kind" | "subject">) {
+      if (kind === trackKind.actor) return this.character(subject);
+      return kind === trackKind.prop ? this.object(subject) : null;
+    },
     speech(stream: number): NamedRecord {
       const id = "stream:" + stream,
         words = records

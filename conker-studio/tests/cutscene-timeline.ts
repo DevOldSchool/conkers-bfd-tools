@@ -127,14 +127,42 @@ assert.deepEqual(
   groups.map(({ title, rows }) => [title, rows.map(({ id }) => id)]),
   [
     ["Cameras", ["track:0", "track:1"]],
-    ["Characters", ["track:2", "track:5"]],
-    ["Objects", ["track:3"]],
-    ["Subtitles", ["subtitle:4:0", "subtitle:4:1"]],
+    ["Subtitles", ["subtitle:4:5", "subtitle:4:9"]],
     ["Speech", ["speech:5"]],
     ["Sound effects", ["sound:11", "sound:12"]],
+    ["Characters", ["track:2", "track:5"]],
+    ["Objects", ["track:3"]],
     ["Other", ["track:6", "track:9"]],
   ],
 );
+
+// What can be changed comes first, also among the rows of one title.
+{
+  const turned = structuredClone(stored);
+  // Only the last character has a body, and with it animations.
+  turned[1][2][1] = 15;
+  const ordered = timelineRows(
+    {
+      ...catalog,
+      actors: { 1: [{ id: 14, character: 255, body: 3 }] },
+      motions: { 3: { 7: [0, 30] } },
+    } as unknown as AnimationCatalog,
+    script,
+    {
+      cutscene: readCutscene({ start: 10, length: 120 }, turned),
+      scores: new Map(),
+      times: { groups: [], animations },
+    },
+    [],
+    {},
+  );
+  assert.deepEqual(
+    ordered
+      .find(({ title }) => title === "Characters")!
+      .rows.map(({ id }) => id),
+    ["track:5", "track:2"],
+  );
+}
 
 // Every event is on one row, except for the cuts that the shots show.
 const shown = [...rows.values()].flatMap(({ entries }) =>
@@ -193,7 +221,7 @@ assert.deepEqual(rows.get("speech:5")!.tracks, [2]);
 
 // Two subtitles of one track share its keys and events by time. The first one
 // also has what comes before it.
-const [first, second] = ["subtitle:4:0", "subtitle:4:1"].map((id) =>
+const [first, second] = ["subtitle:4:5", "subtitle:4:9"].map((id) =>
   rows.get(id)!,
 );
 assert.deepEqual([first.name, second.name], ["one", "two"]);
@@ -237,7 +265,7 @@ assert.match(first.marks[0].text, /^Key: place up/);
   assert.deepEqual(ids(groups, {}, { ...none, removedAnimations: [gone] }), [
     "track:2",
   ]);
-  assert.deepEqual(ids(changed("subtitle:4:1", "other"), {}), ["subtitle:4:1"]);
+  assert.deepEqual(ids(changed("subtitle:4:9", "other"), {}), ["subtitle:4:9"]);
   assert.deepEqual(ids(groups, { paths: { 1: [] }, keys: { 1: [], 2: [] } }), [
     "track:1",
     "track:2",
@@ -246,12 +274,12 @@ assert.match(first.marks[0].text, /^Key: place up/);
   const shouted = groups.map(({ title, rows }) => ({
     title,
     rows: rows.map((row) =>
-      row.id === "subtitle:4:0"
+      row.id === "subtitle:4:5"
         ? { ...row, subtitle: { ...row.subtitle!, shape: "shout" as const } }
         : row,
     ),
   }));
-  assert.deepEqual(ids(shouted, {}), ["subtitle:4:0"]);
+  assert.deepEqual(ids(shouted, {}), ["subtitle:4:5"]);
   // Music can start speech that is on no list, which is no change.
   const sung = { ...rows.get("speech:5")!, id: "speech:6", entries: [] };
   assert.deepEqual(ids([...groups, { title: "Speech", rows: [sung] }], {}), []);

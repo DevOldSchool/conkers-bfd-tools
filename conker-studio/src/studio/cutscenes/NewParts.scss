@@ -1,0 +1,41 @@
+.new-parts {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 12px;
+
+  > .studio-button {
+    align-self: flex-start;
+  }
+
+  select {
+    min-width: 0;
+  }
+
+  // Names are long, so each field has a line of its own.
+  .control-row {
+    flex-wrap: wrap;
+
+    > select {
+      flex: 1 1 100%;
+    }
+  }
+
+  // A long name is cut off, so that the field stays beside its label.
+  .property-row b {
+    flex: 1 1 50%;
+    flex-wrap: nowrap;
+    min-width: 0;
+
+    > select {
+      flex: 1 1 0;
+      width: 0;
+    }
+  }
+}
+
+// The button stays beside a name of several lines.
+.gone-parts .property-row b {
+  flex: none;
+}

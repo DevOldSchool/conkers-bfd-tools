@@ -18,6 +18,7 @@ import {
   ticksPerSecond,
   trackKind,
   trackOf,
+  valueAt,
   type Cutscene,
   type CutsceneEvent,
   type CutsceneTrack,
@@ -49,6 +50,7 @@ import type {
   EventGroup,
   Moving,
 } from "../scenes/cutsceneTimes.ts";
+import { placeChannels, roundPlace } from "../scenes/subtitlePlaces.ts";
 import type { Asset, Catalog, CutsceneEdit } from "../types.ts";
 
 /** A key or an event, at its stored time. */
@@ -104,6 +106,11 @@ const placeKey = ({ track, position }: { track: number; position: number }) =>
   `${track}:${position}`;
 const at = ({ track, position }: Bubble) => ({ track: track.index, position });
 export const trackRow = (track: number) => "track:" + track;
+/** By the ID of the event that opens it. */
+export const subtitleRow = (id: string) => "subtitle:" + id;
+/** By the number of what plays. */
+export const playedRow = (part: "speech" | "sound" | "music", value: number) =>
+  `${part}:${value}`;
 
 /** How many things a mark names before it only counts them. */
 const NAMED = 4;
@@ -161,7 +168,8 @@ function keysOf(
 
 /**
  * One row for each camera, character, object, subtitle, recording, tune and
- * sound effect of a cutscene. Every event is on a row or is a cut.
+ * sound effect of a cutscene. Every event is on a row or is a cut. What can be
+ * changed comes before the rest.
  */
 export function timelineRows(
   catalog: AnimationCatalog,
@@ -268,7 +276,7 @@ export function timelineRows(
   }
   /** A row for each value of the events of some kinds. */
   function played(
-    prefix: string,
+    prefix: "speech" | "sound" | "music",
     kinds: number[],
     name: (value: number) => NamedRecord,
     bars: Map<number, TimelineBar[]>,
@@ -287,7 +295,7 @@ export function timelineRows(
           isNumbered = text.split(" ").includes(String(value));
         return row(
           {
-            id: `${prefix}:${value}`,
+            id: playedRow(prefix, value),
             name: text,
             detail: isNumbered ? sourceNames(sources) : String(value),
             asset: id,
@@ -353,8 +361,11 @@ export function timelineRows(
   const subtitles = bubbles.map((bubble) =>
     row(
       {
-        // Those of one track keep their order, whatever moves.
-        id: `subtitle:${bubble.track.index}:${onTracks.get(bubble.track)!.indexOf(bubble)}`,
+        // It stays the same whatever moves, comes or goes.
+        id: subtitleRow(
+          byFirst.get(placeKey(at(bubble)))?.events[0].id ??
+            placeKey(at(bubble)),
+        ),
         name: displayText(bubble.pages.join(" ")),
         tracks: [],
         subtitle: bubble,
@@ -465,10 +476,20 @@ export function timelineRows(
     moving.filter((each) => each.kind === kind).map(({ row }) => row);
   const named: number[] = [trackKind.camera, trackKind.actor, trackKind.prop];
 
+  /** Whether the inspector can change something of a row. */
+  function canChange({ tracks: [index], groups, id }: TimelineRow) {
+    if (groups.length) return true;
+    const track = tracks[index];
+    if (!track || id !== trackRow(index)) return false;
+    return track.kind === trackKind.camera
+      ? track.points.length > 0
+      : track.kind === trackKind.actor &&
+          isPlaced(track) &&
+          !!characterAnimations(catalog, script, track.subject);
+  }
+
   return [
     { title: "Cameras", rows: ofKind(trackKind.camera) },
-    { title: "Characters", rows: ofKind(trackKind.actor) },
-    { title: "Objects", rows: ofKind(trackKind.prop) },
     { title: "Subtitles", rows: subtitles },
     {
       title: "Speech",
@@ -484,18 +505,6 @@ export function timelineRows(
       ),
     },
     {
-      title: "Music",
-      rows: played(
-        "music",
-        [eventKind.music],
-        names.music,
-        mapBars(
-          Map.groupBy(tunes, ({ sequence }) => sequence),
-          ({ from, to }) => ({ from, to }),
-        ),
-      ),
-    },
-    {
       title: "Sound effects",
       rows: played(
         "sound",
@@ -508,6 +517,21 @@ export function timelineRows(
         })),
       ),
     },
+    // There can be many, and only their animations change.
+    { title: "Characters", rows: ofKind(trackKind.actor) },
+    { title: "Objects", rows: ofKind(trackKind.prop) },
+    {
+      title: "Music",
+      rows: played(
+        "music",
+        [eventKind.music],
+        names.music,
+        mapBars(
+          Map.groupBy(tunes, ({ sequence }) => sequence),
+          ({ from, to }) => ({ from, to }),
+        ),
+      ),
+    },
     {
       title: "Other",
       rows: moving
@@ -516,6 +540,10 @@ export function timelineRows(
     },
   ]
     .filter(({ rows }) => rows.length)
+    .map(({ title, rows }) => ({
+      title,
+      rows: rows.toSorted((a, b) => +canChange(b) - +canChange(a)),
+    }))
     .map(({ title, rows }) => {
       const numberOf = ({ detail }: TimelineRow) => detail?.split(" · ")[0],
         namesakes = Map.groupBy(rows, ({ name }) => name);
@@ -532,7 +560,7 @@ export function timelineRows(
 /**
  * Marks the rows whose keys, events or words an edit changes. Their IDs are the
  * same without it. A key shows no value, so tracks also go by their lists, and
- * a label has no codes, so subtitles go by their pages.
+ * a label has no codes, so subtitles go by their pages and their place.
  */
 export function markEdited(
   groups: TimelineGroup[],
@@ -556,7 +584,16 @@ export function markEdited(
       ),
     ]),
     contents = ({ entries, subtitle }: Partial<TimelineRow> = {}) =>
-      JSON.stringify([entries ?? [], subtitle?.shape, subtitle?.pages]);
+      JSON.stringify([
+        // Its keys can be others that say the same, for one beside it.
+        (entries ?? []).filter(({ isKey }) => !isKey || !subtitle),
+        subtitle?.shape,
+        subtitle?.pages,
+        subtitle &&
+          placeChannels.map((id) =>
+            roundPlace(valueAt(subtitle.track, id, subtitle.from) ?? 0),
+          ),
+      ]);
   return groups.map(({ title, rows }) => ({
     title,
     rows: rows.map((row) => ({

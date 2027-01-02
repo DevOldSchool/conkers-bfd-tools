@@ -1,0 +1,32 @@
+.subtitle-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+
+  > .studio-button {
+    align-self: flex-start;
+  }
+
+  > [role="group"] {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    > .studio-button {
+      align-self: flex-start;
+    }
+  }
+
+  .subtitle-place {
+    margin-block: 8px;
+
+    h4 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      // The button comes and goes.
+      min-height: 32px;
+    }
+  }
+}

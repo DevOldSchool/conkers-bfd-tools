@@ -18,8 +18,8 @@ export function PageField({
 }: {
   label: string;
   value: string;
-  /** The text in the ROM. */
-  original: string;
+  /** The text in the ROM, or null for a new one. */
+  original: string | null;
   problem: (value: string) => string | null;
   onFocus: () => void;
   /** Whether the project has it now. */
@@ -83,7 +83,7 @@ export function PageField({
         onFocus={onFocus}
         onBlur={commit}
       />
-      {value !== original && (
+      {original !== null && value !== original && (
         <Button
           icon="RotateCcw"
           aria-label={`${label}: back to the original`}

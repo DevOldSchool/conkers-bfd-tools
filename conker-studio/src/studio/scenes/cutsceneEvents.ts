@@ -1,6 +1,7 @@
 import { displayText } from "../audio/dialogue.ts";
 import {
   captionStyles,
+  columnAction,
   SUNLIGHT,
   trackKind,
   eventKind,
@@ -89,8 +90,11 @@ const commands: Record<number, Label> = {
   [command.harbourSky]: () => "Sky after the harbour",
   [command.hideLevel]: ({ arguments: [on] }) =>
     on ? "Show level" : "Hide level",
-  [command.effect]: ({ arguments: [effect, isDay] }) =>
-    effect === SUNLIGHT ? (isDay ? "Day" : "Night") : undefined,
+  [command.effect]: ({ arguments: [effect, isDay] }) => {
+    if (effect === SUNLIGHT) return isDay ? "Day" : "Night";
+    if (effect === columnAction.start) return "Liquid starts to pour";
+    return effect === columnAction.stop ? "Liquid stops" : undefined;
+  },
   [command.nextScript]: ({ arguments: [slot] }) =>
     `Continue with script ${slot}`,
   [command.nearLimit]: () => "Near view limit",
@@ -161,6 +165,10 @@ export function eventsNotShown({ events, tracks }: Cutscene) {
       )
         return false;
       if (value === command.showObject) return subject !== trackKind.prop;
+      if (value === command.effect)
+        return !Object.values(columnAction).includes(event.arguments[0]);
+      if (value === command.caption)
+        return !captionStyles.includes(event.arguments[1]);
     }
     return subject !== trackKind.actor || !actorEvents(event);
   });
